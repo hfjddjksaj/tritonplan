@@ -45,6 +45,11 @@ function open(prefs?: UserPrefs) {
   return boot;
 }
 
+/** The browser at a phone's width. */
+const onPhone = () => vi.stubGlobal('matchMedia', (media: string) => ({
+  media, matches: media === '(max-width: 760px)', addEventListener() {}, removeEventListener() {},
+}));
+
 const dialog = () => document.body.querySelector<HTMLElement>('[role="dialog"][aria-label="Appearance"]')!;
 const picker = () => menuSelects(dialog())[0]!;
 const preview = () => dialog().querySelector<HTMLElement>('.skinpreview');
@@ -73,6 +78,20 @@ describe('AppearanceDialog', () => {
     expect(preview()!.querySelector('.skinlayer')!.getAttribute('data-skin')).toBe('winter');
     expect(preview()!.querySelectorAll('.block')).toHaveLength(2);
     expect(preview()!.querySelector('button, a, input')).toBeNull();
+  });
+
+  it('the sample blocks are what the calendar behind has: glass on a desktop, solid on a phone', () => {
+    open({ glassFill: 0.3, glassBlur: 12 });
+    expect(preview()!.className).toBe('skinpreview glass glass--b12');
+    expect(preview()!.style.getPropertyValue('--glass-fill')).toBe('30%');
+
+    act(() => root.render(null));
+    onPhone();
+    open({ glassFill: 0.3, glassBlur: 12 });
+    expect(preview()!.className).toBe('skinpreview');
+    expect(preview()!.style.getPropertyValue('--glass-fill')).toBe('');
+    expect(preview()!.querySelector('.skinlayer')).not.toBeNull();
+    expect(preview()!.querySelectorAll('.block')).toHaveLength(2);
   });
 
   it('picking a skin stores it, shows it in the preview, and saves it', async () => {
@@ -143,9 +162,7 @@ describe('AppearanceDialog', () => {
 
     act(() => root.render(null));
     vi.mocked(glassSupported).mockReturnValue(true);
-    vi.stubGlobal('matchMedia', (media: string) => ({
-      media, matches: media === '(max-width: 760px)', addEventListener() {}, removeEventListener() {},
-    }));
+    onPhone();
     open();
     noSliders();
   });

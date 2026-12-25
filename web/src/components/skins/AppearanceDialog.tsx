@@ -44,7 +44,7 @@ export function AppearanceDialog({ onClose }: { onClose: () => void }) {
             onChange={(choice) => setPrefs({ skin: choice })}
           />
         </div>
-        {skin && <Preview />}
+        {skin && <Preview desktop={!isMobile} />}
         {tunable && (
           <div className="field" role="group" aria-label="Course blocks">
             <span className="field__label">Course blocks</span>
@@ -87,12 +87,12 @@ export function AppearanceDialog({ onClose }: { onClose: () => void }) {
 /**
  * A piece of the scene with two course blocks over it: the backdrop dims the real calendar, so the sliders cannot be
  * judged by that. One block is green, the hue whose words stand out least; it stands on the ground strip, where the
- * picture is busiest.
+ * picture is busiest. Like the calendar behind the dialog, the blocks are glass on a desktop only.
  */
-function Preview() {
-  const glass = useGlass(true);
+function Preview({ desktop }: { desktop: boolean }) {
+  const glass = useGlass(desktop);
   return (
-    <div className={`skinpreview ${glass.className}`} style={glass.style} aria-hidden="true">
+    <div className={`skinpreview${glass.className ? ` ${glass.className}` : ''}`} style={glass.style} aria-hidden="true">
       <SkinLayer />
       <SampleBlock
         hue={231} code="CSE-012" type="Lecture" start="11:00" end="11:50" place="Center Hall 109"
