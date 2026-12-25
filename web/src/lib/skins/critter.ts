@@ -82,12 +82,18 @@ export function freeAt(x: number, y: number, body: Body, card: Card, pad = PAD):
   return true;
 }
 
+interface Room { x0: number; x1: number; y0: number; y1: number }
 /** Where its top left corner may be on a card, KEEP away from the edges; null on a card too small to stand on. */
-function room(card: Card, body: Body): { x0: number; x1: number; y0: number; y1: number } | null {
+function room(card: Card, body: Body): Room | null {
   const { x, y, w, h } = card.box;
   const at = { x0: x + KEEP.x, x1: x + w - KEEP.x - body.w, y0: y + KEEP.y, y1: y + h - KEEP.y - body.h };
   return at.x1 >= at.x0 && at.y1 >= at.y0 ? at : null;
 }
+/**
+ * Deep enough to take a run in, at a divider: without that there is no way out of a card. A whole course card is;
+ * the strip that shows of a card the view cuts may not be.
+ */
+const runway = (at: Room | null): at is Room => !!at && at.y1 - at.y0 >= STANDOFF;
 
 /** The places of a card where it may rest, GRID apart; `one`: the first is enough. */
 function restingPlaces(card: Card, body: Body, one = false): Point[] {
@@ -161,10 +167,14 @@ function wander(path: Trail, card: Card, places: Point[], r: Dice): Leg {
   return path.leg('wander', card);
 }
 
-/** Whether there is a way from one card through to the other: room to take a run on this side and to land on that. */
+/**
+ * Whether there is a way from one card through to the other: room to take a run on this side, and on that side too,
+ * so that it can come back. A card may be no more than the strip of it that the view shows; into one too low to
+ * leave again it does not go.
+ */
 function passable(from: Card, to: Card, body: Body): boolean {
   const a = room(from, body), b = room(to, body);
-  return !!a && !!b && a.y1 - a.y0 >= STANDOFF && b.y1 - b.y0 >= LANDING && Math.max(a.x0, b.x0) <= Math.min(a.x1, b.x1);
+  return runway(a) && runway(b) && Math.max(a.x0, b.x0) <= Math.min(a.x1, b.x1);
 }
 
 /** To the card next door, through the divider between them. Nothing here asks whether a place is free. */
@@ -216,13 +226,13 @@ export function nextLeg(from: Spot, cards: Card[], body: Body, r: Dice): Leg | n
   const doors = [cards[i - 1], cards[i + 1]].filter((next): next is Card => !!next && passable(card, next, body));
   const better = doors.filter((next) => restful(next, body));
   // With nowhere to rest here it goes next door, whatever is there. Otherwise only to a card it can rest on, and not
-  // from beside a divider: that is where it stands when it has just come through one, and it wanders off first.
+  // from where a crossing has just set it down, LANDING past either edge to the px: there it wanders off first.
   if (places.length === 0) {
     if (doors.length === 0) return wander(path, card, places, r);
     return cross(path, card, pick(better.length > 0 ? better : doors, r), body, r);
   }
   const at = room(card, body);
-  const justThrough = !!at && (start.y - at.y0 <= LANDING || at.y1 - start.y <= LANDING);
+  const justThrough = !!at && (Math.abs(start.y - at.y0 - LANDING) < 1 || Math.abs(at.y1 - start.y - LANDING) < 1);
   if (better.length > 0 && !justThrough && r() < CROSS_ODDS) return cross(path, card, pick(better, r), body, r);
   return wander(path, card, places, r);
 }

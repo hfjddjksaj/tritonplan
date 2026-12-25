@@ -35,6 +35,16 @@ function courseCard(i: number): Card {
   };
 }
 const rail = (n = 3): Card[] => Array.from({ length: n }, (_, i) => courseCard(i));
+/**
+ * A card as it is handed over when the view cuts it: only `shows` px of it, from its top where the foot of the view
+ * cuts it, up to its foot where the top of the view does. What is on it stays where it is.
+ */
+function cut(card: Card, shows: number, by: 'foot' | 'top'): Card {
+  const y = by === 'foot' ? card.box.y : card.box.y + card.box.h - shows;
+  return { ...card, box: { ...card.box, y, h: shows } };
+}
+/** The four sizes the five creatures come in: snowman, bunny and squirrel, crab, lion cub. */
+const BODIES: Body[] = [BODY, { w: 26, h: 22, faces: -1 }, { w: 22, h: 18, faces: 1 }, { w: 30, h: 22, faces: 1 }];
 
 const last = (leg: Leg): Frame => leg.frames[leg.frames.length - 1];
 const spotAfter = (leg: Leg): Spot => ({ card: leg.card, x: last(leg).x, y: last(leg).y, flip: last(leg).flip });
@@ -357,25 +367,75 @@ describe('nextLeg', () => {
     }
   });
 
-  it('goes through only where there is room to take a run on this side and to land on that', () => {
+  it('goes through only where there is room for a run on both sides: on this one to go, on that one to come back', () => {
     const [a, b] = stack(2);
     /** A bare card just tall enough for its top left corner to have `room` px of play, top to bottom. */
     const low = (card: Card, room: number): Card => ({ ...card, box: { ...card.box, h: BODY.h + 2 * KEEP.y + room }, busy: [] });
     const beside: Card = { ...b, box: { ...b.box, x: a.box.x + a.box.w + 40 }, busy: [] }; // next in the list, not underneath
-    let landedLow = 0;
-    for (let seed = 0; seed < 80; seed++) {
-      // one px short of the landing: nothing goes into the low card, and the low card has no room for a run out of it
-      for (const { leg } of journey(seed, 30, [a, low(b, LANDING - 1)])) expect(leg.kind).toBe('wander');
-      // one px short of the run: it can be reached, and only left the way it came once there is room
-      const cards = [low(a, STANDOFF - 1), b];
-      for (const { from, leg } of journey(seed, 30, cards)) {
-        if (from.card === 'c0') expect(leg.kind).toBe('wander');
-        if (leg.kind === 'cross') landedLow++;
+    let into = 0, outOf = 0;
+    for (let seed = 0; seed < 40; seed++) {
+      // one px short of the run: there is no way out of the low card, and so none into it either
+      for (const { leg } of journey(seed, 30, [a, low(b, STANDOFF - 1)])) expect(leg.kind).toBe('wander');
+      for (const { leg } of journey(seed, 30, [low(a, STANDOFF - 1), b])) expect(leg.kind).toBe('wander');
+      // just room enough: in, and out again
+      const cards = [low(a, STANDOFF), b];
+      for (const { leg } of journey(seed, 30, cards)) {
+        if (leg.kind === 'cross') leg.card === 'c0' ? into++ : outOf++;
         expect(inside(last(leg), byId(cards, leg.card))).toBe(true);
       }
       for (const { leg } of journey(seed, 30, [a, beside])) expect(leg.kind).toBe('wander');
     }
-    expect(landedLow).toBeGreaterThan(20);
+    expect(into).toBeGreaterThan(10);
+    expect(outOf).toBeGreaterThan(10);
+  });
+
+  describe('a card cut by the edge of the view', () => {
+    /** How often it goes onto the cut card of three, over a few journeys, and how often it leaves it. */
+    function visits(whole: Card[], shows: number, by: 'foot' | 'top', body: Body) {
+      const [a, b, c] = whole;
+      const cards = by === 'foot' ? [a, b, cut(c, shows, by)] : [cut(a, shows, by), b, c];
+      const strip = by === 'foot' ? 'c2' : 'c0';
+      let entered = 0, left = 0;
+      for (let seed = 0; seed < 3; seed++) {
+        for (const { from, leg } of journey(seed, 50, cards, body)) {
+          if (leg.card === strip && from.card !== strip) entered++;
+          if (leg.card !== strip && from.card === strip) left++;
+        }
+      }
+      return { entered, left, trapped: entered > 0 && left === 0 };
+    }
+
+    it('on a rail of course cards it never goes onto the strip without a way off it', () => {
+      for (const body of BODIES) {
+        // what shows of a card at the foot of the view is its top, with the title; at the top of the view, its foot
+        const least = body.h + 2 * KEEP.y;
+        for (let shows = least; shows <= least + 24; shows += 4) {
+          expect({ body, by: 'foot', shows, ...visits(rail(), shows, 'foot', body) }).toMatchObject({ trapped: false });
+        }
+        for (let shows = 68; shows <= 96; shows += 4) {
+          expect({ body, by: 'top', shows, ...visits(rail(), shows, 'top', body) }).toMatchObject({ trapped: false });
+        }
+      }
+    });
+
+    it('goes onto the strip only where the strip leaves room for the run back out', () => {
+      /** A bare card, narrow and so quick to search, with a free place beside its words at every height. */
+      const bare = (i: number): Card => {
+        const y = i * 172;
+        return { id: `c${i}`, box: { x: 0, y, w: 140, h: 160 }, busy: [{ x: 8, y: y + 8, w: 50, h: 16 }, { x: 8, y: y + 126, w: 50, h: 26 }] };
+      };
+      for (const body of BODIES) {
+        for (const by of ['foot', 'top'] as const) {
+          for (let room = -4; room <= 26; room += 2) {
+            const seen = visits([bare(0), bare(1), bare(2)], body.h + 2 * KEEP.y + room, by, body);
+            const where = { body, by, room };
+            expect({ ...where, trapped: seen.trapped }).toEqual({ ...where, trapped: false });
+            if (room < STANDOFF) expect({ ...where, in: seen.entered }).toEqual({ ...where, in: 0 });
+            else expect({ ...where, in: seen.entered > 0, out: seen.left > 0 }).toEqual({ ...where, in: true, out: true });
+          }
+        }
+      }
+    });
   });
 
   it('wanders off before it turns back to a divider it has just come through', () => {
