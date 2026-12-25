@@ -29,7 +29,8 @@ export function Slider({ label, value, min, max, step = 1, format = String, disa
         aria-valuetext={text}
         onChange={(e) => onChange(Number(e.target.value))}
       />
-      <span className="slider__value mono">{text}</span>
+      {/* Hidden: inside the label it would be part of the slider's name, and aria-valuetext says it already. */}
+      <span className="slider__value mono" aria-hidden="true">{text}</span>
     </label>
   );
 }

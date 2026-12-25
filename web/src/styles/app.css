@@ -1878,15 +1878,16 @@ p {
   box-shadow: var(--shadow-sm);
   transition: border-color 0.14s ease;
 }
-.slider__input:hover:not(:disabled)::-webkit-slider-thumb {
+.slider__input:hover:not(:disabled):not(:focus)::-webkit-slider-thumb {
   border-color: var(--text-muted);
 }
-.slider__input:hover:not(:disabled)::-moz-range-thumb {
+.slider__input:hover:not(:disabled):not(:focus)::-moz-range-thumb {
   border-color: var(--text-muted);
 }
-/* The text box's focus mark, on the thumb. */
+/* The text box's focus mark, on the thumb. The outline is for a forced palette, which drops the ring and gives this a
+   colour. */
 .slider__input:focus {
-  outline: none;
+  outline: 2px solid transparent;
 }
 .slider__input:focus::-webkit-slider-thumb {
   border-color: var(--gold);

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { slider, slideTo } from '../test/slider';
+import { slider, sliderName, slideTo } from '../test/slider';
 import { Slider } from './Slider';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -37,6 +37,16 @@ describe('Slider', () => {
     expect(onChange.mock.calls).toEqual([[61]]);
     // The owner holds the value: it reads 52% until it is given another.
     expect(readout()).toBe('52%');
+  });
+
+  it('is named by its label alone: the value is read as the value, not as part of the name', () => {
+    act(() => root.render(
+      <Slider label="Opacity" value={52} min={30} max={100} format={(v) => `${v}%`} onChange={onChange} />,
+    ));
+    const input = container.querySelector('input')!;
+    expect(sliderName(input)).toBe('Opacity');
+    expect(container.querySelector('.slider__value')!.getAttribute('aria-hidden')).toBe('true');
+    expect(input.getAttribute('aria-valuetext')).toBe('52%');
   });
 
   it('shows the bare number without a format, and takes a step', () => {
