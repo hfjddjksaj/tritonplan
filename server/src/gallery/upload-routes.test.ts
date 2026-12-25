@@ -18,7 +18,7 @@ import { createUser } from '../auth/users';
 import { openDb } from '../db/db';
 import { testDeps } from '../test-helpers';
 import { galleryFiles } from './files';
-import { sweep } from './pipeline';
+import { sweep, tick } from './pipeline';
 import { getFile, setState, type GalleryState } from './store';
 import { uploadStatus } from './upload-routes';
 
@@ -574,15 +574,15 @@ describe('sending the file', () => {
 });
 
 describe('a file whose bytes are already here', () => {
-  test('in the same place: merged at once, the shown one gains the new instructor', async () => {
+  test('in the same place, with no new name: merged at once', async () => {
     const { created, put, stored, row, onDisk, queued, print } = setup();
     const file = fileOf('pdf');
-    const shown = await stored('shown', file, { instructors: ['Jane Doe'] });
+    const shown = await stored('shown', file, { kind: 'slides', title: 'Lecture 1', instructors: ['Jane Doe', 'Leo Porter'] });
     const queuedBefore = queued();
-    const id = await created({ instructors: ['Leo Porter', 'Jane Q. Doe'] });
+    const id = await created({ kind: 'slides', title: 'Another title', instructors: ['Jane Q. Doe'] });
     expect(await answer(put(id, file))).toEqual([200, { status: 'done' }]);
     expect(row(id)).toMatchObject({ state: 'merged', merged_into: shown, reason: null });
-    expect(row(shown)!.instructors.map((i) => i.name)).toEqual(['Jane Doe', 'Leo Porter']);
+    expect(row(shown)).toMatchObject({ title: 'Lecture 1', instructors: [{ name: 'Jane Doe' }, { name: 'Leo Porter' }] });
     expect(onDisk(id)).toEqual([]);
     expect(print(id)).toBe(print(shown));
     expect(queued()).toEqual(queuedBefore);
@@ -615,10 +615,20 @@ describe('a file whose bytes are already here', () => {
     const elsewhere = await stored('held', file, { course: 'CSE 12' });
     const shown = await stored('shown', file);
     setState(deps.db, elsewhere, ['held'], state, { reason }, clock.t);
-    const id = await created({ instructors: ['Jane Doe', 'Amy Adams'] });
+    const id = await created();
     expect((await put(id, file)).status).toBe(200);
-    expect(row(id)!.state).toBe(expected);
-    expect(row(shown)!.instructors).toHaveLength(expected === 'merged' ? 2 : 1);
+    expect(row(id)).toMatchObject({ state: expected, merged_into: expected === 'merged' ? shown : null });
+  });
+
+  test('in the same place, with a name the shown one does not have: it goes the whole way, as nobody has looked at that name', async () => {
+    const { created, put, stored, row, queued } = setup();
+    const file = fileOf('pdf');
+    const shown = await stored('shown', file);
+    const id = await created({ instructors: ['Jane Doe', 'Total Moron'] });
+    expect(await answer(put(id, file))).toEqual([200, { status: 'working' }]);
+    expect(row(id)).toMatchObject({ state: 'converting', merged_into: null });
+    expect(queued()).toContain(`${id}.pdf`);
+    expect(row(shown)!.instructors.map((i) => i.name)).toEqual(['Jane Doe']);
   });
 
   test('in the same place, but its pages are gone: a file of its own, which goes the whole way', async () => {
@@ -936,13 +946,21 @@ describe('what became of the uploads', () => {
 
     const uploads = await list(s);
     const of = (id: string) => uploads.find((u) => u.id === id)!;
-    const labels = { course: 'MATH 20D', kind: 'syllabus', title: null, instructors: ['Jane Doe'], status: 'done' };
+    const labels = { course: 'MATH 20D', kind: 'syllabus', title: null, instructors: ['Jane Doe'], format: 'pdf', status: 'done' };
     expect(of(merged)).toEqual({ id: merged, quarter: 'WI26', ...labels });
     expect(of(shown)).toEqual({ id: shown, quarter: 'FA25', ...labels });
     expect(uploads).toHaveLength(2);
 
     setState(s.deps.db, theirs, ['shown'], 'hidden', {}, s.clock.t);
     expect((await list(s)).find((u) => u.id === merged)).toEqual({ ...of(merged), status: 'removed' });
+  });
+
+  test('says which format each file had, by which the page can advise another', async () => {
+    const s = setup();
+    for (const ext of ['doc', 'ppt', 'pptx'] as const) await s.stored('failed', fileOf(ext), { fileName: `My secret name.${ext.toUpperCase()}` });
+    const uploads = await list(s);
+    expect(uploads.map((u) => u.format)).toEqual(['pptx', 'ppt', 'doc']);
+    expect(JSON.stringify(uploads)).not.toContain('secret');
   });
 
   test('gives a reason only for what was decided against, and a question only while it is open', async () => {
@@ -995,9 +1013,9 @@ describe('what became of the uploads', () => {
 describe('answering the question', () => {
   const placement = { course: 'cse 12', quarter: 'FA25', kind: 'slides', instructors: ['Porter, Leo'], title: ' Week  1 ', newCourse: true };
 
-  async function asking() {
-    const s = setup();
-    const id = await s.stored('asking', fileOf('pdf'));
+  async function asking(over?: Partial<Deps>, fields: object = { kind: 'slides', title: 'Week 1', instructors: ['Leo Porter'] }) {
+    const s = setup(over);
+    const id = await s.stored('asking', fileOf('pdf'), fields);
     s.deps.db.prepare('UPDATE gallery_files SET question = ? WHERE id = ?').run('{"quarter":{"said":"FA25"}}', id);
     const reply = (fields: object | string = {}, who: { cookie: string } | null = s.me, file = id) =>
       s.app.request(`/api/gallery/uploads/${file}/answer`, {
@@ -1016,6 +1034,37 @@ describe('answering the question', () => {
       instructors: [{ key: 'leo porter', name: 'Leo Porter' }],
     });
     expect(await answer(s.reply())).toEqual([409, { error: 'not_asking' }]);
+  });
+
+  test.each<[string, object, object]>([
+    ['another title', { title: 'Professor Doe takes bribes' }, { title: 'Professor Doe takes bribes' }],
+    ['another name', { instructors: ['Total Moron'] }, { instructors: [{ key: 'total moron', name: 'Total Moron' }] }],
+    ['one name more', { instructors: ['Leo Porter', 'Amy Adams'] }, {}],
+    ['a name with other initials', { instructors: ['Leo F. U. Porter'] }, {}],
+  ])('with %s sends the file through the review again, and does not ask again', async (_, fields, stored) => {
+    const s = await asking();
+    expect(await answer(s.reply(fields))).toEqual([200, { status: 'working' }]);
+    expect(s.row(s.id)).toMatchObject({ state: 'checking', course: 'CSE 12', quarter: 'FA25', confirmed: 1, question: null, ...stored });
+    expect(await answer(s.reply())).toEqual([409, { error: 'not_asking' }]);
+
+    // As the converter had left it.
+    for (const [path, content] of [[s.files.sheet(s.id, 1), 'sheet'], [s.files.text(s.id), 'text']] as const) {
+      mkdirSync(join(path, '..'), { recursive: true });
+      writeFileSync(path, content);
+    }
+    const review = vi.fn(async () => ({ pass: true }) as const);
+    await tick(s.deps, review);
+    const { title, instructors } = s.row(s.id)!;
+    expect(review.mock.calls).toEqual([[expect.objectContaining({ course: 'CSE 12', kind: 'slides', title, instructors: instructors.map((i) => i.name) })]]);
+    expect(s.row(s.id)!.state).toBe('shown');
+  });
+
+  test('that turns slides into a syllabus loses the title, which nobody has to look at', async () => {
+    const s = await asking();
+    expect(await answer(s.reply({ kind: 'syllabus' }))).toEqual([200, { status: 'done' }]);
+    expect(s.row(s.id)).toMatchObject({ state: 'shown', kind: 'syllabus', title: null });
+    const other = await asking(undefined, { instructors: ['Leo Porter'] });
+    expect(await answer(other.reply())).toEqual([200, { status: 'working' }]); // the other way round it has a new one
   });
 
   test('of two answers at once, one counts', async () => {

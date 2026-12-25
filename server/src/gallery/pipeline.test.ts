@@ -145,7 +145,7 @@ describe('a file that is fine', () => {
       return { pass: true };
     });
     await tick(deps, review);
-    expect(review.mock.calls).toEqual([[{ sheets: [jpeg('sheet 1'), jpeg('sheet 2')], pages: 14, text: TEXT, course: 'MATH 20D', kind: 'syllabus' }]]);
+    expect(review.mock.calls).toEqual([[{ sheets: [jpeg('sheet 1'), jpeg('sheet 2')], pages: 14, text: TEXT, course: 'MATH 20D', kind: 'syllabus', title: null, instructors: ['Jane Doe'] }]]);
     expect(row(id)).toMatchObject({ state: 'shown', reason: null, question: null, pages: 14 });
     expect(onDisk(id)).toEqual(['pages']);
     expect(print(id)).toMatchObject({ sha256: `sha of ${id}`, words: 400 });

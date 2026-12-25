@@ -889,7 +889,7 @@ describe('what the owner does', () => {
 
     test('is held also when its uploader, or the owner for them, answers a question about it', async () => {
       const { acted, upload, outcome, post, me } = setup();
-      const asked = [await upload(`Winter 2024 ${TEXT}`), await upload(`Winter 2024 ${NEARLY}`, elsewhere)] as const;
+      const asked = [await upload(`Winter 2024 ${TEXT}`, { instructors: ['Leo Doe'] }), await upload(`Winter 2024 ${NEARLY}`, elsewhere)] as const;
       await acted(await upload(TEXT, { quarter: 'FA25' }), 'refuse');
       const answered = { ...elsewhere, kind: 'syllabus' };
       expect(await answer(post(`/uploads/${asked[0]}/answer`, { who: me, body: { ...answered, newCourse: true } }))).toEqual([200, { status: 'review' }]);

@@ -26,7 +26,7 @@ import type { Question } from './mismatch';
 import { enqueue } from './queue';
 import { advance, decide } from './pipeline';
 import {
-  addInstructors, getFile, insertFile, JOIN_TAKEN_AWAY, NO_BLOCKED_COPY, setPlacement, setState, wasShown, type FileRow, type GalleryState,
+  getFile, insertFile, JOIN_TAKEN_AWAY, NO_BLOCKED_COPY, setPlacement, setState, wasShown, type FileRow, type GalleryState,
 } from './store';
 
 const HOUR = 3_600_000;
@@ -157,18 +157,17 @@ function settle({ db, config }: Deps, file: FileRow, sha256: string, now: Date):
     const blocked = same.some((other) => other.state === 'blocked');
     // Not merged then, although it may be shown here too: once it is converted it is held for the owner.
     const waits = same.some((other) => other.state === 'hidden' || other.state === 'refused');
-    const keys = new Set(file.instructors.map((i) => i.key));
     const shown = same.filter((other) => other.state === 'shown').map((other) => getFile(db, other.id)!);
+    // With a name the shown one does not have it goes the whole way, through the review: everybody can read that name.
     const twin = shown.find(
       (other) =>
         other.course === file.course && other.quarter === file.quarter && other.kind === file.kind &&
-        other.instructors.some((i) => keys.has(i.key)) && !files.hasLostPages(other.id),
+        file.instructors.every(({ key }) => other.instructors.some((i) => i.key === key)) && !files.hasLostPages(other.id),
     );
     const state = blocked ? 'refused' : twin && !waits ? 'merged' : 'converting';
     const set = state === 'refused' ? { reason: 'taken_down' } : state === 'merged' ? { merged_into: twin!.id } : {};
     if (!setState(db, file.id, ['uploading'], state, set, now)) return null;
     db.prepare('INSERT INTO gallery_prints (file_id, sha256) VALUES (?, ?)').run(file.id, sha256);
-    if (state === 'merged') addInstructors(db, twin!.id, file.instructors);
     return state;
   });
 }
@@ -243,6 +242,7 @@ export function uploadRoutes(deps: Deps, limiter: RateLimiter, ucsdOnly: Middlew
       return {
         id, course, quarter, kind, title,
         instructors: instructors.map((i) => i.name),
+        format: file.ext,
         status,
         // What holds a file for review is for the owner, who has not decided yet.
         ...((status === 'failed' || status === 'refused') && reason && { reason }),
@@ -262,9 +262,13 @@ export function uploadRoutes(deps: Deps, limiter: RateLimiter, ucsdOnly: Middlew
     const placement = readPlacement(parsed.data, deps.now());
     if (typeof placement === 'string') return c.json({ error: placement }, 400);
     if (!parsed.data.newCourse && !(await knownCourses(deps)).has(placement.course)) return c.json({ error: 'unknown_course' }, 409);
+    // Everybody can read the title and the names, so new ones are reviewed like those the file came with.
+    const names = (list: string[]) => JSON.stringify([...list].sort());
+    const isReworded = (placement.title !== null && placement.title !== file.title)
+      || names(placement.instructors) !== names(file.instructors.map((i) => i.name));
     // Asked again in the writing: another answer can have arrived while this one was read.
-    if (!setPlacement(db, file.id, placement, deps.now(), 'asking')) return notAsking();
-    decide(deps, (now) => advance(deps, file.id, now));
+    if (!setPlacement(db, file.id, placement, deps.now(), 'asking', isReworded ? 'checking' : undefined)) return notAsking();
+    if (!isReworded) decide(deps, (now) => advance(deps, file.id, now));
     return c.json({ status: uploadStatus(getFile(db, file.id)!.state) });
   });
 

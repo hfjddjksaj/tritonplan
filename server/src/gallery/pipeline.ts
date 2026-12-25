@@ -149,7 +149,7 @@ async function reviewOrHold(deps: Deps, id: string, review: Review, stop?: Abort
 /** Has one file reviewed, if today's reviews are not used up and its sheets are all there and not too much for the memory. */
 async function reviewFile({ db, config, now }: Deps, id: string, review: Review, stop?: AbortSignal): Promise<ReviewResult> {
   const files = galleryFiles(config.gallery.filesDir);
-  const { pages, course, kind } = getFile(db, id)!;
+  const { pages, course, kind, title, instructors } = getFile(db, id)!;
   if (timesToday(db, 'gallery_reviews', now()) >= REVIEWS_PER_DAY) return { pass: false, reason: 'unavailable' };
 
   const paths = Array.from({ length: Math.ceil(pages! / PAGES_PER_SHEET) }, (_, i) => files.sheet(id, i + 1));
@@ -169,7 +169,7 @@ async function reviewFile({ db, config, now }: Deps, id: string, review: Review,
 
   // Before the call: one that is cut short can have cost something too.
   countToday(db, 'gallery_reviews', now());
-  return review({ sheets, pages: pages!, text, course, kind });
+  return review({ sheets, pages: pages!, text, course, kind, title, instructors: instructors.map((i) => i.name) });
 }
 
 /** What is left to delete once a decision is stored. If a crash comes first, the sweep finds it. */

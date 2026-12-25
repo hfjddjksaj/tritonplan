@@ -228,8 +228,9 @@ In this order:
 2. Deploy: `TP_SSH=... bash server/deploy/deploy.sh`.
 3. Have the new privacy policy live (`PRIVACY.md` and
    `web/public/privacy.html`). It has to say that the content of an upload goes
-   to Anthropic for review, without anything about the uploader, and that files
-   stay after their uploader's account is deleted.
+   to Anthropic for review with the course, title and instructors' names typed
+   for it, without anything about the uploader, and that files stay after their
+   uploader's account is deleted.
 4. Dry run with a file of your own. This works while the gallery is off, and
    tries the converter alone. On the server, as root:
 

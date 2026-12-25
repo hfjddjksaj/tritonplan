@@ -131,9 +131,9 @@ export function writePlacement(db: Db, id: string, p: GalleryPlacement, now: Dat
   return true;
 }
 
-/** writePlacement in a transaction. */
-export function setPlacement(db: Db, id: string, p: GalleryPlacement, now: Date, from?: GalleryState): boolean {
-  return tx(db, () => writePlacement(db, id, p, now, from));
+/** writePlacement in a transaction, in which the file also goes on to `to`, if that is given. */
+export function setPlacement(db: Db, id: string, p: GalleryPlacement, now: Date, from?: GalleryState, to?: GalleryState): boolean {
+  return tx(db, () => writePlacement(db, id, p, now, from) && (!from || !to || setState(db, id, [from], to, {}, now)));
 }
 
 /** Adds whoever is not on the file yet, while there is room. No transaction of its own, so a merge can hold it in one. */
