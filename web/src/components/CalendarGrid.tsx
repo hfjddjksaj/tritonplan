@@ -44,7 +44,9 @@ function useFoot(scroller: RefObject<HTMLElement | null>, shown: boolean): void 
       const canvasEnd = canvas.getBoundingClientRect().bottom;
       // Where the scroller stops showing: its box, less a bottom border and a horizontal scrollbar.
       const shownTo = el.getBoundingClientRect().bottom - (el.offsetHeight - el.clientHeight - el.clientTop);
-      const room = shownTo - el.scrollTop - canvasEnd;
+      // The card's empty room under the canvas, counted with the grid scrolled back to the top.
+      const room = shownTo - (canvasEnd + el.scrollTop);
+      // How far the last hour label hangs out under the canvas: where the scroll ends.
       const lastHour = el.querySelector('.cal-gutter__hour:last-child');
       const overhang = (lastHour?.getBoundingClientRect().bottom ?? canvasEnd) - canvasEnd;
       // Down to a 16th of a px, never up: a hair too much would lengthen the scroll.
@@ -53,7 +55,7 @@ function useFoot(scroller: RefObject<HTMLElement | null>, shown: boolean): void 
       said = foot;
       el.style.setProperty('--cal-foot', foot);
     };
-    measure();
+    measure(); // in the layout effect, before anything paints: what runs on by it is sized once, not twice
     // The canvas moves when the header above it changes height, which no observer of the canvas would hear of.
     const observer = new ResizeObserver(measure);
     for (const watched of [el, canvas, el.querySelector('.cal-head')]) if (watched) observer.observe(watched);
