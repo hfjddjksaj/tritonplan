@@ -191,7 +191,7 @@ and reports, and the bans. All, and not only what was taken down, because the
 rows refer to each other and the files on the disk are those of the old database.
 
 ```sh
-runuser -u tritonplan -- sqlite3 -bail /srv/tritonplan/data/tritonplan.db <<'SQL'
+runuser -u tritonplan -- sqlite3 -bail -cmd '.timeout 5000' /srv/tritonplan/data/tritonplan.db <<'SQL'
 ATTACH '/srv/tritonplan/data/old-tritonplan.db' AS old;
 PRAGMA foreign_keys = ON;
 BEGIN IMMEDIATE;
@@ -209,7 +209,8 @@ SQL
 ```
 
 It prints the number of files in each state. After an error nothing has
-changed: go on with "When the old database cannot be read" below.
+changed. Try once more, as the planner may have been writing at that moment.
+Only if it fails again, go on with "When the old database cannot be read" below.
 
 Step 3. Turn the gallery on, look at the site, and delete the old database. It
 holds everybody's accounts, and no copy of them may be kept for over 14 days.
@@ -239,9 +240,10 @@ down on your own. Hide each of these files:
 
 ```sh
 id=<id>
-runuser -u tritonplan -- sqlite3 /srv/tritonplan/data/tritonplan.db \
-  "UPDATE gallery_files SET state = 'hidden', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-   WHERE id = '$id' AND state IN ('shown', 'held', 'asking', 'checking'); SELECT changes()"
+runuser -u tritonplan -- sqlite3 -cmd '.timeout 5000' /srv/tritonplan/data/tritonplan.db \
+  "UPDATE gallery_files SET state = 'hidden', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+     reason = CASE state WHEN 'shown' THEN NULL ELSE COALESCE(reason, 'unsure') END
+   WHERE id = '$id' AND state IN ('shown', 'held', 'asking', 'checking', 'converting'); SELECT changes()"
 ```
 
 `1`: only you can open it now, and copies of it wait for you. That also holds
