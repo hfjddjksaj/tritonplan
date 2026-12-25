@@ -564,6 +564,22 @@ describe('a file whose bytes are already here', () => {
   });
 });
 
+test.each<[GalleryState, string, object]>([
+  ['blocked', 'refused', { state: 'refused', reason: 'taken_down' }],
+  ['hidden', 'working', { state: 'converting' }],
+  ['shown', 'working', { state: 'converting' }],
+])('bytes merged into another file that is now %s: %s', async (state, status, expected) => {
+  const { deps, clock, created, put, stored, row, onDisk } = setup();
+  const file = fileOf('pdf');
+  const last = await stored(state, fileOf('pdf', 5000, 'b'));
+  const first = await stored('shown', file);
+  setState(deps.db, first, ['shown'], 'merged', { merged_into: last }, clock.t);
+  const id = await created({ course: 'CSE 12' });
+  expect(await answer(put(id, file))).toEqual([200, { status }]);
+  expect(row(id)).toMatchObject(expected);
+  expect(onDisk(id)).toEqual(state === 'blocked' ? [] : ['original.pdf']);
+});
+
 describe('giving an upload up', () => {
   test('removes a file that has not arrived, and only such a one', async () => {
     const { created, put, remove, row, onDisk } = setup();

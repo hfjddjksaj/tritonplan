@@ -73,6 +73,13 @@ export function getFile(db: Db, id: string): FileRow | null {
   return { ...row, instructors: instructors.map((i) => ({ ...i })) };
 }
 
+/**
+ * SQL: finds for a merged file `f` the one it was merged into, as `m`, if that one was taken away. The merged file
+ * then counts as taken away too, although it need not be like `m`: one can be merged after the other.
+ */
+export const JOIN_TAKEN_AWAY =
+  "LEFT JOIN gallery_files m ON f.state = 'merged' AND m.id = f.merged_into AND m.state IN ('blocked', 'hidden')";
+
 // Column names go into the SQL text, so they come from this list and never from the object handed in.
 const SETTABLE = ['title', 'reason', 'question', 'merged_into', 'pages', 'doc_modified_at'] as const;
 

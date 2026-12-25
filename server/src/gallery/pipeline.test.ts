@@ -3,7 +3,7 @@ import { appendFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setImmediate as nextTurn } from 'node:timers/promises';
-import type { GalleryPlacement } from '@triton/shared';
+import { GALLERY_LIMITS, type GalleryPlacement } from '@triton/shared';
 import { afterEach, beforeEach, describe, expect, test, vi, type MockInstance } from 'vitest';
 import { createApp, type Deps } from '../app';
 import { createSession } from '../auth/sessions';
@@ -307,6 +307,7 @@ describe('a result the converter would not write (Review Focus 3)', () => {
     };
     await tick(deps, pass());
     await tick(deps, pass());
+    expect(lists).toBeGreaterThan(1);
     expect(readdirSync(accounts)).toEqual(['tritonplan.db']);
     expect(queue('out')).toEqual([]);
   });
@@ -527,6 +528,35 @@ describe('the question', () => {
     expect(row(id)).toMatchObject({ state: 'asking', reason: null });
   });
 
+  test('with nobody left to answer, the owner decides instead', async () => {
+    const { deps, uploaderId, arrive, converted, row, outcome, onDisk } = setup();
+    const id = arrive();
+    converted(id, { text: WINTER_2024 });
+    deps.db.prepare('DELETE FROM users WHERE id = ?').run(uploaderId);
+    await tick(deps, pass());
+    expect(outcome(id)).toEqual(['held', 'unsure']);
+    expect(onDisk(id)).toContain('pages');
+    advance(deps, id, 'owner');
+    expect(row(id)).toMatchObject({ state: 'shown', reason: null, question: null, quarter: 'WI26' });
+  });
+
+  test('a question whose uploader leaves before the answer goes to the owner too, who has a month from then', async () => {
+    const { deps, clock, uploaderId, add, row, outcome } = setup();
+    const id = await add({ text: WINTER_2024 });
+    const answerable = await add({ text: WINTER_2024 }, { quarter: 'SP25' });
+    const other = createUser(deps.db, { email: 'other@ucsd.edu', verified: true }, clock.t).id;
+    deps.db.prepare('UPDATE gallery_files SET uploader_id = ? WHERE id = ?').run(other, answerable);
+    deps.db.prepare('DELETE FROM users WHERE id = ?').run(uploaderId);
+    clock.t = new Date(clock.t.getTime() + 30 * DAY - HOUR);
+    await sweep(deps);
+    expect([outcome(id), outcome(answerable)]).toEqual([['held', 'unsure'], ['asking', null]]);
+    clock.t = new Date(clock.t.getTime() + HOUR);
+    await sweep(deps);
+    expect([outcome(id), row(answerable)]).toEqual([['held', 'unsure'], null]);
+    advance(deps, id, 'owner');
+    expect(outcome(id)).toEqual(['shown', null]);
+  });
+
   test('a course is recognised by the subjects in the pools, and by its own', async () => {
     const { deps, uploaderId, add, row } = setup();
     const pool = deps.db.prepare('INSERT INTO pool_courses (user_id, course_id, data, updated_at) VALUES (?, ?, ?, ?)');
@@ -710,6 +740,67 @@ describe('near-copies of what was taken away', () => {
     expect(outcome(await add({ text: '' }, elsewhere, 'same'))).toEqual(['refused', 'taken_down']);
   });
 
+  describe('through a chain of merges', () => {
+    const v1 = `Professor Doe ${words(0, 400)}`;
+    const v2 = `${v1} ${words(1000, 1150)}`;
+    const v3 = `${v2} ${words(2000, 2230)}`;
+    /** Each version replaces the one before; the last is too long to be the same document as the first. */
+    async function versions() {
+      const all = setup();
+      const ids = [await all.add({ text: v1 }, {}, 'first'), await all.add({ text: v2 }), await all.add({ text: v3 })] as const;
+      expect(ids.map((id) => [all.row(id)!.state, all.row(id)!.merged_into])).toEqual([['merged', ids[2]], ['merged', ids[2]], ['shown', null]]);
+      return { ...all, last: ids[2] };
+    }
+
+    test.each([
+      ['hidden', 'held', 'like_hidden'],
+      ['blocked', 'refused', 'taken_down'],
+    ] as const)('what was merged into a file that is now %s counts like it', async (state, to, reason) => {
+      const { add, last, outcome, ...gallery } = await versions();
+      gallery.to(last, state);
+      expect(outcome(await add({ text: v1 }, {}, 'first'))).toEqual([to, reason]);
+      expect(outcome(await add({ text: v1.replace(' w200 ', ' tuesday ') }, elsewhere))).toEqual([to, reason]);
+      expect(outcome(await add({ text: '' }, elsewhere, 'first'))).toEqual([to, reason]);
+      expect(listCourses(gallery.deps.db)).toEqual([]);
+    });
+
+    test('a file does not meet what was merged into itself', async () => {
+      const { deps, to, last, outcome } = await versions();
+      to(last, 'hidden');
+      publish(deps, last);
+      expect(outcome(last)).toEqual(['shown', null]);
+    });
+
+    test('what was merged into a file that is shown does not count', async () => {
+      const { add, outcome } = await versions();
+      expect(outcome(await add({ text: v1 }, { quarter: 'SP25' }, 'first'))).toEqual(['shown', null]);
+    });
+  });
+
+  test('a copy the owner left shown stays when it is moved, or hidden and restored, although another one is blocked', async () => {
+    const { deps, add, to, outcome, onDisk } = setup();
+    const [blocked, restored, moved] = [await add(), await add({}, { quarter: 'SP25' }), await add({}, { quarter: 'FA25' })];
+    to(blocked, 'blocked');
+    to(restored, 'hidden');
+    publish(deps, restored, 'owner');
+    setPlacement(deps.db, moved, { course: 'MATH 20D', quarter: 'WI25', kind: 'syllabus', instructors: ['Jane Doe'], title: null }, deps.now());
+    publish(deps, moved, 'owner');
+    for (const id of [restored, moved]) expect([outcome(id), onDisk(id)]).toEqual([['shown', null], ['pages']]);
+    // That is the owner's to say.
+    publish(deps, moved);
+    expect(outcome(moved)).toEqual(['refused', 'taken_down']);
+  });
+
+  test.each<GalleryState>(['checking', 'held', 'asking'])('a near-copy of a blocked file that is %s is refused, whoever publishes it', async (state) => {
+    const { deps, add, to, outcome } = setup();
+    const [blocked, one, two] = [await add(), await add({}, { quarter: 'SP25' }), await add({}, { quarter: 'FA25' })];
+    to(blocked, 'blocked');
+    for (const id of [one, two]) to(id, state);
+    publish(deps, one, 'owner');
+    advance(deps, two, 'owner');
+    expect([outcome(one), outcome(two)]).toEqual([['refused', 'taken_down'], ['refused', 'taken_down']]);
+  });
+
   test.each<GalleryState>(['uploading', 'converting', 'merged', 'blocked', 'refused', 'failed'])('publish and advance leave a file alone that is %s', async (state) => {
     const { deps, add, to, outcome } = setup();
     const id = await add();
@@ -747,7 +838,7 @@ describe('after a restart', () => {
   });
 
   test('without room on the disk it waits', async () => {
-    let free = 8_000_000_999;
+    let free = GALLERY_LIMITS.minFreeBytes + 999;
     const { deps, clock, arrive, outcome, queue } = setup({ freeBytes: () => free });
     const id = arrive();
     later(clock, HOUR);

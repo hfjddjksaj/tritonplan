@@ -13,7 +13,7 @@ import { clearOut, importFinished, logFailure } from './import';
 import { betterOf, sameDocument, type Print } from './prints';
 import { enqueue, replacedInQueue } from './queue';
 import { claudeReview, PAGES_PER_SHEET, SHEET_BYTES_LIMIT, type Review, type ReviewResult } from './review';
-import { addInstructors, getFile, setState, type FileRow, type GalleryState } from './store';
+import { addInstructors, getFile, JOIN_TAKEN_AWAY, setState, type FileRow, type GalleryState } from './store';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -152,13 +152,18 @@ type Leftovers = { id: string; what: 'all' | 'all but pages' }[];
 const UNDECIDED: GalleryState[] = ['checking', 'asking', 'held'];
 const PUBLISHABLE: GalleryState[] = [...UNDECIDED, 'hidden', 'shown'];
 
-/** Takes a file on that has passed its review: to the question its document raises, else into the gallery. */
+/**
+ * Takes a file on that has passed its review: to the question its document raises, else into the gallery. A question
+ * whose uploader is gone is for the owner to decide.
+ */
 export function advance(deps: Deps, id: string, by?: 'owner'): void {
   decide(deps, (now) => {
     const file = getFile(deps.db, id);
     if (!file || !UNDECIDED.includes(file.state)) return [];
-    if (!file.question || file.confirmed) return place(deps.db, file, now, by);
-    if (file.state !== 'asking') setState(deps.db, id, [file.state], 'asking', { reason: null }, now);
+    const open = file.question && !file.confirmed;
+    if (!open || (by === 'owner' && !file.uploader_id)) return place(deps.db, file, now, by);
+    const [to, reason] = file.uploader_id ? (['asking', null] as const) : (['held', 'unsure'] as const);
+    if (file.state !== to) setState(deps.db, id, [file.state], to, { reason }, now);
     return [];
   });
 }
@@ -185,9 +190,14 @@ function place(db: Db, file: FileRow, now: Date, by?: 'owner'): Leftovers {
   const { id, state } = file;
   const mine = storedPrint(db, id);
   const twins = twinsOf(db, file, mine);
-  if (twins.some((twin) => twin.state === 'blocked')) {
-    setState(db, id, [state], 'refused', { reason: 'taken_down', question: null }, now);
-    return [{ id, what: 'all' }];
+  /** Files are only deleted when the state has changed. */
+  const move = (which: string, to: GalleryState, set: Parameters<typeof setState>[4], what: 'all' | 'all but pages'): Leftovers =>
+    setState(db, which, PUBLISHABLE, to, set, now) ? [{ id: which, what }] : [];
+
+  // Blocking a file leaves its copies elsewhere shown. The owner can still move, hide and restore those.
+  const kept = by === 'owner' && (state === 'shown' || state === 'hidden');
+  if (!kept && twins.some((twin) => twin.state === 'blocked')) {
+    return move(id, 'refused', { reason: 'taken_down', question: null }, 'all');
   }
   if (by !== 'owner' && twins.some((twin) => twin.state === 'hidden')) {
     setState(db, id, [state], 'held', { reason: 'like_hidden' }, now);
@@ -198,16 +208,16 @@ function place(db: Db, file: FileRow, now: Date, by?: 'owner'): Leftovers {
   const fresh = { id, words: mine.words, modifiedAt: file.doc_modified_at };
   const all = [...shown, fresh];
   const best = all.reduce((a, b) => (betterOf(a, b) === 'fresh' ? b : a));
-  const others = all.filter((one) => one !== best);
-  for (const other of others) {
-    addInstructors(db, best.id, getFile(db, other.id)!.instructors);
-    setState(db, other.id, PUBLISHABLE, 'merged', { merged_into: best.id, reason: null, question: null }, now);
-    db.prepare('UPDATE gallery_files SET merged_into = ? WHERE merged_into = ?').run(best.id, other.id);
-  }
+  const merged = all
+    .filter((one) => one !== best)
+    .flatMap((other) => {
+      addInstructors(db, best.id, getFile(db, other.id)!.instructors);
+      db.prepare('UPDATE gallery_files SET merged_into = ? WHERE merged_into = ?').run(best.id, other.id);
+      return move(other.id, 'merged', { merged_into: best.id, reason: null, question: null }, 'all');
+    });
   // The title people know it by.
   const { title } = shown[0] ?? file;
-  setState(db, best.id, PUBLISHABLE, 'shown', { title, merged_into: null, reason: null, question: null }, now);
-  return [...others.map((other) => ({ id: other.id, what: 'all' as const })), { id: best.id, what: 'all but pages' }];
+  return [...merged, ...move(best.id, 'shown', { title, merged_into: null, reason: null, question: null }, 'all but pages')];
 }
 
 interface StoredPrint extends Print {
@@ -221,18 +231,21 @@ interface Twin extends StoredPrint {
   modifiedAt: string | null;
 }
 
-/** The files with the same bytes or nearly the same text: taken away from anywhere, shown only in the same place. The oldest first. */
+/**
+ * The files with the same bytes or nearly the same text, the oldest first: taken away from anywhere, shown only in the
+ * same place. One that was merged into a file taken away counts like it, unless that is the file asked about.
+ */
 function twinsOf(db: Db, file: FileRow, mine: StoredPrint): Twin[] {
   const others = db
     .prepare(
-      `SELECT f.id, f.state, f.title, f.doc_modified_at AS modifiedAt, p.sha256, p.words, p.shingles
-       FROM gallery_files f JOIN gallery_prints p ON p.file_id = f.id
-       WHERE f.id <> ? AND (f.state IN ('blocked', 'hidden') OR (
+      `SELECT f.id, COALESCE(m.state, f.state) AS state, f.title, f.doc_modified_at AS modifiedAt, p.sha256, p.words, p.shingles
+       FROM gallery_files f JOIN gallery_prints p ON p.file_id = f.id ${JOIN_TAKEN_AWAY}
+       WHERE f.id <> ? AND m.id IS NOT ? AND (f.state IN ('blocked', 'hidden') OR m.id IS NOT NULL OR (
          f.state = 'shown' AND f.course = ? AND f.quarter = ? AND f.kind = ?
          AND EXISTS (SELECT 1 FROM gallery_instructors WHERE file_id = f.id AND key IN (SELECT key FROM gallery_instructors WHERE file_id = ?))))
        ORDER BY f.created_at, f.rowid`,
     )
-    .iterate(file.id, file.course, file.quarter, file.kind, file.id) as Iterable<Omit<Twin, 'shingles'> & PrintRow>;
+    .iterate(file.id, file.id, file.course, file.quarter, file.kind, file.id) as Iterable<Omit<Twin, 'shingles'> & PrintRow>;
   const twins: Twin[] = [];
   for (const row of others) {
     const other = { ...row, shingles: shinglesOf(row) };
@@ -257,6 +270,8 @@ export function sweep(deps: Deps, stop?: AbortSignal): Promise<void> {
   const files = galleryFiles(config.gallery.filesDir);
   const before = (ms: number) => new Date(now().getTime() - ms).toISOString();
   return untilStopped(stop, async () => {
+    // Questions whose uploaders have left since. The owner has a month from now.
+    db.prepare("UPDATE gallery_files SET state = 'held', reason = 'unsure', updated_at = ? WHERE state = 'asking' AND uploader_id IS NULL").run(before(0));
     // Explicit files wait for the owner, who may have to report them.
     const over = db
       .prepare(

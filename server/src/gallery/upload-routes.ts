@@ -21,7 +21,7 @@ import { identityHashes, isBanned } from './access';
 import { extensionOf, galleryFiles, isFileId } from './files';
 import { knownCourses } from './known-courses';
 import { enqueue } from './queue';
-import { addInstructors, getFile, insertFile, setState, type FileRow, type GalleryState } from './store';
+import { addInstructors, getFile, insertFile, JOIN_TAKEN_AWAY, setState, type FileRow, type GalleryState } from './store';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -132,12 +132,15 @@ async function receive(
 function settle(db: Db, file: FileRow, sha256: string, now: Date): GalleryState | null {
   return tx(db, () => {
     const same = db
-      .prepare("SELECT f.id FROM gallery_prints p JOIN gallery_files f ON f.id = p.file_id WHERE p.sha256 = ? AND f.state IN ('blocked', 'shown')")
-      .all(sha256)
-      .map((row) => getFile(db, (row as { id: string }).id)!);
+      .prepare(
+        `SELECT f.id, COALESCE(m.state, f.state) AS state
+         FROM gallery_prints p JOIN gallery_files f ON f.id = p.file_id ${JOIN_TAKEN_AWAY} WHERE p.sha256 = ?`,
+      )
+      .all(sha256) as { id: string; state: GalleryState }[];
     const blocked = same.some((other) => other.state === 'blocked');
     const keys = new Set(file.instructors.map((i) => i.key));
-    const twin = same.find(
+    const shown = same.filter((other) => other.state === 'shown').map((other) => getFile(db, other.id)!);
+    const twin = shown.find(
       (other) =>
         other.course === file.course && other.quarter === file.quarter && other.kind === file.kind &&
         other.instructors.some((i) => keys.has(i.key)),
