@@ -1,5 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -84,6 +86,10 @@ function emptyPdf(pages: number): string {
   });
   return `${pdf}xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.join('')}trailer<</Size ${objects.length + 1}/Root 1 0 R>>\nstartxref\n${pdf.length}\n%%EOF`;
 }
+
+/** How light a page is, from 0 to 1, in one colour channel. An empty page is 1. */
+const light = (page: string, channel: 'r' | 'g' | 'b') =>
+  Number(spawnSync('convert', [page, '-format', `%[fx:mean.${channel}]`, 'info:']).stdout);
 
 describe.skipIf(!installed)('with the real tools (runs only where soffice and pdftocairo are installed)', { timeout: 60_000 }, () => {
   test.each([
@@ -182,6 +188,41 @@ describe.skipIf(!installed)('with the real tools (runs only where soffice and pd
     expect(text()).not.toContain('somebody else');
   });
 
+  test.each(['a server', 'this disk'])('a picture that a document links to on %s is not fetched', async (where) => {
+    const picture = join(queue, 'red.png');
+    expect(spawnSync('convert', ['-size', '300x300', 'xc:red', picture]).status).toBe(0);
+    const requests: string[] = [];
+    const server = createServer((req, res) => {
+      requests.push(`${req.method} ${req.url}`);
+      res.setHeader('content-type', 'image/png').end(readFileSync(picture));
+    });
+    await once(server.listen(0, '127.0.0.1'), 'listening');
+    try {
+      const link = where === 'a server' ? `http://127.0.0.1:${(server.address() as AddressInfo).port}/red.png` : `file://${picture}`;
+      await convert('doc', `<html><body background="${link}"><p>Before</p></body></html>`);
+      expect(text()).toContain('Before');
+      expect({ requests, green: Math.round(light(out('p-0001.jpg'), 'g')) }).toEqual({ requests: [], green: 1 }); // red has no green
+    } finally {
+      server.close();
+    }
+  });
+
+  test('a chart is drawn: no setting against active content takes it away', async () => {
+    const ns = ['office', 'table', 'chart', 'text'].map((n) => `xmlns:${n}="urn:oasis:names:tc:opendocument:xmlns:${n}:1.0"`).join(' ');
+    const cell = (n: number) => `<table:table-row><table:table-cell office:value-type="float" office:value="${n}"><text:p>${n}</text:p></table:table-cell></table:table-row>`;
+    const chart = `<office:document ${ns} office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.chart"><office:body><office:chart><chart:chart chart:class="chart:bar"><chart:plot-area table:cell-range-address="local-table.A1:.A3"><chart:axis chart:dimension="x"/><chart:axis chart:dimension="y"/><chart:series chart:values-cell-range-address="local-table.A1:.A3" chart:class="chart:bar"/></chart:plot-area><table:table table:name="local-table"><table:table-rows>${cell(3)}${cell(5)}${cell(2)}</table:table-rows></table:table></chart:chart></office:chart></office:body></office:document>`;
+    writeFileSync(join(queue, 'chart.fodp'), `<?xml version="1.0"?><office:document ${ns} xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.presentation"><office:body><office:presentation><draw:page draw:name="a"><draw:frame svg:x="2cm" svg:y="2cm" svg:width="20cm" svg:height="12cm"><draw:object>${chart}</draw:object></draw:frame></draw:page></office:presentation></office:body></office:document>`);
+    const made = await createRun(new AbortController().signal)(
+      'soffice',
+      [`-env:UserInstallation=file://${queue}/profile`, '--headless', '--convert-to', 'pptx', '--outdir', queue, join(queue, 'chart.fodp')],
+      { timeoutMs: 30_000, cwd: queue },
+    );
+    expect(made.code).toBe(0);
+    await convert('pptx', readFileSync(join(queue, 'chart.pptx')));
+    expect(result()).toMatchObject({ ok: true, pages: 1 });
+    expect(light(out('p-0001.jpg'), 'r')).toBeLessThan(0.97);
+  });
+
   test('the process: a stop in the middle of a file puts it back, and the next start converts it', async () => {
     const start = () => spawn(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('./main.ts', import.meta.url))], {
       cwd: fileURLToPath(new URL('../..', import.meta.url)),
@@ -190,7 +231,7 @@ describe.skipIf(!installed)('with the real tools (runs only where soffice and pd
     });
     copyFileSync(fixture('deck.pptx'), join(queue, 'in', `${ID}.pptx`));
     const first = start();
-    await vi.waitFor(() => expect(existsSync(join(queue, 'work', ID, 'profile'))).toBe(true), 15_000); // LibreOffice is at work
+    await vi.waitFor(() => expect(existsSync(join(queue, 'work', ID, 'profile', 'user', 'config'))).toBe(true), 15_000); // made by LibreOffice
     first.kill('SIGTERM');
     expect(await once(first, 'exit')).toEqual([0, null]);
     expect(readdirSync(join(queue, 'in'))).toEqual([`${ID}.pptx`]);

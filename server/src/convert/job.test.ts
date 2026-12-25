@@ -127,6 +127,21 @@ describe('the steps', () => {
     expect(result()).toEqual({ ok: true, pages: 2, modifiedAt: null });
   });
 
+  test.each(['ppt', 'pptx'])('LibreOffice starts with a profile that fetches no links and runs no macros (.%s)', async (ext) => {
+    let settings = '';
+    const standard = tools();
+    const { run } = fake({
+      soffice: (args) => {
+        settings = readFileSync(join(work(), 'profile', 'user', 'registrymodifications.xcu'), 'utf8');
+        standard.soffice(args);
+      },
+    });
+    await convert(ext, run);
+    for (const name of ['BlockUntrustedRefererLinks', 'DisableMacrosExecution']) {
+      expect(settings).toContain(`<prop oor:name="${name}" oor:op="fuse"><value>true</value></prop>`);
+    }
+  });
+
   test('page files get four digits, and every twelve pages a contact sheet', async () => {
     const { run, calls } = fake({}, tools({ pages: 25 }));
     await convert('pdf', run);

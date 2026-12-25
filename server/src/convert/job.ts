@@ -35,6 +35,20 @@ const PAGES_PER_SHEET = 12;
 const PICTURES_AT_ONCE = 2;
 const MAGICK_LIMITS = ['-limit', 'memory', '256MiB', '-limit', 'map', '256MiB'];
 
+/**
+ * LibreOffice's settings for a document from a stranger: pictures it links to are not fetched, and no macro runs.
+ * Two links get past them, a stylesheet of an HTML file and INCLUDEPICTURE of a file on this disk in RTF (a .doc can
+ * be either): only the limits of the service itself stop those. DisableActiveContent is not here on purpose, since
+ * it takes the charts out of a document.
+ */
+const OFFICE_SETTINGS = `<?xml version="1.0" encoding="UTF-8"?>
+<oor:items xmlns:oor="http://openoffice.org/2001/registry">
+${['BlockUntrustedRefererLinks', 'DisableMacrosExecution']
+  .map((name) => `<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="${name}" oor:op="fuse"><value>true</value></prop></item>`)
+  .join('\n')}
+</oor:items>
+`;
+
 /** Turns one file into out/<id>, which holds its pages or the reason why there are none. */
 export function convertOne(file: QueuedFile, queueDir: string, run: Run): Promise<void> {
   return answer(file, queueDir, (work, out) => convert(file, work, out, run));
@@ -110,8 +124,10 @@ async function convert({ id, ext, path }: QueuedFile, work: string, out: string,
 
   let pdf = path;
   if (ext !== 'pdf') {
-    const profile = pathToFileURL(join(work, 'profile')).href;
-    await step('soffice', [`-env:UserInstallation=${profile}`, '--headless', '--convert-to', 'pdf', '--outdir', work, document]);
+    const profile = join(work, 'profile');
+    await mkdir(join(profile, 'user'), { recursive: true });
+    await writeFile(join(profile, 'user', 'registrymodifications.xcu'), OFFICE_SETTINGS);
+    await step('soffice', [`-env:UserInstallation=${pathToFileURL(profile).href}`, '--headless', '--convert-to', 'pdf', '--outdir', work, document]);
     pdf = join(work, `${id}.pdf`);
     if (!existsSync(pdf)) throw new Failed('broken');
   }
