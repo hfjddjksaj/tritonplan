@@ -32,6 +32,11 @@ test('auth url carries PKCE, state and the three scopes', () => {
   });
 });
 
+test('auth url names a hosted domain only when asked', () => {
+  const u = new URL(googleAuthUrl({ clientId: 'cid', redirectUri: 'https://x/cb', state: 'st', codeChallenge: 'ch', hd: 'ucsd.edu' }));
+  expect(u.searchParams.get('hd')).toBe('ucsd.edu');
+});
+
 test('exchange returns sub, email and emailVerified', async () => {
   expect(await exchange(good)).toEqual({ sub: 's1', email: 'a@ucsd.edu', emailVerified: true });
   expect((await exchange({ ...good, email_verified: 'true' })).emailVerified).toBe(false);

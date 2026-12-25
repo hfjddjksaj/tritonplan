@@ -15,7 +15,7 @@ const nonEmptyArray = (v: unknown) => Array.isArray(v) && v.length > 0;
 
 /**
  * What only TSS could have given this account: an enrollment appointment, or a booked or waitlisted section.
- * Not `bookedOn`, which can arrive with a plan someone else shared. Clients write these documents, so any JSON can be in them.
+ * Not `bookedOn`, which is the student's own hand-made mark. Clients write these documents, so any JSON can be in them.
  */
 function hasTssEvidence(db: Db, userId: string): boolean {
   const appt = db.prepare("SELECT data FROM user_docs WHERE user_id = ? AND kind = 'appt'").get(userId) as { data: string } | undefined;
@@ -27,13 +27,18 @@ function hasTssEvidence(db: Db, userId: string): boolean {
   });
 }
 
+/** Whether an address, or a bare domain, is UCSD's. */
+export function isUcsdDomain(value: string): boolean {
+  const domain = value.slice(value.lastIndexOf('@') + 1).toLowerCase();
+  return domain === 'ucsd.edu' || domain.endsWith('.ucsd.edu');
+}
+
 /** Whether this account may open gallery files. */
 export function hasUcsdAccess(db: Db, userId: string, now: Date): boolean {
   const user = account(db, userId);
   if (!user) return false;
   if (user.ucsd_ok_at || user.ucsd_sub) return true;
-  const domain = user.email.slice(user.email.lastIndexOf('@') + 1).toLowerCase();
-  if (user.email_verified && (domain === 'ucsd.edu' || domain.endsWith('.ucsd.edu'))) return true;
+  if (user.email_verified && isUcsdDomain(user.email)) return true;
   if (!hasTssEvidence(db, userId)) return false;
   // Recorded so that clearing a term or an appointment later does not take the access away.
   db.prepare('UPDATE users SET ucsd_ok_at = ? WHERE id = ?').run(now.toISOString(), userId);

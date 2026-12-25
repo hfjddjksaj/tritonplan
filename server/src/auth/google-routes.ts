@@ -3,21 +3,35 @@ import { Hono, type Context } from 'hono';
 import { getCookie } from 'hono/cookie';
 import type { Deps } from '../app';
 import { tx } from '../db/db';
+import { isUcsdDomain } from '../gallery/access';
 import { clientIp, type AppEnv } from '../http/guard';
 import type { RateLimiter } from '../http/rate-limit';
 import { exchangeGoogleCode, googleAuthUrl, safeReturnTo } from './google';
-import { createSession, deleteUserSessions, sessionCookie } from './sessions';
+import { createSession, deleteUserSessions, readSession, SESSION_COOKIE, sessionCookie } from './sessions';
 import { createUser, findUserByEmail, normalizeEmail, type UserRow } from './users';
 import { randomToken } from './tokens';
 
 const STATE = 'tp_g_state';
 const VERIFIER = 'tp_g_verifier';
 const RETURN = 'tp_g_return';
+// Set to 'ucsd' for the one-time check that a signed-in account's holder is at UCSD.
+const FOR = 'tp_g_for';
 
 function same(a: string, b: string): boolean {
   const x = Buffer.from(a);
   const y = Buffer.from(b);
   return x.length === y.length && timingSafeEqual(x, y);
+}
+
+/**
+ * `to` with its `ucsd` parameter set, or dropped for null. Edits the string: a URL object would turn
+ * `/..//host`, which safeReturnTo lets through, into the off-site `//host`.
+ */
+function withUcsd(to: string, result: 'ok' | 'not-ucsd' | 'taken' | 'failed' | null): string {
+  const [, path, query = '', hash = ''] = /^([^?#]*)(?:\?([^#]*))?(#.*)?$/.exec(to)!;
+  const params = query.split('&').filter((p) => p && p !== 'ucsd' && !p.startsWith('ucsd='));
+  if (result) params.push(`ucsd=${result}`);
+  return `${path}${params.length ? `?${params.join('&')}` : ''}${hash}`;
 }
 
 export function googleRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
@@ -38,12 +52,19 @@ export function googleRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
     c.header('Set-Cookie', flowCookie(STATE, state, 600), { append: true });
     c.header('Set-Cookie', flowCookie(VERIFIER, verifier, 600), { append: true });
     c.header('Set-Cookie', flowCookie(RETURN, encodeURIComponent(returnTo), 600), { append: true });
-    return c.redirect(googleAuthUrl({ clientId: config.googleClientId, redirectUri, state, codeChallenge: challenge }), 302);
+    const ucsd = config.gallery.enabled && c.req.query('for') === 'ucsd';
+    if (ucsd) c.header('Set-Cookie', flowCookie(FOR, 'ucsd', 600), { append: true });
+    // An abandoned check must not turn the next ordinary sign-in into one.
+    else if (getCookie(c, FOR)) c.header('Set-Cookie', flowCookie(FOR, '', 0), { append: true });
+    return c.redirect(
+      googleAuthUrl({ clientId: config.googleClientId, redirectUri, state, codeChallenge: challenge, ...(ucsd ? { hd: 'ucsd.edu' } : {}) }),
+      302,
+    );
   });
 
   const done = (c: Context, to: string, session?: string): Response => {
     // Every outcome burns the flow cookies, so a state can't be replayed.
-    for (const n of [STATE, VERIFIER, RETURN]) c.header('Set-Cookie', flowCookie(n, '', 0), { append: true });
+    for (const n of [STATE, VERIFIER, RETURN, FOR]) c.header('Set-Cookie', flowCookie(n, '', 0), { append: true });
     if (session) c.header('Set-Cookie', sessionCookie(session, config), { append: true });
     return c.redirect(to, 302);
   };
@@ -55,9 +76,11 @@ export function googleRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
     const code = c.req.query('code');
     // getCookie already percent-decodes; the cookie is attacker-settable on a sibling path, so validate again.
     const returnTo = safeReturnTo(getCookie(c, RETURN));
+    const ucsd = config.gallery.enabled && getCookie(c, FOR) === 'ucsd';
+    const failed = () => done(c, ucsd ? withUcsd(returnTo, 'failed') : '/?auth=google-failed');
     // Bounds how fast one client can make us call Google; checked before any outbound request.
-    if (!limiter.hit(`google:cb:ip:${clientIp(c)}`, 30, 900_000).ok) return done(c, '/?auth=google-failed');
-    if (!state || !verifier || !given || !code || !same(state, given)) return done(c, '/?auth=google-failed');
+    if (!limiter.hit(`google:cb:ip:${clientIp(c)}`, 30, 900_000).ok) return failed();
+    if (!state || !verifier || !given || !code || !same(state, given)) return failed();
 
     let g: { sub: string; email: string; emailVerified: boolean; hd?: string };
     try {
@@ -73,11 +96,35 @@ export function googleRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
     } catch (err) {
       // Message only: it is built without the code, tokens or secret.
       console.error('[google] sign-in failed:', err instanceof Error ? err.message : 'unknown');
-      return done(c, '/?auth=google-failed');
+      return failed();
     }
-    if (!g.emailVerified) return done(c, '/?auth=google-unverified');
+    if (!g.emailVerified) return done(c, ucsd ? withUcsd(returnTo, 'not-ucsd') : '/?auth=google-unverified');
     const email = normalizeEmail(g.email);
-    if (!email) return done(c, '/?auth=google-failed');
+    if (!email) return failed();
+    let to = returnTo;
+    if (ucsd) {
+      if (!(g.hd && isUcsdDomain(g.hd) && isUcsdDomain(email))) return done(c, withUcsd(returnTo, 'not-ucsd'));
+      const token = getCookie(c, SESSION_COOKIE);
+      const session = token ? readSession(db, token, deps.now()) : null;
+      if (session) {
+        // The account that is signed in gets the mark and stays signed in; the UCSD account signs in to nothing.
+        const renewed = session.refreshed ? token : undefined;
+        try {
+          db.prepare('UPDATE users SET ucsd_sub = ?, ucsd_ok_at = COALESCE(ucsd_ok_at, ?) WHERE id = ?').run(
+            g.sub,
+            deps.now().toISOString(),
+            session.userId,
+          );
+        } catch (err) {
+          // The unique index on ucsd_sub: this UCSD account has already checked another account.
+          if (!(err instanceof Error && err.message.includes('UNIQUE constraint failed'))) throw err;
+          return done(c, withUcsd(returnTo, 'taken'), renewed);
+        }
+        return done(c, withUcsd(returnTo, 'ok'), renewed);
+      }
+      // Nobody to mark: an ordinary sign-in as the UCSD account, which needs no mark.
+      to = withUcsd(returnTo, null);
+    }
     // Google vouches for an address only when it hosts it (gmail.com) or it belongs to a Workspace domain (hd).
     // For a consumer account using a third-party address, email_verified can be stale, and trusting it would let
     // that account link to, re-bind or wipe someone else's row.
@@ -111,7 +158,7 @@ export function googleRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
       // 3. First visit.
       return createUser(db, { email, verified: true, googleSub: g.sub }, deps.now()).id;
     });
-    return done(c, returnTo, createSession(db, userId, deps.now()));
+    return done(c, to, createSession(db, userId, deps.now()));
   });
 
   return r;

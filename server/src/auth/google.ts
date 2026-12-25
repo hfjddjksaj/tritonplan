@@ -2,7 +2,7 @@ const AUTH_ENDPOINT = 'https://accounts.google.com/o/oauth2/v2/auth';
 const TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token';
 const ISSUERS = ['https://accounts.google.com', 'accounts.google.com'];
 
-export function googleAuthUrl(p: { clientId: string; redirectUri: string; state: string; codeChallenge: string }): string {
+export function googleAuthUrl(p: { clientId: string; redirectUri: string; state: string; codeChallenge: string; hd?: string }): string {
   const q = new URLSearchParams({
     client_id: p.clientId,
     redirect_uri: p.redirectUri,
@@ -13,6 +13,8 @@ export function googleAuthUrl(p: { clientId: string; redirectUri: string; state:
     code_challenge_method: 'S256',
     prompt: 'select_account',
   });
+  // Only narrows Google's account chooser; whoever relies on the domain checks the claims.
+  if (p.hd) q.set('hd', p.hd);
   return `${AUTH_ENDPOINT}?${q}`;
 }
 

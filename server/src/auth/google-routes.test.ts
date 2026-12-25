@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
 import { expect, test, vi } from 'vitest';
 import { createApp } from '../app';
+import { hasUcsdAccess } from '../gallery/access';
 import { testDeps } from '../test-helpers';
 import { hashPassword } from './passwords';
-import { createSession } from './sessions';
+import { createSession, deleteUserSessions } from './sessions';
 import { newId } from './tokens';
-import { issueEmailToken } from './users';
+import { createUser, issueEmailToken } from './users';
 
 const now = new Date('2026-01-15T12:00:00.000Z');
 const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
@@ -40,7 +41,7 @@ function setup(idClaims: Record<string, unknown> = claims()) {
     }
     return out;
   };
-  const cookieHeader = (c: Record<string, string>) => `tp_g_state=${c.tp_g_state}; tp_g_verifier=${c.tp_g_verifier}; tp_g_return=${c.tp_g_return}`;
+  const cookieHeader = (c: Record<string, string>) => `tp_g_state=${c.tp_g_state}; tp_g_verifier=${c.tp_g_verifier}; tp_g_return=${c.tp_g_return}${c.tp_g_for ? `; tp_g_for=${c.tp_g_for}` : ''}`;
   /** Runs the start redirect, then the callback with the cookies the browser would send. */
   const flow = async (returnTo = '/migrate', stateOverride?: string) => {
     const start = await app.request(`/api/auth/google?returnTo=${encodeURIComponent(returnTo)}`);
@@ -50,7 +51,19 @@ function setup(idClaims: Record<string, unknown> = claims()) {
     return { start, cb, cookies: jar(cb) };
   };
   const me = (session: string) => app.request('/api/me', { headers: { Cookie: `tp_session=${session}` } });
-  return { deps, app, post, jar, flow, me, calls, cookieHeader };
+  /** The UCSD check as a signed-in browser runs it; `atCallback` is what runs while the user is away at Google. */
+  const check = async (session: string | null, returnTo = '/gallery/f/x', atCallback?: () => void, stateOverride?: string) => {
+    const signedIn = session ? `tp_session=${session}` : '';
+    const start = await app.request(`/api/auth/google?for=ucsd&returnTo=${encodeURIComponent(returnTo)}`, { headers: { Cookie: signedIn } });
+    const c = jar(start);
+    const state = new URL(start.headers.get('location')!).searchParams.get('state')!;
+    atCallback?.();
+    const cb = await app.request(`/api/auth/google/callback?code=thecode&state=${stateOverride ?? state}`, {
+      headers: { Cookie: `${cookieHeader(c)}; ${signedIn}` },
+    });
+    return { start, cb, to: cb.headers.get('location'), cookies: jar(cb) };
+  };
+  return { deps, app, post, jar, flow, check, me, calls, cookieHeader };
 }
 
 test('start redirects to Google with PKCE and sets the three short-lived cookies', async () => {
@@ -289,4 +302,141 @@ test('with cookieSecure off the flow cookies omit Secure', async () => {
   deps.config.cookieSecure = false;
   const res = await app.request('/api/auth/google');
   for (const line of res.headers.getSetCookie()) expect(line).not.toMatch(/Secure/);
+});
+
+/** A signed-in personal account, which is who the UCSD check is for. */
+function personal(deps: ReturnType<typeof setup>['deps'], email = 'me@gmail.com') {
+  const { id } = createUser(deps.db, { email, verified: true, googleSub: `sub-of-${email}` }, now);
+  return { id, session: createSession(deps.db, id, now) };
+}
+const users = (deps: ReturnType<typeof setup>['deps']) => deps.db.prepare('SELECT * FROM users ORDER BY email').all();
+
+test('for=ucsd remembers the purpose in a fourth flow cookie and narrows the account chooser', async () => {
+  const { app, jar } = setup();
+  const res = await app.request('/api/auth/google?for=ucsd&returnTo=/gallery');
+  expect(new URL(res.headers.get('location')!).searchParams.get('hd')).toBe('ucsd.edu');
+  expect(jar(res).tp_g_for).toBe('ucsd');
+  expect(res.headers.getSetCookie().find((l) => l.startsWith('tp_g_for='))).toMatch(/HttpOnly; SameSite=Lax; Path=\/api\/auth\/google; Max-Age=600; Secure/);
+});
+
+test('a UCSD account checks the personal account that stays signed in', async () => {
+  const s = setup();
+  const { id, session } = personal(s.deps);
+  const r = await s.check(session);
+  expect(r.to).toBe('/gallery/f/x?ucsd=ok');
+  expect(r.cookies.tp_session).toBeUndefined();
+  expect(r.cookies.tp_g_for).toBe('');
+  expect(await (await s.me(session)).json()).toMatchObject({ email: 'me@gmail.com' });
+  expect(hasUcsdAccess(s.deps.db, id, now)).toBe(true);
+  expect(users(s.deps)).toEqual([
+    expect.objectContaining({ id, email: 'me@gmail.com', google_sub: 'sub-of-me@gmail.com', ucsd_sub: 'sub-1', ucsd_ok_at: now.toISOString() }),
+  ]);
+});
+
+test('a second check is ok, takes the newer UCSD account and keeps the first date', async () => {
+  const s = setup(claims({ sub: 'other-ucsd', email: 'h@eng.ucsd.edu', hd: 'eng.ucsd.edu' }));
+  const { id, session } = personal(s.deps);
+  s.deps.db.prepare("UPDATE users SET ucsd_sub = 'sub-1', ucsd_ok_at = 'earlier' WHERE id = ?").run(id);
+  expect((await s.check(session)).to).toBe('/gallery/f/x?ucsd=ok');
+  expect((await s.check(session)).to).toBe('/gallery/f/x?ucsd=ok');
+  expect(users(s.deps)).toEqual([expect.objectContaining({ ucsd_sub: 'other-ucsd', ucsd_ok_at: 'earlier' })]);
+});
+
+test.each([
+  ['/gallery?a=1', '/gallery?a=1&ucsd=ok'],
+  ['/gallery?ucsd=failed&a=x%20y#top?', '/gallery?a=x%20y&ucsd=ok#top?'],
+  ['/..//evil.com', '/..//evil.com?ucsd=ok'],
+  ['//evil.com', '/?ucsd=ok'],
+])('returnTo %s comes back as %s', async (returnTo, expected) => {
+  const s = setup();
+  expect((await s.check(personal(s.deps).session, returnTo)).to).toBe(expected);
+});
+
+test.each([
+  ['a gmail address', { email: 'x@gmail.com', hd: undefined }],
+  ['ucsd.edu without hd', { hd: undefined }],
+  ['another hd', { hd: 'evil.edu' }],
+  ['a UCSD hd on another address', { email: 'x@evil.edu' }],
+  ['an unverified address', { email_verified: false }],
+])('%s is not-ucsd and writes nothing', async (_name, over) => {
+  const s = setup(claims(over));
+  const { session } = personal(s.deps);
+  const before = users(s.deps);
+  expect((await s.check(session)).to).toBe('/gallery/f/x?ucsd=not-ucsd');
+  expect(users(s.deps)).toEqual(before);
+  const anonymous = await s.check(null);
+  expect(anonymous.to).toBe('/gallery/f/x?ucsd=not-ucsd');
+  expect(anonymous.cookies.tp_session).toBeUndefined();
+  expect(users(s.deps)).toEqual(before);
+});
+
+test('one UCSD account checks one account at a time', async () => {
+  const s = setup();
+  const first = personal(s.deps);
+  const second = personal(s.deps, 'two@gmail.com');
+  await s.check(first.session);
+  const before = users(s.deps);
+  expect((await s.check(second.session)).to).toBe('/gallery/f/x?ucsd=taken');
+  expect(users(s.deps)).toEqual(before);
+  s.deps.db.prepare('DELETE FROM users WHERE id = ?').run(first.id);
+  expect((await s.check(second.session)).to).toBe('/gallery/f/x?ucsd=ok');
+});
+
+test('a session gone by the callback makes it an ordinary sign-in as the UCSD account', async () => {
+  const s = setup();
+  const { id, session } = personal(s.deps);
+  const r = await s.check(session, '/gallery?a=1&ucsd=failed', () => deleteUserSessions(s.deps.db, id));
+  expect(r.to).toBe('/gallery?a=1');
+  expect(await (await s.me(r.cookies.tp_session!)).json()).toMatchObject({ email: 'g@ucsd.edu' });
+  expect(users(s.deps)).toEqual([
+    expect.objectContaining({ email: 'g@ucsd.edu', google_sub: 'sub-1', ucsd_sub: null }),
+    expect.objectContaining({ id, ucsd_sub: null }),
+  ]);
+});
+
+test('a session due for renewal gets its cookie again', async () => {
+  const s = setup();
+  const { session } = personal(s.deps);
+  s.deps.now = () => new Date(now.getTime() + 2 * 86_400_000);
+  s.deps.fetch = (async () =>
+    new Response(JSON.stringify({ id_token: fakeIdToken(claims({ exp: now.getTime() / 1000 + 3 * 86_400 })) }))) as unknown as typeof fetch;
+  expect((await s.check(session)).cookies.tp_session).toBe(session);
+});
+
+test('what would be google-failed goes back to returnTo as ucsd=failed', async () => {
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const s = setup();
+  const { session } = personal(s.deps);
+  expect((await s.check(session, '/gallery/f/x', undefined, 'wrong')).to).toBe('/gallery/f/x?ucsd=failed');
+  const bad = setup(claims({ email: 'not-an-email' }));
+  expect((await bad.check(personal(bad.deps).session)).to).toBe('/gallery/f/x?ucsd=failed');
+  s.deps.fetch = (async () => new Response('{}', { status: 500 })) as unknown as typeof fetch;
+  const r = await s.check(session);
+  expect(r.to).toBe('/gallery/f/x?ucsd=failed');
+  expect(r.cookies.tp_g_for).toBe('');
+  log.mockRestore();
+});
+
+test('an ordinary start drops a purpose left by an abandoned check, and so does the callback', async () => {
+  const s = setup();
+  const res = await s.app.request('/api/auth/google', { headers: { Cookie: 'tp_g_for=ucsd' } });
+  expect(res.headers.getSetCookie().find((l) => l.startsWith('tp_g_for='))).toMatch(/^tp_g_for=;.*Max-Age=0/);
+  expect((await s.flow()).cookies.tp_g_for).toBe('');
+});
+
+test('only the literal ucsd is a purpose, and none is while the gallery is off', async () => {
+  for (const [query, enabled] of [['for=UCSD', true], ['for=ucsd', false]] as const) {
+    const s = setup(claims({ email: 'x@gmail.com', hd: undefined }));
+    s.deps.config.gallery.enabled = enabled;
+    const start = await s.app.request(`/api/auth/google?${query}&returnTo=/gallery`);
+    expect(start.headers.getSetCookie()).toHaveLength(3);
+    expect(new URL(start.headers.get('location')!).searchParams.has('hd')).toBe(false);
+    const c = s.jar(start);
+    // A purpose cookie that says ucsd anyway only counts while the gallery is on.
+    const cb = await s.app.request(`/api/auth/google/callback?code=c&state=${c.tp_g_state}`, {
+      headers: { Cookie: `${s.cookieHeader(c)}; tp_g_for=${enabled ? 'UCSD' : 'ucsd'}` },
+    });
+    expect(cb.headers.get('location')).toBe('/gallery');
+    expect(s.jar(cb).tp_session).toBeTruthy();
+  }
 });
