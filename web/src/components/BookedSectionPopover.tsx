@@ -11,8 +11,8 @@ interface Props {
   selected?: string | undefined;
   /** The card's theme colors, forwarded because the portal leaves the card's DOM. */
   accent?: { text: string; spine: string };
-  /** Reveal the card's section list — the student still picks. */
-  onShowSections: () => void;
+  /** Put the plan on the `booked` package; absent when this plan's sections can't be changed. */
+  onChange?: (() => void) | undefined;
   onClose: () => void;
 }
 
@@ -20,18 +20,19 @@ interface Props {
  * "TSS has you on a different section than this plan shows."
  *
  * The alert on the card is one character wide, so the explanation lives here rather
- * than in a tooltip only a mouse can find. It states the two package codes and stops:
- * switching a section is the student's own click, never ours, so the most this offers
- * is to open the list they would pick from.
+ * than in a tooltip only a mouse can find. It states the two package codes and offers
+ * one action: put the plan on the package TSS has. A course can carry dozens of
+ * sections, so sending the student to find that code in the list was the slow part.
+ * The switch is still their own click, and it edits this plan only, never TSS.
  *
  * `queued` swaps the words, not the layout. A place in a queue is not an enrolment —
  * saying "TSS has you in P-003-004" about a waitlist would state as fact the very
- * thing the student is waiting to find out — so the verb changes and the hint stops
- * promising a booking is safe. Everything else is deliberately identical: one
+ * thing the student is waiting to find out — so the verb changes and the hint speaks of
+ * a queue place, not an enrollment. Everything else is deliberately identical: one
  * disagreement, one shape of answer.
  */
 export function BookedSectionPopover({
-  courseCode, booked, queued = false, selected, accent, onShowSections, onClose,
+  courseCode, booked, queued = false, selected, accent, onChange, onClose,
 }: Props) {
   return (
     <Dialog
@@ -58,25 +59,19 @@ export function BookedSectionPopover({
           </div>
         </div>
 
-        <div className="mappop__actions">
-          <button type="button" className="btn btn--sm btn--primary" onClick={onShowSections}>
-            Show sections
-          </button>
-        </div>
+        {onChange && (
+          <div className="mappop__actions">
+            <button type="button" className="btn btn--sm btn--primary" onClick={onChange}>
+              Change
+            </button>
+          </div>
+        )}
 
         <p className="mappop__hint">
-          {queued ? (
-            <>
-              Nothing here changes your place in the queue or your plan. If you meant to plan the
-              section you are queued for, pick {booked} from the list yourself — and remember a
-              queue place is not an enrolment.
-            </>
-          ) : (
-            <>
-              Nothing here changes your enrollment or your plan. If you meant to plan the section you
-              are enrolled in, pick {booked} from the list yourself.
-            </>
-          )}
+          {onChange ? `Change switches this plan to ${booked}. ` : 'This plan is read-only. '}
+          {queued
+            ? 'Nothing here changes your place in the queue, and a queue place is not an enrollment.'
+            : 'Nothing here changes your enrollment in TSS.'}
         </p>
     </Dialog>
   );

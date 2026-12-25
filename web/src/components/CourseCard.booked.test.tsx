@@ -1,9 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act } from 'react';
+import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { PlanEntry } from '@triton/shared';
-import { makeCourse } from '../lib/fixtures';
+import { makeClashPlan, makeCourse } from '../lib/fixtures';
+import { sharedController } from '../hooks/sharedController';
 import { CourseCard } from './CourseCard';
+import { CoursePanel } from './CoursePanel';
 import { TooltipLayer, TIP_DELAY } from './Tooltip';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -92,18 +94,23 @@ describe('CourseCard booked state', () => {
   });
 
   describe('booked, but not the section on the grid', () => {
-    function render(bookedOptionCode?: string) {
+    function render(code?: string, over: { readOnly?: boolean; shared?: boolean } = {}) {
+      const onSelect = vi.fn();
       act(() => {
         root.render(
           <CourseCard
             entry={fullEntry()} index={0} conflicted={false}
             booked={true} bookedByTss={true}
-            {...(bookedOptionCode ? { bookedOptionCode } : {})}
-            onSelect={() => {}} onRemove={() => {}} onOpenTss={() => {}}
+            {...(code ? { bookedOption: { id: `id of ${code}`, code } } : {})}
+            onSelect={onSelect} onRemove={() => {}} onOpenTss={() => {}}
+            {...over}
           />,
         );
       });
+      return onSelect;
     }
+    const openAlert = () => act(() => (container.querySelector('.tag--alert') as HTMLButtonElement).click());
+    const actions = () => [...document.querySelectorAll<HTMLButtonElement>('.bookedpop .mappop__actions button')];
 
     it('puts an alert chip beside Booked, naming the package TSS actually has', () => {
       render('P-002-004');
@@ -116,15 +123,58 @@ describe('CourseCard booked state', () => {
       expect(warn?.getAttribute('aria-label')).toMatch(/TSS has P-002-004/);
     });
 
-    it('opens a popover naming both packages, and offers only to show the list', () => {
-      render('P-002-004');
-      act(() => (container.querySelector('.tag--alert') as HTMLButtonElement).click());
+    it('opens a popover naming both packages, and changes nothing until asked', () => {
+      const onSelect = render('P-002-004');
+      openAlert();
       const pop = document.querySelector('.bookedpop');
       expect(pop?.textContent).toContain('P-002-004'); // what TSS has
       expect(pop?.textContent).toContain('P-001-001'); // what the plan shows
-      // Nothing in here switches anything: the only action reveals the section list.
-      const actions = [...pop!.querySelectorAll('.mappop__actions button')].map((b) => b.textContent);
-      expect(actions).toEqual(['Show sections']);
+      expect(actions().map((b) => b.textContent)).toEqual(['Change']);
+      expect(onSelect).not.toHaveBeenCalled();
+    });
+
+    it('Change puts the plan on the section TSS has, in one click', () => {
+      const onSelect = render('P-002-004');
+      openAlert();
+      act(() => actions()[0]!.click());
+      expect(onSelect.mock.calls).toEqual([['id of P-002-004']]);
+      expect(document.querySelector('.bookedpop')).toBeNull();
+      expect(container.querySelector('.picker__list')).toBeNull(); // no list to hunt through
+    });
+
+    it('explains but offers no Change where the plan cannot be edited', () => {
+      render('P-002-004', { readOnly: true }); // an archived term
+      openAlert();
+      expect(document.querySelector('.bookedpop')?.textContent).toContain('P-002-004');
+      expect(actions()).toEqual([]);
+    });
+
+    it('through the rail: Change picks the right section and the alert goes away', () => {
+      const plan = makeClashPlan();
+      const id = plan.entries[0]!.course.id;
+      function Host() {
+        const [view, setView] = useState(plan);
+        const ctl = sharedController(view, (courseId, optionId) =>
+          setView((v) => ({
+            ...v,
+            entries: v.entries.map((e) => (e.course.id === courseId ? { ...e, selectedOptionId: optionId } : e)),
+          })));
+        return (
+          <CoursePanel
+            ctl={{
+              ...ctl, readOnly: false, shared: false,
+              bookedIds: new Set([id]), tssBookedIds: new Set([id]), bookedOptionCodes: new Map([[id, 'P-002']]),
+            }}
+          />
+        );
+      }
+      act(() => root.render(<Host />));
+      expect(container.querySelector('.picker__selected')?.textContent).toBe('P-001');
+      openAlert();
+      act(() => actions()[0]!.click());
+      expect(container.querySelector('.picker__selected')?.textContent).toBe('P-002');
+      expect(container.querySelector('.tag--alert')).toBeNull();
+      expect(document.querySelector('.bookedpop')).toBeNull();
     });
 
     it('stays quiet when the two agree — silence is the normal case', () => {
@@ -219,6 +269,7 @@ describe('CourseCard waitlisted state', () => {
 
   describe('queued, but not for the section on the grid', () => {
     function renderQueued(props: { waitlisted?: boolean; booked?: boolean; code?: string }) {
+      const onSelect = vi.fn();
       act(() => {
         root.render(
           <CourseCard
@@ -226,11 +277,12 @@ describe('CourseCard waitlisted state', () => {
             booked={props.booked ?? false}
             waitlisted={props.waitlisted}
             bookedByTss={props.booked ?? false}
-            {...(props.code ? { bookedOptionCode: props.code } : {})}
-            onSelect={() => {}} onRemove={() => {}} onOpenTss={() => {}}
+            {...(props.code ? { bookedOption: { id: `id of ${props.code}`, code: props.code } } : {})}
+            onSelect={onSelect} onRemove={() => {}} onOpenTss={() => {}}
           />,
         );
       });
+      return onSelect;
     }
 
     it('puts the alert chip beside Waitlisted, in the queue\'s own colour', () => {
@@ -243,7 +295,7 @@ describe('CourseCard waitlisted state', () => {
     });
 
     it('says QUEUED, never enrolled — the one word this card must not get wrong', () => {
-      renderQueued({ waitlisted: true, code: 'P-003-004' });
+      const onSelect = renderQueued({ waitlisted: true, code: 'P-003-004' });
       expect(container.querySelector('.tag--alert')?.getAttribute('aria-label'))
         .not.toMatch(/booked|enrolled/i);
       act(() => (container.querySelector('.tag--alert') as HTMLButtonElement).click());
@@ -253,9 +305,11 @@ describe('CourseCard waitlisted state', () => {
       expect(pop.textContent).toContain('P-001-001'); // the one the plan shows
       expect(pop.querySelector('.eyebrow')?.textContent).toBe('Waitlisted section');
       expect(pop.querySelector('.bookedpop__code--queued')).not.toBeNull();
-      // Same offer as the booked half: reveal the list, change nothing.
-      expect([...pop.querySelectorAll('.mappop__actions button')].map((b) => b.textContent))
-        .toEqual(['Show sections']);
+      // Same offer as the enrolled half: one click puts the plan on that section.
+      const change = [...pop.querySelectorAll<HTMLButtonElement>('.mappop__actions button')];
+      expect(change.map((b) => b.textContent)).toEqual(['Change']);
+      act(() => change[0]!.click());
+      expect(onSelect.mock.calls).toEqual([['id of P-003-004']]);
     });
 
     it('keeps the red circle for an ENROLMENT elsewhere — one slot, two shapes', () => {

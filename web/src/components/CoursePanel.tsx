@@ -95,8 +95,8 @@ export function CoursePanel({ ctl, focus, hidden = false }: Props) {
             const option = findOption(entry.course, entry.selectedOptionId);
             const bookable = option && tssBookingLink(entry.course, option) !== null;
             // Warn only, and only when TSS names one specific other package —
-            // whether it has the student enrolled on it or queued for it. Switching
-            // a section stays a click the student makes themselves.
+            // whether it has the student enrolled on it or queued for it. The plan
+            // never follows TSS by itself: the student clicks Change in the alert.
             const elsewhere = bookedElsewhere(
               entry.course,
               entry.selectedOptionId,
@@ -122,7 +122,7 @@ export function CoursePanel({ ctl, focus, hidden = false }: Props) {
                 booked={ctl.bookedIds.has(entry.course.id)}
                 waitlisted={ctl.waitlistedIds.has(entry.course.id)}
                 bookedByTss={ctl.tssBookedIds.has(entry.course.id)}
-                {...(elsewhere ? { bookedOptionCode: elsewhere.code } : {})}
+                {...(elsewhere ? { bookedOption: elsewhere } : {})}
                 onToggleBooked={readOnly ? undefined : () => ctl.toggleBooked(entry.course)}
               />
             );

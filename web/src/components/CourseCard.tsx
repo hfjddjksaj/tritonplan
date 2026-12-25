@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { PlanEntry } from '@triton/shared';
+import type { PlanEntry, SectionOption } from '@triton/shared';
 import { colorsForHue, hueFromEntryColor } from '../lib/colors';
 import { relativeTime } from '../lib/format';
 import { courseFull } from '../lib/seats';
@@ -33,19 +33,21 @@ interface Props {
   /** TSS itself reported this course as booked, whatever the student marked here.
    *  Only used to surface the disagreement; `booked` alone decides how the card reads. */
   bookedByTss?: boolean;
-  /** Code of the package TSS says was booked, when it is NOT the one selected here
+  /** The package TSS says was booked, when it is NOT the one selected here
    *  (e.g. "P-002-004"). Absent whenever they agree or nothing is certain. */
-  bookedOptionCode?: string;
+  bookedOption?: Pick<SectionOption, 'id' | 'code'>;
   onToggleBooked?: () => void;
 }
 
-export function CourseCard({ entry, index, conflicted, readOnly = false, shared = false, focusNonce, onSelect, onRemove, onOpenTss, onBook, booked, waitlisted = false, bookedByTss = false, bookedOptionCode, onToggleBooked }: Props) {
+export function CourseCard({ entry, index, conflicted, readOnly = false, shared = false, focusNonce, onSelect, onRemove, onOpenTss, onBook, booked, waitlisted = false, bookedByTss = false, bookedOption, onToggleBooked }: Props) {
   const hue = hueFromEntryColor(entry.color, index);
   const c = colorsForHue(hue);
   const { course } = entry;
   // Enrolled beats queued: if TSS somehow reports both, the enrolment is the one
   // that tells the student what to do next.
   const queued = waitlisted && !booked;
+  // A shared plan is read-only except for its sections.
+  const sectionsFixed = readOnly && !shared;
   // Every section is taken. Says so next to the code, where the eye lands first —
   // unless the user is booked or holding a place in the queue, in which case a
   // 0-seat count is not news to them.
@@ -134,8 +136,8 @@ export function CourseCard({ entry, index, conflicted, readOnly = false, shared 
                 crammed into another badge reads as decoration on that badge, and at
                 13px it read as a smudge. It opens the explanation rather than only
                 hovering it — one character can't carry the sentence, and a tooltip is
-                mouse-only. Nothing here switches the section: that stays the
-                student's own click.
+                mouse-only. The explanation carries the fix: one click there puts
+                the plan on the package TSS has.
 
                 One slot, two states, and the shape says which. Red circle: you are
                 ENROLLED somewhere else, and the plan is wrong about a fact. Amber
@@ -146,20 +148,20 @@ export function CourseCard({ entry, index, conflicted, readOnly = false, shared 
                 capture: My Courses writes the package into `EventPackageAbbr` on a
                 waitlisted row exactly as on a booked one (fixture rows 4 and 5,
                 captured live 2026-08-21). */}
-            {(booked || queued) && bookedOptionCode && (
+            {(booked || queued) && bookedOption && (
               <button
                 type="button"
                 className={`tag tag--alert${queued ? ' tag--alert-queued' : ''}`}
                 onClick={() => setAlertOpen(true)}
                 aria-label={
                   queued
-                    ? `Waitlisted section differs: TSS has you queued for ${bookedOptionCode}`
-                    : `Enrolled section differs: TSS has ${bookedOptionCode}`
+                    ? `Waitlisted section differs: TSS has you queued for ${bookedOption.code}`
+                    : `Enrolled section differs: TSS has ${bookedOption.code}`
                 }
                 {...tip(
                   queued
-                    ? `TSS has you queued for ${bookedOptionCode}, not the section on this plan. Click for details.`
-                    : `TSS has you in ${bookedOptionCode}, not the section on this plan. Click for details.`,
+                    ? `TSS has you queued for ${bookedOption.code}, not the section on this plan. Click for details.`
+                    : `TSS has you in ${bookedOption.code}, not the section on this plan. Click for details.`,
                 )}
               >
                 {/* Two shapes, two sizes, both measured. The circle takes 14 — an even
@@ -278,7 +280,7 @@ export function CourseCard({ entry, index, conflicted, readOnly = false, shared 
         course={course}
         selectedOptionId={entry.selectedOptionId}
         onSelect={onSelect}
-        readOnly={readOnly && !shared}
+        readOnly={sectionsFixed}
         shared={shared}
         booked={booked}
         collapsed={!sectionsOpen}
@@ -292,17 +294,21 @@ export function CourseCard({ entry, index, conflicted, readOnly = false, shared 
           onClose={() => setPrereqsOpen(false)}
         />
       )}
-      {alertOpen && bookedOptionCode && (
+      {alertOpen && bookedOption && (
         <BookedSectionPopover
           courseCode={course.courseCode}
-          booked={bookedOptionCode}
+          booked={bookedOption.code}
           queued={queued}
           selected={course.options.find((o) => o.id === entry.selectedOptionId)?.code}
           accent={{ text: c.text, spine: c.spine }}
-          onShowSections={() => {
-            setAlertOpen(false);
-            setSectionsOpen(true);
-          }}
+          onChange={
+            sectionsFixed
+              ? undefined
+              : () => {
+                  setAlertOpen(false);
+                  onSelect(bookedOption.id);
+                }
+          }
           onClose={() => setAlertOpen(false)}
         />
       )}
