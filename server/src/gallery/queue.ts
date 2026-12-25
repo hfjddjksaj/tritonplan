@@ -34,13 +34,28 @@ export async function enter(path: string): Promise<Entered> {
   return { path, close: async () => {} };
 }
 
+/** The copies being made. */
+const underWay = new Set<string>();
+
 /**
  * Hands a copy of a file to the converter, which takes whatever is in in/ and ignores *.part. The converter is
  * another user of the same group, so the mode is set and not left to the umask: it reads the file, and it moves it
  * out of the directory. The directory passes its group on to the files (setgid). A copy that fails or that `stop` cuts
- * short is taken back.
+ * short is taken back. While one is being made, another for the same file is not begun: it would take the first one's
+ * place, and the first would hand it over half done.
  */
 export async function enqueue(queueDir: string, id: string, ext: string, from: string, stop?: AbortSignal): Promise<void> {
+  const copy = join(queueDir, `${id}.${ext}`);
+  if (underWay.has(copy)) return;
+  underWay.add(copy);
+  try {
+    await handOver(queueDir, `${id}.${ext}`, from, stop);
+  } finally {
+    underWay.delete(copy);
+  }
+}
+
+async function handOver(queueDir: string, name: string, from: string, stop?: AbortSignal): Promise<void> {
   const replaced = replacedInQueue(queueDir);
   if (replaced) throw Object.assign(new Error(`${replaced}/ in the queue is no directory`), { code: 'ENOTDIR' });
   const made = await mkdir(join(queueDir, 'in'), { recursive: true });
@@ -50,7 +65,7 @@ export async function enqueue(queueDir: string, id: string, ext: string, from: s
     stop?.throwIfAborted();
     if (made) await chmod(dir.path, 0o2770);
     stop?.throwIfAborted();
-    const to = join(dir.path, `${id}.${ext}`);
+    const to = join(dir.path, name);
     const part = `${to}.part`;
     await unlink(part).catch(ignoreMissing); // left by a crash, or put there
     stop?.throwIfAborted();
@@ -92,6 +107,6 @@ async function copyInto(target: FileHandle, from: string, stop?: AbortSignal): P
   }
 }
 
-function ignoreMissing(e: NodeJS.ErrnoException): void {
+export function ignoreMissing(e: NodeJS.ErrnoException): void {
   if (e.code !== 'ENOENT') throw e;
 }

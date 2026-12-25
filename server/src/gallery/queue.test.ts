@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { enqueue } from './queue';
 
 const ID = '1b4e28ba-2fa1-41d2-883f-0016d3cca427';
@@ -60,6 +60,25 @@ test.each(['in', 'busy', 'out'])('with a link in the place of %s/ nothing is que
   await expect(enqueue(queue, ID, 'pdf', from)).rejects.toThrow('no directory');
   expect(readdirSync(elsewhere)).toEqual([]);
   expect(name === 'in' || !existsSync(join(queue, 'in'))).toBe(true);
+});
+
+test('two copies of one file at once: the converter never sees half of it', async () => {
+  const big = Buffer.alloc(80_000_000, 'some text ');
+  writeFileSync(from, big);
+  const to = join(queue, 'in', `${ID}.pdf`);
+  const first = enqueue(queue, ID, 'pdf', from);
+  await vi.waitFor(() => expect(existsSync(`${to}.part`)).toBe(true), { interval: 1 });
+  let seen = 0;
+  const look = setInterval(() => (seen ||= statSync(to, { throwIfNoEntry: false })?.size ?? 0), 1);
+  await Promise.all([first, enqueue(queue, ID, 'pdf', from)]);
+  await vi.waitFor(() => expect(seen).toBe(big.length));
+  clearInterval(look);
+  expect(readdirSync(join(queue, 'in'))).toEqual([`${ID}.pdf`]);
+
+  // Nothing is remembered once they are over.
+  rmSync(to);
+  await enqueue(queue, ID, 'pdf', from);
+  expect(statSync(to).size).toBe(big.length);
 });
 
 test('a copy that fails rejects and leaves nothing for the converter to find', async () => {
