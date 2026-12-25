@@ -175,6 +175,12 @@
 .skinlayer__strip > [data-part='cross'] {
   animation: skin-cross var(--skin-dur) linear var(--skin-delay) infinite;
 }
+/* A piece with a round of its own: a box over a sheet of drawings, one of which shows. SkinLayer.tsx plays the round;
+   this animation shows nothing and only says when: from its start to its end, in step with the rest. */
+.skinlayer__strip > [data-part='act'] {
+  overflow: clip;
+  animation: skin-act var(--skin-dur) var(--skin-delay) infinite;
+}
 
 @keyframes skin-sway1 {
   0% {
@@ -344,6 +350,11 @@
   }
   100% {
     transform: translateX(0);
+  }
+}
+@keyframes skin-act {
+  from {
+    opacity: 1;
   }
 }
 @keyframes skin-frame3 {

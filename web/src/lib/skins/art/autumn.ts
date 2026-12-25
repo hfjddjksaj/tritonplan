@@ -5,6 +5,7 @@ import {
   MAPLE, STRIP_H, bole, boxOf, clampI, cloud, contour, crown, fillBelow, framed, grassBlades, ground, hillLine, mist, mountains, one, pick,
   roundTrees, soft, spots, terrain, vegOf, type HeightFn, type Piece,
 } from './kit';
+import { ITEMS, clawd } from './clawd';
 import type { Critter, Part, ParticleSet, SkinArt, Strip } from './types';
 
 function pumpkin(px: Px, cx: number, baseY: number, rx: number, ry: number): void {
@@ -69,6 +70,7 @@ function autumnStrip(w: number, seed: number): Strip {
   fg.outline((c) => (VEG_AUTUMN.has(c) ? soft(c) : contour(c)));
   let mark: Piece | null = null;
   for (const [x, s, sd] of trees) { const p = crown(parts, x, gy(x), s, sd, gy, MAPLE); if (x === treeX) mark = p; }
+  clawd(fg, parts, seed, { gy, item: ITEMS.leaf });
   return { px: fg, landmark: treeX, box: boxOf(w, h, mark!.x, mark!.y, mark!.x + mark!.px.w - 1, gy(treeX)), parts };
 }
 

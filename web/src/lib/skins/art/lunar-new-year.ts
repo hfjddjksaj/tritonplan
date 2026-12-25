@@ -6,6 +6,7 @@ import {
   PEACH, T, boxOf, clampI, contour, crown, cut, flipped, framed, mist, mountains, one, pick, shuffled, smoke, soft, spots, spread,
   trunk, vegOf,
 } from './kit';
+import { ITEMS, clawd, script, type Pose } from './clawd';
 import type { Critter, Part, ParticleSet, SkinArt, Strip } from './types';
 
 /** Taller than a season's strip: the gate, and the lantern lines and rockets over it. */
@@ -43,11 +44,12 @@ const DRAGON_HEAD = [
 ];
 const DRAGON_PAL = { r: RED[2], R: RED[1], g: GOLD[1], G: GOLD[2], e: '#3FA27A', E: '#2F7F5F', W: '#FFFFFF', w: '#FFFFFF', k: '#2B2F3A', d: '#6B1F24', p: '#F29DB7' };
 const DRAGON_X0 = 6;
-/** One drawing of the dancing dragon: tail at the left, head at the right, on the poles that carry it. */
-function dragonFrame(len: number, phase: number, handY: number, poles: number[]): Px {
+/** One drawing of the dancing dragon: tail at the left, head at the right, on the poles that carry it, each down to its
+ *  carrier's hand. */
+function dragonFrame(len: number, phase: number, poles: number[], hands: number[]): Px {
   const X0 = DRAGON_X0, px = new Px(len + 30, 46), mid = 17;
   const yc = (x: number) => Math.round(mid + 4 * Math.sin((x / 40) * Math.PI * 2 + phase));
-  for (const p of poles) for (let y = yc(p) + 4; y <= handY; y++) px.set(X0 + p, y, y % 5 === 0 ? '#6B4A3A' : '#8A6248');
+  poles.forEach((p, i) => { for (let y = yc(p) + 4; y <= hands[i]; y++) px.set(X0 + p, y, y % 5 === 0 ? '#6B4A3A' : '#8A6248'); });
   const tail = 12;
   for (let x = 0; x <= len; x++) {
     const c = yc(x), half = x < tail ? Math.max(1, Math.round((x / tail) * 3)) : 3;
@@ -266,6 +268,40 @@ function burstPx(r: Dice, big = false): Px {
 /** What a stretch of the street can hold. */
 type Act = 'stalls' | 'dragon' | 'lion' | 'blossom' | 'house';
 const STREET = new Set(['#F3E7D4', '#E6D5BB', '#D2BD9B', '#EBDCC4']);
+/** Which of the dragon's poles Clawd has. */
+const MINE = 2;
+/** What it does in each of the dragon's three drawings, and the row its pole comes down to in them: down with the wave,
+ *  and up with it. */
+const DANCE = [
+  { hand: 41, lift: 0, legs: 'folded', left: 'down' },
+  { hand: 36, lift: 3, legs: 'air', left: 'out' },
+  { hand: 39, lift: 0, legs: undefined, left: 'down' },
+] as const;
+/** Clawd under the dragon, in step with it: a bar is once through its three drawings, and the first drawing's time. */
+function dancer(r: Dice, x: number, foot: number): Part {
+  const bars = { on: {}, left: { look: -1 }, right: { look: 1 }, blink: {} } as const;
+  type Bar = keyof typeof bars;
+  const poses = {} as Record<`${Bar}${0 | 1 | 2}`, Pose>;
+  for (const bar of Object.keys(bars) as Bar[]) {
+    DANCE.forEach(({ legs, left }, f) => { poses[`${bar}${f as 0 | 1 | 2}`] = { ...bars[bar], shut: bar === 'blink' && f === 2, legs, left, right: 'up' }; });
+  }
+  const s = script(poses);
+  for (const bar of ['on', ...shuffled(r, ['on', 'on', 'blink', 'left', 'on', 'right', 'on', 'blink', 'on', 'on', 'left', 'right'] as const)] as const) {
+    DANCE.forEach(({ lift }, f) => s.put(`${bar}${f as 0 | 1 | 2}`, 300, x, foot - lift));
+  }
+  return s.part();
+}
+/** Clawd on the big drum, beating it with its feet. */
+function drummerOn(r: Dice, x: number, foot: number): Part {
+  const s = script({ still: {}, blink: { shut: true }, down: { legs: 'folded' }, up: { legs: 'air', left: 'out', right: 'out' }, hi: { right: 'up' }, wave: { right: 'out' }, left: { look: -1 }, right: { look: 1 } });
+  for (const then of shuffled(r, ['wave', 'look', 'blink', 'wave'] as const)) {
+    for (let i = 0; i < 6; i++) { s.put('down', 130, x, foot); s.put('up', 70, x, foot - 2); s.put('up', 130, x, foot - 4); s.put('up', 70, x, foot - 2); s.put('down', 100, x, foot); }
+    if (then === 'wave') for (let i = 0; i < 4; i++) { s.put('hi', 190, x, foot); s.put('wave', 190, x, foot); }
+    if (then === 'look') { s.put('left', 700, x, foot); s.put('right', 700, x, foot); }
+    s.put('still', 500, x, foot); s.put('blink', 130, x, foot); s.put('still', 400, x, foot);
+  }
+  return s.part();
+}
 function lunarNewYearStrip(w: number, seed: number): Strip {
   const h = STREET_H;
   const r = rng(seed);
@@ -289,6 +325,9 @@ function lunarNewYearStrip(w: number, seed: number): Strip {
   slots = shuffled(r, slots);
   const at = spread(r, slots.map(([, wd]) => wd), 6, zone[0], 0.2);
   const placed = slots.map(([what, wd], i): [Act, number, number] => [what, at[i], wd]);
+  const has = (act: Act) => placed.some(([what]) => what === act);
+  // what Clawd does here: a hand with the dragon; on a street too short for one the drum; a walk where there is neither
+  const job = has('dragon') ? 'dragon' : has('lion') ? 'drum' : 'walk';
   const edges = [placed.length ? Math.max(2, placed[0][1] - 3) : 2]; // a post in every gap between two acts
   for (let i = 1; i < placed.length; i++) edges.push(Math.round((placed[i - 1][1] + placed[i - 1][2] + placed[i][1]) / 2));
   const rx = zone[1] + 6;
@@ -324,8 +363,16 @@ function lunarNewYearStrip(w: number, seed: number): Strip {
       kid(r() < 0.5 ? KID : KID_UP, sx + (r() < 0.5 ? 2 : 22), { flip: r() < 0.5 });
     } else if (what === 'dragon') {
       const len = 80, poles = [9, 27, 45, 63, 84], handY = 35; // 35: just above a carrier's raised hand, in the dragon's own drawing
-      poles.forEach((p, i) => kid(KID_POLE, sx + p - 7, { jacket: i % 2 ? '#E9B949' : '#D9483B' }));
-      for (let f = 0; f < 3; f++) parts.push({ type: 'frame', px: dragonFrame(len, (-f * Math.PI * 2) / 3, handY, poles), x: sx - DRAGON_X0, y: top - 46, of: f, n: 3, dur: 0.9 });
+      poles.forEach((p, i) => {
+        const jacket = i % 2 ? '#E9B949' : '#D9483B';
+        if (i === MINE) kidPal(r, jacket); // Clawd is under this one now (the dice stay as they were)
+        else kid(KID_POLE, sx + p - 7, { jacket });
+      });
+      for (let f = 0; f < 3; f++) {
+        const hands = poles.map((_, i) => (i === MINE ? DANCE[f].hand : handY));
+        parts.push({ type: 'frame', px: dragonFrame(len, (-f * Math.PI * 2) / 3, poles, hands), x: sx - DRAGON_X0, y: top - 46, of: f, n: 3, dur: 0.9 });
+      }
+      parts.push(dancer(rng(seed + 5), sx + poles[MINE] - 6, top + 1));
       const lead = sx + len + 27; // the pearl the dragon chases, carried ahead of it
       kid(KID_POLE, lead - 7, { jacket: '#3FA27A' });
       const pearl = new Px(11, 25);
@@ -339,8 +386,13 @@ function lunarNewYearStrip(w: number, seed: number): Strip {
       parts.push({ type: 'bob', ...cut(flip ? flipped(lion) : lion, flip ? sx + 34 : sx + 2, top - 15, contour)!, dur: 0.5, delay: T(-r()) }); // it dances: up on the beat
       const drumX = flip ? sx + 2 : sx + 34, drummer = drumX + 14;
       front.sprite(DRUM, DRUM_PAL, drumX, top - 11);
-      kid(KID_UP, drummer, { jacket: '#D9483B' });
-      front.vline(drummer, top - 11, 3, '#8A6248'); front.vline(drummer + 8, top - 11, 3, '#8A6248');
+      if (job === 'drum') {
+        kidPal(r, '#D9483B'); // (the dice stay as they were)
+        parts.push(drummerOn(rng(seed + 5), drumX + 6, top - 11));
+      } else {
+        kid(KID_UP, drummer, { jacket: '#D9483B' });
+        front.vline(drummer, top - 11, 3, '#8A6248'); front.vline(drummer + 8, top - 11, 3, '#8A6248');
+      }
     } else {
       tanghulu(front, sx + 10, top);
       kid(KID_POLE, sx + 3);
@@ -381,6 +433,7 @@ function lunarNewYearStrip(w: number, seed: number): Strip {
     const b = burstPx(r, r() < 0.4);
     sky.push({ type: 'blink', px: b, x: bx - (b.w >> 1), y: Math.round(r() * (b.h > 20 ? 4 : 12)), dur: T(1.1 + r() * 1.3), delay: T(-r() * 3) });
   }
+  if (job === 'walk') clawd(back, parts, seed, { gy, item: ITEMS.packet });
   return { px: back, landmark: cx, box: boxOf(w, h, gb.x0 - 1, gb.y0 - 1, gb.x1 + 1, gb.y1 + 1), parts: [...sky, ...parts, ...late] };
 }
 

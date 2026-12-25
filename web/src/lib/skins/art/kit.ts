@@ -148,6 +148,10 @@ export const boxOf = (w: number, h: number, x0: number, y0: number, x1: number, 
 export const one = (rows: string[], pal: Record<string, string>): Px => { const p = new Px(Math.max(...rows.map((s) => s.length)), rows.length); p.sprite(rows, pal, 0, 0); return p; };
 /** The same with a line around it. */
 export const framed = (rows: string[], pal: Record<string, string>): Px => { const p = new Px(Math.max(...rows.map((s) => s.length)) + 2, rows.length + 2); p.sprite(rows, pal, 1, 1); p.outline((c) => contour(c)); return p; };
+/** Puts a drawing on another one, its top left corner at (x, y). */
+export function lay(on: Px, p: Px, x: number, y: number): void {
+  for (let j = 0; j < p.h; j++) for (let i = 0; i < p.w; i++) on.set(x + i, y + j, p.get(i, j));
+}
 /** The mirror image, left to right. */
 export const flipped = (p: Px): Px => { const o = new Px(p.w, p.h); for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) o.d[y * p.w + (p.w - 1 - x)] = p.d[y * p.w + x]; return o; };
 

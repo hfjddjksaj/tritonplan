@@ -5,6 +5,7 @@ import {
   SNOWFLAKES, STRIP_H, T, boxOf, clampI, contour, cut, fillBelow, framed, ground, hillLine, mist, mountains, one, shed, smoke, soft,
   spots, sway, terrain, type Piece,
 } from './kit';
+import { ITEMS, clawd } from './clawd';
 import type { Critter, Part, ParticleSet, SkinArt, Strip } from './types';
 
 const SNOWMAN = [
@@ -145,6 +146,7 @@ function winterStrip(w: number, seed: number): Strip {
     if (r() < 0.55) shed(parts, r, { x0: t.x + 3, x1: t.x + t.px.w - 4, y0: t.y + t.px.h * 0.5, y1: t.y + t.px.h - 2, ground: gy, n: 1, make: (q) => one(q() < 0.5 ? ['a'] : ['aa'], { a: '#C3D3EA' }), period: [12, 22] });
   }
   smoke(parts, chimney[0], chimney[1]);
+  clawd(fg, parts, seed, { gy, item: ITEMS.snowball });
   const probe = new Px(w, h); cabin(probe, cabinX, gy(cabinX + 16));
   const cb = probe.bbox();
   return { px: fg, landmark: cabinX + 16, box: boxOf(w, h, cb.x0 - 1, cb.y0 - 1, cb.x1 + 1, cb.y1 + 1), parts };

@@ -241,6 +241,115 @@ describe('SkinLayer', () => {
     expect([f0, f1, f2].map((el) => css(el, '--skin-delay'))).toEqual(['0s', '-0.6s', '-0.3s']);
   });
 
+  describe('a piece with a round of its own', () => {
+    /** Four drawings, each three art px wide. Its round: 0.6 s, begun in the last of them. */
+    const drawings = new Px(12, 4).set(4, 1, '#D77757');
+    const actor: Part = { type: 'act', px: drawings, cell: 3, x: 20, y: 10, dur: 0.6, beats: [[0, 20, 10, 3], [300, 21, 10, 0], [450, 21, 7, 1]] };
+    /** What `Element.animate` was asked for, and whether it is still going. */
+    interface Move { on: Element; keys: Keyframe[]; timing: KeyframeAnimationOptions; startTime?: number | null; over: boolean; cancel(): void }
+    let moves: Move[] = [];
+    /** When the browser began the animation the stylesheet gives the piece: null while it is about to, or it has none. */
+    let begun: number | null = 0, styled = true;
+    const el = () => one('.skinlayer__strip > [data-part="act"]')!;
+    /** What a browser tells the piece: its animation has started, or is over because the stylesheet has taken it away. */
+    const says = (what: 'animationstart' | 'animationcancel', target: Element = el()) => act(() => { target.dispatchEvent(new Event(what)); });
+    const going = () => moves.filter((m) => !m.over);
+
+    beforeEach(() => {
+      moves = [];
+      begun = 0;
+      styled = true;
+      Object.assign(Element.prototype, {
+        animate(this: Element, keys: Keyframe[], timing: KeyframeAnimationOptions) {
+          const move: Move = { on: this, keys, timing, over: false, cancel: () => { move.over = true; } };
+          moves.push(move);
+          return move;
+        },
+        getAnimations: () => (styled ? [{ startTime: begun }] : []),
+      });
+      chunk.alter = (art) => ({ ...art, strip: (w) => ({ px: new Px(w, art.stripH), landmark: 0, box: [0, 0, 1, 1], parts: [actor] }) });
+      box = SIZE;
+    });
+    afterEach(() => {
+      const added = Element.prototype as { animate?: unknown; getAnimations?: unknown };
+      delete added.animate;
+      delete added.getAnimations;
+    });
+
+    it('is a window on its sheet, at the place and the drawing its round begins with, and stands still until told', async () => {
+      show();
+      await until(scene);
+      expect([el().style.left, el().style.top, el().style.width, el().style.height]).toEqual(['40px', '20px', '6px', '8px']);
+      expect(css(el(), '--skin-dur')).toBe('0.6s');
+      const picture = el().firstElementChild as HTMLCanvasElement;
+      expect([el().children.length, picture.style.width, picture.style.transform]).toEqual([1, '24px', 'translateX(-18px)']);
+      expect(painted.get(picture)!.data).toEqual(drawings.rgba());
+      const rule = declared(".skinlayer__strip > [data-part='act']");
+      expect(rule).toMatch(/overflow: clip;/);
+      // its cue: an animation like the other pieces', over the same time, that leaves it as it is
+      expect(rule).toMatch(/animation: skin-act var\(--skin-dur\) var\(--skin-delay\) infinite;/);
+      expect(/@keyframes skin-act\s*\{([^}]*\})/.exec(sheet)?.[1].replace(/\s+/g, ' ')).toBe(' from { opacity: 1; }');
+      expect(moves).toEqual([]);
+    });
+
+    it('plays its round, beat by beat and over and over, from the moment the pieces around it began to move', async () => {
+      show();
+      await until(scene);
+      begun = 1234;
+      says('animationstart');
+      const [way, look] = moves, steps = (m: Move) => m.keys.map((k) => [k.offset, k.transform]);
+      expect(moves.map((m) => m.on)).toEqual([el(), el().firstElementChild]);
+      expect(steps(way)).toEqual([[0, 'translate(0px, 0px)'], [0.5, 'translate(2px, 0px)'], [0.75, 'translate(2px, -6px)'], [1, 'translate(0px, 0px)']]);
+      expect(steps(look)).toEqual([[0, 'translateX(-18px)'], [0.5, 'translateX(0px)'], [0.75, 'translateX(-6px)'], [1, 'translateX(-18px)']]);
+      for (const m of moves) {
+        expect(new Set(m.keys.map((k) => k.easing))).toEqual(new Set(['step-end'])); // from one to the next, nothing in between
+        expect([m.timing, m.startTime]).toEqual([{ duration: 600, iterations: Infinity }, 1234]);
+      }
+    });
+
+    it('rests whenever the pieces do (reduced motion, a scene out of the picture), and starts over with them', async () => {
+      show();
+      await until(scene);
+      says('animationstart');
+      says('animationcancel');
+      expect(going()).toEqual([]);
+      begun = 5000;
+      says('animationstart');
+      expect(going().map((m) => m.startTime)).toEqual([5000, 5000]);
+      says('animationstart'); // told twice, it is still one round
+      expect(going().length).toBe(2);
+    });
+
+    it('is not held up by a beginning the browser has yet to set, nor started by one that is over again', async () => {
+      show();
+      await until(scene);
+      begun = null;
+      says('animationstart');
+      expect(going().map((m) => 'startTime' in m)).toEqual([false, false]); // setting it to null would stop them
+      styled = false;
+      says('animationstart');
+      expect(going()).toEqual([]);
+    });
+
+    it('leaves nothing going when its scene is drawn anew, or gone', async () => {
+      show();
+      await until(scene);
+      says('animationstart');
+      const before = el();
+      vi.useFakeTimers();
+      resize(800, SIZE.height);
+      act(() => { vi.advanceTimersByTime(1000); });
+      expect(el()).not.toBe(before);
+      expect(going()).toEqual([]);
+      says('animationstart', before);
+      expect(going()).toEqual([]);
+      says('animationstart');
+      expect(going().length).toBe(2);
+      act(() => root.render(null));
+      expect(going()).toEqual([]);
+    });
+  });
+
   it('hides the pictures from assistive tech and takes no pointer events', async () => {
     box = SIZE;
     show();

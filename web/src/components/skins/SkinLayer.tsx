@@ -3,9 +3,9 @@
 // names, at the width it finds itself with, and takes no press but the one on its landmark, where its host allows it and
 // the student has an account: that opens the Appearance dialog. Where it sits and how its pieces move is
 // styles/skins.css.
-import { memo, useMemo, useRef, type CSSProperties } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef, type CSSProperties } from 'react';
 import { loadArt } from '../../lib/skins/art';
-import type { Part, SkinArt, Strip } from '../../lib/skins/art/types';
+import type { Beat, Part, SkinArt, Strip } from '../../lib/skins/art/types';
 import type { SkinId } from '../../lib/skins/calendar';
 import type { Speck } from '../../lib/skins/field';
 import { ART_SCALE, LAYER_OPACITY, sceneFit } from '../../lib/skins/look';
@@ -71,9 +71,64 @@ function moving(p: Part) {
       const late = of ? Number((-((n - of) / n) * p.dur).toFixed(2)) : 0;
       return { 'data-part': p.type, 'data-frames': n, style: styled({ ...at(p.x, p.y), opacity: of ? 0 : 1, ...timed(late) }) };
     }
+    case 'act': {
+      // As large as one of its drawings; Actor has the rest.
+      const size = { width: (p.cell ?? p.px.w) * ART_SCALE, height: p.px.h * ART_SCALE };
+      return { 'data-part': p.type, style: styled({ ...at(p.x, p.y), ...size, ...timed() }) };
+    }
     default:
       return { 'data-part': p.type, style: styled({ ...at(p.x, p.y), ...timed() }) };
   }
+}
+
+/**
+ * A piece that plays a round of its own: a box as large as one of its drawings, with the sheet of them all behind it.
+ * Its beats are more than a stylesheet can hold, but when the pieces move is the stylesheet's to say, and it does so with
+ * an animation on the box that shows nothing. The round runs for as long as that one does and from the same moment on, so
+ * it keeps step with the loops around it.
+ */
+function Actor({ part, beats }: { part: Part; beats: Beat[] }) {
+  const box = useRef<HTMLDivElement>(null);
+  const cell = part.cell ?? part.px.w;
+  const showing = (n: number) => `translateX(${screenPx(-n * cell)})`;
+  useLayoutEffect(() => {
+    const el = box.current!, drawings = el.firstElementChild!;
+    const ms = part.dur * 1000;
+    let moves: Animation[] = [];
+    const rest = () => {
+      for (const move of moves) move.cancel();
+      moves = [];
+    };
+    const play = () => {
+      rest();
+      const [clock] = el.getAnimations();
+      if (!clock) return; // over again already
+      const round = [...beats, [ms, ...beats[0].slice(1)] as Beat]; // which ends where it begins
+      const loop = (on: Element, to: (beat: Beat) => string) => {
+        const keys = round.map((beat) => ({ offset: beat[0] / ms, transform: to(beat), easing: 'step-end' }));
+        const move = on.animate(keys, { duration: ms, iterations: Infinity });
+        // Not known yet, it is a frame away for them all.
+        if (clock.startTime !== null) move.startTime = clock.startTime;
+        return move;
+      };
+      moves = [
+        loop(el, ([, x, y]) => `translate(${screenPx(x - part.x)}, ${screenPx(y - part.y)})`),
+        loop(drawings, ([, , , n]) => showing(n)),
+      ];
+    };
+    el.addEventListener('animationstart', play);
+    el.addEventListener('animationcancel', rest);
+    return () => {
+      el.removeEventListener('animationstart', play);
+      el.removeEventListener('animationcancel', rest);
+      rest();
+    };
+  }, [part]);
+  return (
+    <div ref={box} {...moving(part)}>
+      <Pic px={part.px} style={{ transform: showing(beats[0][3]) }} />
+    </div>
+  );
 }
 
 /** A particle: where it was scattered, and the loops its kind of motion runs on. */
@@ -146,7 +201,9 @@ const Layer = memo(function Layer({ skin, seed, onLandmark }: {
               {/* Keyed by what it was composed from: a new scene's pieces all start their loops together. */}
               <div key={`${artW}/${seed}`} className="skinlayer__strip" style={{ opacity: LAYER_OPACITY.strip }}>
                 <Pic px={scene.strip.px} />
-                {scene.strip.parts.map((part, i) => <Pic key={i} px={part.px} {...moving(part)} />)}
+                {scene.strip.parts.map((part, i) => (
+                  part.beats ? <Actor key={i} part={part} beats={part.beats} /> : <Pic key={i} px={part.px} {...moving(part)} />
+                ))}
               </div>
             </div>
             {onLandmark && <Landmark box={scene.strip.box} onPress={onLandmark} />}

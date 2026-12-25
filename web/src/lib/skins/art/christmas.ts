@@ -3,9 +3,10 @@
 import { BACKDROP_H } from '../look';
 import { Px, rng, type Dice } from './px';
 import {
-  SNOWFLAKES, T, boxOf, clampI, cloud, contour, cut, fillBelow, hillLine, mist, one, pick, shuffled, smoke, spread,
+  SNOWFLAKES, T, boxOf, clampI, cloud, contour, cut, fillBelow, hillLine, lay, mist, one, pick, shuffled, smoke, spread,
 } from './kit';
-import type { Critter, Part, ParticleSet, SkinArt, Strip } from './types';
+import { BANG, held, script } from './clawd';
+import type { Beat, Critter, Part, ParticleSet, SkinArt, Strip } from './types';
 
 /** Taller than a season's strip: the great fir with its star, and the cords of lamps that hang from it. */
 const SQUARE_H = 100;
@@ -182,6 +183,12 @@ function presents(px: Px, r: Dice, x0: number, x1: number, foot: number): void {
     present(px, x, foot, Math.min(w, x1 - x), h, WRAPS[k % WRAPS.length]);
     x += w + 1;
   }
+}
+
+/** An open box of baubles, waiting to go on the tree. */
+function crate(px: Px, x: number, foot: number): void {
+  [0, 1, 2, 4].forEach((k, i) => { const [h, c, d] = BAUBLES[k]; px.sprite(BAUBLE_SMALL, { h, c, d }, x + 1 + i * 2, foot - 6 + (i % 2)); });
+  px.rect(x, foot - 4, 10, 5, WOOD[2]).hline(x, foot - 4, 10, WOOD[3]).hline(x, foot - 2, 10, WOOD[1]).vline(x + 9, foot - 4, 5, WOOD[1]);
 }
 
 /* --------------------------------------------------------------- the market */
@@ -413,6 +420,72 @@ const FILL: Act[] = ['firs', 'cocoa', 'choir', 'gingerbread', 'house', 'firs', '
 const NOTES = [['..nnn', '..n.n', '..n.n', 'nnn.n', 'nn.nn', '...nn'], ['.nn', '.n.', '.n.', 'nn.', 'nn.']];
 const ICE = ['#A9CFE6', '#CBE6F5', '#E6F4FB'];
 
+/** How high Clawd stands on its ladder, and how a bauble bounces once it is down: [across, up]. */
+const CLIMB = 28, ROLL = [[0, 0], [1, 3], [2, 5], [3, 5], [4, 3], [5, 0], [6, 2], [7, 0]];
+/**
+ * Clawd sees to the great fir. Its round begins at the top of the ladder at x, which goes on `px`, with a bauble being
+ * hung; it climbs down and is pleased with itself; and then the bauble drops off, and has to be fetched and hung again.
+ * That happens twice. Two pieces that keep time with each other: the bauble while nobody is holding it, and the crab.
+ */
+function decorator(px: Px, x: number, foot: number): Part[] {
+  const rails = CLIMB + 9;
+  px.vline(x - 3, foot - rails + 1, rails, WOOD[3]).vline(x + 3, foot - rails + 1, rails, WOOD[2]);
+  for (let y = foot - 4; y > foot - rails + 2; y -= 4) px.hline(x - 2, y, 5, WOOD[3]).hline(x - 2, y + 1, 5, WOOD[0]);
+
+  const [hi, c, d] = BAUBLES[1]; // gold: it shows on the tree, and on the snow
+  const item = held(['..y..', '.hhc.', 'hWccc', 'hcccd', 'ccccd', '.cdd.'], { y: GOLD[0], h: hi, c, d, W: SNOW[0] }, [2, 6], contour(d));
+  const s = script({
+    reach: { right: 'out', item }, let: { right: 'out' }, still: {}, blink: { shut: true }, left: { look: -1 }, right: { look: 1 },
+    up: { right: 'up' }, out: { right: 'out' }, cheer: { legs: 'air', left: 'out', right: 'out' }, low: { legs: 'folded' }, nap: { legs: 'folded', shut: true },
+    bang: { look: 1, over: BANG }, r0: { look: 1, legs: 'a' }, r1: { look: 1, legs: 'b' },
+    hold: { right: 'up', item }, l0: { look: -1, legs: 'a', right: 'up', item }, l1: { look: -1, legs: 'b', right: 'up', item },
+    c0: { legs: 'a', left: 'up' }, c1: { legs: 'b', right: 'up' }, u0: { legs: 'a', left: 'up', right: 'up', item }, u1: { legs: 'b', right: 'up', item },
+  });
+
+  // the bauble by itself: where it hangs (at the end of an arm held out), how it falls, where it comes to rest
+  const { w, h } = item.px, cell = w + 1, sheet = new Px(cell * 2, h), ball: Beat[] = []; // its second drawing is an empty one
+  lay(sheet, item.px, 0, 0);
+  const hx = x + 8 - item.grip[0], hy = foot - CLIMB - 7 - item.grip[1], floor = foot - h + 1;
+  const see = (ms: number, X: number, Y: number) => { ball.push([ms, X, Y, 0]); };
+  const taken = () => { ball.push([s.now(), hx, hy, 1]); };
+  /** It lets go at `ms`; says when it lies still, as far to the right as ROLL takes it. */
+  const fall = (ms: number): number => {
+    for (let y = 1, v = 2; hy + y < floor; y += v, v += 1, ms += 45) see(ms, hx, hy + y);
+    for (const [dx, up] of ROLL) { see(ms, hx + dx, floor - up); ms += 60; }
+    return ms;
+  };
+
+  let X = x;
+  const at = (n: Parameters<typeof s.put>[0], ms: number, up = 0) => s.put(n, ms, X, foot - up);
+  const pause = (ms: number, up = 0) => { at('still', ms * 0.6, up); at('blink', 130, up); at('still', ms * 0.4, up); };
+  /** Hangs it, climbs down, fetches it, climbs back up. `idle` is what it does in between, and says when the bauble goes. */
+  const hang = (idle: () => number) => {
+    taken();
+    at('reach', 900, CLIMB); see(s.now(), hx, hy);
+    at('let', 350, CLIMB); at('right', 900, CLIMB); pause(400, CLIMB);
+    at('up', 150, CLIMB); for (let i = 0; i < 3; i++) { at('out', 190, CLIMB); at('up', 190, CLIMB); } // see?
+    pause(500, CLIMB);
+    for (let i = 0; i < CLIMB; i++) at(`c${(i >> 1) % 2 as 0 | 1}`, 85, CLIMB - 1 - i);
+    const down = fall(idle());
+    at('still', Math.max(120, down - s.now()));
+    at('bang', 900);
+    const goal = x + ROLL.at(-1)![0]; // its hand beside the bauble
+    while (X !== goal) { X++; at(`r${(X >> 1) % 2 as 0 | 1}`, 100); }
+    at('low', 260); taken(); at('hold', 600);
+    while (X !== x) { X--; at(`l${(X >> 1) % 2 as 0 | 1}`, 100); }
+    for (let i = 1; i <= CLIMB; i++) at(`u${(i >> 1) % 2 as 0 | 1}`, 95, i);
+  };
+  hang(() => { // pleased with itself, and then a nap: it does not see the bauble go
+    pause(500); for (let i = 0; i < 2; i++) { at('low', 130); at('cheer', 90, 2); at('cheer', 150, 4); at('cheer', 90, 2); at('low', 110); }
+    pause(900); at('low', 500); at('nap', 2600); const gone = s.now(); at('nap', 1700); return gone;
+  });
+  hang(() => { // hello, and in the middle of it
+    pause(700); at('up', 150); for (let i = 0; i < 3; i++) { at('out', 190); at('up', 190); } const gone = s.now(); at('out', 190); at('up', 190); return gone;
+  });
+  const crab = s.part();
+  return [{ type: 'act', px: sheet, cell, x: hx, y: hy, dur: crab.dur, beats: ball }, crab];
+}
+
 function christmasStrip(w: number, seed: number): Strip {
   const r = rng(seed), back = new Px(w, SQUARE_H), mid = new Px(w, SQUARE_H), front = new Px(w, SQUARE_H);
   const sky: Part[] = [], parts: Part[] = [], late: Part[] = [], light: Spot[][] = [];
@@ -460,7 +533,8 @@ function christmasStrip(w: number, seed: number): Strip {
   // ---- the great fir
   fir(mid, cx, top, GREAT, seed + 1);
   const treeLamps = dress(mid, cx, top, GREAT, seed);
-  presents(front, r, cx - 21, cx - 4, top + 1);
+  presents(new Px(w, SQUARE_H), r, cx - 21, cx - 4, top + 1); // the ladder stands here now (the dice stay as they were)
+  crate(front, cx - 27, top + 1);
   presents(front, r, cx + 5, cx + 21, top + 1);
   const person = (rows: string[], x: number, { flip = false, coat }: { flip?: boolean; coat?: string } = {}) => {
     front.sprite(rows, dressed(r, coat), x, top - rows.length + 1, { flip });
@@ -471,7 +545,7 @@ function christmasStrip(w: number, seed: number): Strip {
   };
   if (guarded) {
     for (const flip of [false, true]) front.sprite(NUTCRACKER, NUTCRACKER_PAL, cx + (flip ? 28 : -37), top - NUTCRACKER.length + 1, { flip });
-    mover('hop', WAVE, cx + (r() < 0.5 ? -27 : 18), T(2.6 + r() * 1.4));
+    r(); r(); dressed(r); r(); // somebody stood here with a hand up to the tree; Clawd has the job now (the dice stay as they were)
   }
 
   // ---- the acts
@@ -525,7 +599,9 @@ function christmasStrip(w: number, seed: number): Strip {
     for (let y = 0; y < rows; y++) for (let x = 0; x < w; x++) back.set(x, y, layer.get(x, y));
   }
   for (const group of light) parts.push(...lamps(group, r, T(2.4 + r() * 1.2)));
-  parts.push(...lamps(treeLamps, r, 3, 3));
+  const ladder = cx - 12;
+  parts.push(...lamps(treeLamps.filter(([x, y]) => Math.abs(x - ladder) > 5 || y < top - CLIMB - 9), r, 3, 3)); // none in front of the ladder
+  parts.push(...decorator(back, ladder, top + 1));
 
   // ---- what comes through now and then: the train in front of everybody, Santa across the sky
   /** `rest` is where it stands when nothing moves; `start` how far into its round it is when the scene appears. */

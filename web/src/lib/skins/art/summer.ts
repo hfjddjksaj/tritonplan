@@ -4,6 +4,7 @@ import { Px, rng, mound, type Dice } from './px';
 import {
   STRIP_H, T, boxOf, clampI, cloud, contour, cut, flipped, framed, heightFn, mist, one, soft, spots, sway, terrain,
 } from './kit';
+import { ITEMS, clawd } from './clawd';
 import type { Critter, Part, ParticleSet, SkinArt, Strip } from './types';
 
 const FROND = ['#2F8044', '#49A246', '#7CCB5A', '#B4E57E'];
@@ -133,8 +134,9 @@ function summerStrip(w: number, seed: number): Strip {
   fg.outline((c) => (SAND_SET.has(c.slice(0, 7).toUpperCase()) ? '#B48B4E' : contour(c)));
 
   if (boatX != null) { const b = one(BOAT, BOAT_PAL); parts.push({ type: 'bob', ...cut(r() < 0.5 ? flipped(b) : b, boatX, h - 14, contour)!, dur: 1.6, delay: T(-r() * 2) }); }
-  if (crabAt != null) parts.push({ type: 'pace', ...cut(one(CRAB, CRAB_PAL), crabAt, gy(crabAt + 4) - 6, contour)!, dur: T(2.6 + r() * 1.4), delay: T(-r() * 3) });
+  if (crabAt != null) { r(); r(); } // the beach's own crab stood here; Clawd has its place now (the dice stay as they were)
   for (const x of spots(r, 3, 6, shore - 8, 16)) parts.push({ type: 'blink', px: one(['a.a', '.a.'], { a: '#FFFFFF' }), x, y: h - 5 + Math.floor(r() * 3), dur: T(1.6 + r() * 1.6), delay: T(-r() * 3) });
+  clawd(fg, parts, seed, { gy, item: ITEMS.cone, from: shore + 8 });
   return { px: fg, landmark: palmX - 16, box: boxOf(w, h, Math.min(fronds.x, palmX - 3), fronds.y, Math.max(fronds.x + fronds.px.w - 1, palmX + 3), gy(palmX)), parts };
 }
 

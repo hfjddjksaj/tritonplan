@@ -5,6 +5,7 @@ import {
   SAKURA, STRIP_H, T, bole, boxOf, clampI, cloud, contour, crown, cut, fillBelow, flipped, framed, grassBlades, ground, hillLine, mist,
   mountains, one, pick, roundTrees, soft, spots, terrain, vegOf, type HeightFn, type Piece,
 } from './kit';
+import { ITEMS, clawd } from './clawd';
 import type { Critter, Part, ParticleSet, SkinArt, Strip } from './types';
 
 const BUNNY = ['..w..w.....', '..wp.wp....', '..wp.wp....', '..wwwww....', '.wkwwwww...', '.wwwwwwwww.', '..wwwwwwwwT', '..wwwwwwwwT', '..bb...bbw.'];
@@ -64,6 +65,7 @@ function springStrip(w: number, seed: number): Strip {
     const b = one(BUNNY, BUNNY_PAL);
     parts.push({ type: 'hop', ...cut(r() < 0.5 ? flipped(b) : b, bx, gy(bx + 4) - 8, contour)!, dur: T(5 + r() * 5), delay: T(-r() * 8) });
   }
+  clawd(fg, parts, seed, { gy, item: ITEMS.tulip });
   return { px: fg, landmark: treeX, box: boxOf(w, h, mark!.x, mark!.y, mark!.x + mark!.px.w - 1, gy(treeX)), parts };
 }
 

@@ -13,8 +13,13 @@ import type { Px } from './px';
  *   cross  goes across the scene, from `from` to `to` (counted from x) and up to `rise` higher on the way, then stays
  *          away for the last three tenths of its time; standing still it is at (x, y)
  *   frame  drawing number `of` in an `n`-drawing loop
+ *   act    plays a round of its own, `beats`; `px` holds its drawings side by side, each `cell` wide with a clear column
+ *          to the next, and (x, y) is where it is on the first beat, and when still
  */
-export type PartType = 'sway' | 'drop' | 'puff' | 'hop' | 'bob' | 'pace' | 'blink' | 'cross' | 'frame';
+export type PartType = 'sway' | 'drop' | 'puff' | 'hop' | 'bob' | 'pace' | 'blink' | 'cross' | 'frame' | 'act';
+
+/** From `at` ms into the round on, drawing number `n` is shown with its top left corner at (x, y). */
+export type Beat = [at: number, x: number, y: number, n: number];
 
 /** A small sprite laid over the strip, in strip pixels. `dur` and `delay` are seconds. */
 export interface Part {
@@ -33,6 +38,8 @@ export interface Part {
   at?: number;
   of?: number;
   n?: number;
+  cell?: number;
+  beats?: Beat[];
 }
 
 /**

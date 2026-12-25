@@ -254,9 +254,9 @@ once the motion has stopped, no inline `overflow-anchor` on `.rail__scroll`.
 ### Seasonal skins
 
 A pixel-art scene behind the calendars and the sign-in page, course blocks as frosted glass over it,
-and a small creature on the course cards. It is decoration only: whatever fails in it disappears, and
-the planner and its saving go on. Everything is drawn in the browser, on canvases, from code; there
-are no image files.
+and a small creature on the course cards. Somewhere on the ground of every scene is Clawd, the crab of
+Claude Code. It is decoration only: whatever fails in it disappears, and the planner and its saving go
+on. Everything is drawn in the browser, on canvases, from code; there are no image files.
 
 - `web/src/lib/skins/` is the logic without React: which day gets which skin (`calendar.ts`), every
   number of the look (`look.ts`), the preferences store (`store.ts`) and the browser's copy
@@ -286,15 +286,21 @@ in proportion, so that it takes no larger a share of the calendar (`SCENE` and `
    `backdrop` are functions of (width, seed) alone. The art is drawn with a generator kept outside
    this repository and ported from there. Register the module in `art/index.ts`; until then the skin
    is not offered, and Automatic falls back to the season.
-2. Its id and name in `calendar.ts`, with its window: fixed days, or a dated anchor for each year.
+2. Clawd has a place in it, once (`art/clawd.ts`), planned with the scene and drawn to the scale of the
+   people and animals there. A season has it out for a walk: one call of `clawd()`, with something of
+   that time of year in its hand (`ITEMS`). On a holiday it has taken over the job of somebody in the
+   scene, written down beat by beat with `script()`: it carries the dragon at Lunar New Year, and hangs
+   a bauble on the tree at Christmas. `clawd.test.ts` fails for a skin that is offered without it.
+3. Its id and name in `calendar.ts`, with its window: fixed days, or a dated anchor for each year.
    Lunar dates are looked up, never computed, because browsers disagree by a day in some years. The
    ten planned skins are already there, the unfinished ones without art. A test checks every anchor
    against its date.
-3. The generator's hashes in `art/golden.json`, and the skin in the lists of `golden.test.ts` and
+4. The generator's hashes in `art/golden.json`, and the skin in the lists of `golden.test.ts` and
    `index.test.ts`: every drawing is pinned pixel for pixel. A sway of another width or a loop of
    another length needs its rule in `skins.css`; a new way to move also its name in `types.ts` and its
-   case in `SkinLayer`.
-4. Measure the words of the course blocks over it, in the browser, in a window 900 px high and in a low
+   case in `SkinLayer`. Something with more to do than a loop is an `act`: its beats are in the art, and
+   `SkinLayer` plays them in step with the stylesheet's loops.
+5. Measure the words of the course blocks over it, in the browser, in a window 900 px high and in a low
    one: with Opacity at 30% and Blur at its lowest, over a white, a weekend and today's column, the
    course code keeps a contrast of at least 4.50, the time 3.59, the place 2.65, the instructor 1.99
    and the type tag 2.04. If one does not, that skin's ground strip is to be drawn fainter
