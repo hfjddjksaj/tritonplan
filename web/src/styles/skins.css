@@ -1,5 +1,6 @@
-/* Seasonal skins: where the decoration layer (components/skins/SkinLayer.tsx) sits in each host, and how its
-   pieces move. The pixel art brings its own colours, so there are none here. Loaded after app.css. */
+/* Seasonal skins: where the decoration layer (components/skins/SkinLayer.tsx) sits in each host, how its pieces
+   move, and the glass that course blocks turn to over it. The pixel art brings its own colours. Loaded after
+   app.css. */
 
 /* ================================================================= the layer */
 /* Fills its host and never takes a press. The scene stands on the layer's bottom edge, against the right one:
@@ -381,4 +382,49 @@
 }
 .auth > .auth__card {
   position: relative;
+}
+
+/* ============================================================= glass blocks */
+/* While a skin shows, the course blocks of a desktop calendar let a blurred view of it through. The calendar brings
+   the student's settings (components/skins/glass.ts): --glass-fill, how solid a block's own colour stays;
+   --glass-blur; and --glass-ink and --glass-tag, how much black goes into its words so that they read no worse than
+   on a solid block. See-through without the blur would be unreadable, so a browser that lacks any part of this keeps
+   the blocks of app.css. So does a full section everywhere: its grey is the message. */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and (color: color-mix(in srgb, red, blue)) {
+  .glass .block:not(.block--full) {
+    --rim: inset 0 1px 0 rgba(255, 255, 255, 0.7), inset 0 0 0 1px rgba(255, 255, 255, 0.3);
+    background: color-mix(in srgb, var(--b-fill) var(--glass-fill), transparent);
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.2);
+    backdrop-filter: blur(var(--glass-blur)) saturate(1.2);
+    box-shadow: var(--rim);
+  }
+  /* The two shadows a block has in app.css, beside the rim. The rim comes first in each: lists of shadows blend into
+     one another only while they agree from the start, and a hovered block's shadow fades in. */
+  .glass .block--conflict:not(.block--full) {
+    box-shadow: var(--rim), 0 0 0 2px var(--conflict);
+  }
+  .glass .block:not(.block--full):hover {
+    box-shadow: var(--rim), var(--shadow-md);
+  }
+  .glass .block:not(.block--full) :is(.block__code, .block__time, .block__loc, .block__instr) {
+    color: color-mix(in srgb, var(--b-text), black var(--glass-ink));
+  }
+  .glass .block:not(.block--full) .block__type {
+    color: color-mix(in srgb, var(--b-spine), black var(--glass-tag));
+  }
+
+  /* Asked for less transparency, or for a forced palette: solid blocks again. */
+  @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+    .glass {
+      /* !important: over the calendar's inline ones */
+      --glass-fill: 100% !important;
+      --glass-ink: 0% !important;
+      --glass-tag: 0% !important;
+    }
+    .glass .block:not(.block--full) {
+      --rim: 0 0 transparent;
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
 }

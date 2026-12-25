@@ -17,6 +17,7 @@ import { shortHour, todayWeekday, weekdayLong } from '../lib/format';
 import { CourseBlock } from './CourseBlock';
 import { Calendar } from './icons';
 import { CalendarFoot } from './skins/CalendarFoot';
+import { useGlass } from './skins/glass';
 import { SkinLayer } from './skins/SkinLayer';
 
 /** Current wall-clock time, refreshed once a minute (drives the now-line + today highlight). */
@@ -61,6 +62,7 @@ export function CalendarGrid({
   const nowInWindow = nowOffsetMin >= 0 && nowOffsetMin <= gridTotalMinutes(cfg);
   const nowTop = nowOffsetMin * cfg.pxPerMinute;
   const scrollRef = useRef<HTMLDivElement>(null);
+  const glass = useGlass(variant === 'desktop');
 
   const colTemplate =
     variant === 'scroll' ? `repeat(${days.length}, var(--day-col-w))` : `repeat(${days.length}, 1fr)`;
@@ -98,7 +100,10 @@ export function CalendarGrid({
   }
 
   return (
-    <div className={`cal-wrap${variant !== 'desktop' ? ` cal--${variant}` : ''}`}>
+    <div
+      className={`cal-wrap${variant !== 'desktop' ? ` cal--${variant}` : ''}${glass.className ? ` ${glass.className}` : ''}`}
+      style={glass.style}
+    >
       <div className="cal-scroll" ref={scrollRef}>
         {/* Sticky header INSIDE the scroll container: it then shares the scrollbar
             gutter with the body, so header and body columns always align (classic

@@ -13,6 +13,7 @@ import {
 import { dateParts, shortHour } from '../lib/format';
 import type { FinalItem } from '../lib/plan';
 import { CourseBlock } from './CourseBlock';
+import { useGlass } from './skins/glass';
 import { SkinLayer } from './skins/SkinLayer';
 
 interface Props {
@@ -61,6 +62,7 @@ export function FinalsCalendar({
   }, [finals, cfg, examLabel]);
   const marks = useMemo(() => hourMarks(cfg), [cfg]);
   const height = gridHeightPx(cfg);
+  const glass = useGlass(variant === 'desktop');
 
   if (dates.length === 0) return null;
 
@@ -71,7 +73,8 @@ export function FinalsCalendar({
 
   return (
     <section
-      className={`fincal${variant !== 'desktop' ? ` cal--${variant}` : ''}`}
+      className={`fincal${variant !== 'desktop' ? ` cal--${variant}` : ''}${glass.className ? ` ${glass.className}` : ''}`}
+      style={glass.style}
       aria-label={ariaLabel}
     >
       <div className="cal-head">
