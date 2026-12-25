@@ -92,7 +92,9 @@ issues, replays, retries, prefetches, or automates anything.
    extension the page falls back to a plain `window.open`.
 5. **Plan** (`web/`): `usePlan` merges incoming courses, computes conflicts
    (`shared/src/conflicts.ts`), renders the calendar/finals views, and saves to
-   the signed-in account on the server. Only UI preferences stay in `localStorage`.
+   the signed-in account on the server. The appearance settings are saved with the account
+   too; the browser keeps a copy of them and the seed the seasonal scene is drawn from.
+   Only the other UI preferences live in `localStorage` alone.
 
 The normalized model shared by both halves is `shared/src/types.ts`
 (`CourseOffering → SectionOption → Component → Meeting/FinalExam`, plus `PlanState`).
@@ -248,6 +250,47 @@ the long-press callout, iOS `touch-action` handling and momentum scrolling go un
 After every drop nothing may be left behind: no `.reorder-ghost`, no `data-reorder`, no inline
 `height` / `margin-bottom` / `transform` on a card, no `data-dragging` or `data-reordering`, and,
 once the motion has stopped, no inline `overflow-anchor` on `.rail__scroll`.
+
+### Seasonal skins
+
+A pixel-art scene behind the calendars and the sign-in page, course blocks as frosted glass over it,
+and a small creature on the course cards. It is decoration only: whatever fails in it disappears, and
+the planner and its saving go on. Everything is drawn in the browser, on canvases, from code; there
+are no image files.
+
+- `web/src/lib/skins/` is the logic without React: which day gets which skin (`calendar.ts`), every
+  number of the look (`look.ts`), the preferences store (`store.ts`) and the browser's copy
+  (`local.ts`), the particles (`field.ts`), the creature's steps (`critter.ts`), and the drawings in
+  `art/`, one lazily loaded chunk per skin.
+- `web/src/components/skins/` puts it on the page. `SkinProvider` says which skin is on; without one
+  (the old site's move page) nothing is drawn. `SkinLayer` is the scene, `glass.ts` the course
+  blocks, `SkinCritter` the creature, `AppearanceDialog` the settings.
+- `web/src/styles/skins.css` places the scene in each host, moves its pieces and draws the glass.
+- `server/src/prefs/` stores the choice. `PUT /api/prefs` merges the keys it is sent into one small
+  document per account, and `GET /api/state` returns it with the rest. It is separate from
+  `/api/sync` on purpose, on the server and in the page: a setting that cannot be saved never holds
+  up a plan. The server checks shapes only; skin names and the sliders' ranges are the web app's.
+
+Every date is a parameter (`resolveSkin(pref, day, available)`), so no test depends on today's.
+
+**Adding a skin:**
+
+1. Its module in `web/src/lib/skins/art/` exports `art: SkinArt` (`types.ts`), whose `strip` and
+   `backdrop` are functions of (width, seed) alone. The art is drawn with a generator kept outside
+   this repository and ported from there. Register the module in `art/index.ts`; until then the skin
+   is not offered, and Automatic falls back to the season.
+2. Its id and name in `calendar.ts`, with its window: fixed days, or a dated anchor for each year.
+   Lunar dates are looked up, never computed, because browsers disagree by a day in some years. The
+   ten planned skins are already there, the unfinished ones without art. A test checks every anchor
+   against its date.
+3. The generator's hashes in `art/golden.json`, and the skin in the lists of `golden.test.ts` and
+   `index.test.ts`: every drawing is pinned pixel for pixel. A sway of another width or a loop of
+   another length needs its rule in `skins.css`.
+4. Measure the words of the course blocks over it, in the browser: with Opacity at 30% and Blur at its
+   lowest, over a white, a weekend and today's column, the course code keeps a contrast of at least
+   4.50, the time 3.59, the place 2.65, the instructor 1.99 and the type tag 2.04. If one does not,
+   that skin's ground strip is to be drawn fainter (`LAYER_OPACITY` in `look.ts` is one value for
+   every skin so far) and the glass formula left alone.
 
 ## Server
 
