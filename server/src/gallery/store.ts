@@ -74,6 +74,12 @@ export function getFile(db: Db, id: string): FileRow | null {
 }
 
 /**
+ * Whether a hidden file has been in the gallery. One that the owner hid while it was held keeps the reason it was held
+ * for, and a file that is shown has none.
+ */
+export const wasShown = (file: FileRow): boolean => file.reason === null;
+
+/**
  * SQL: finds for a merged file `f` the one it was merged into, as `m`, if that one was taken away. The merged file
  * then counts as taken away too, although it need not be like `m`: one can be merged after the other.
  */

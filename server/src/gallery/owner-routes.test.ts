@@ -420,6 +420,19 @@ describe('the queue', () => {
       expect(seen).toEqual(['blocked', 'hidden', 'refused', null]);
     });
 
+    test('a copy of a blocked file and one that only holds most of it both say so; the second can be approved', async () => {
+      const { acted, upload, queue, outcome } = setup();
+      const copy = await upload(NEARLY, elsewhere, failing('unsure'));
+      const more = `${NEARLY} ${words(1000, 1100)}`;
+      const longer = await upload(more, elsewhere, failing('unsure'));
+      await acted(await upload(TEXT), 'block');
+      const later = await upload(more, { quarter: 'SP25' });
+      const repeated = await upload(`${NEARLY} ${NEARLY}`, elsewhere, failing('unsure'));
+      expect(await marks(queue)).toEqual([[copy, 'unsure', 'blocked'], [longer, 'unsure', 'blocked'], [later, 'like_blocked', 'blocked'], [repeated, 'unsure', 'blocked']]);
+      for (const id of [longer, later]) expect(await acted(id, 'approve')).toBe('shown');
+      for (const id of [copy, repeated]) expect([await acted(id, 'approve'), outcome(id)]).toEqual(['refused', ['refused', 'taken_down']]);
+    });
+
     test('through a file merged into the one decided on, and by the bytes of a scan', async () => {
       const { acted, upload, queue, ids, last } = await versions();
       const scan = await upload('', { quarter: 'SP25' });
@@ -463,7 +476,7 @@ describe('the queue', () => {
 
 describe('what the owner does', () => {
   const FITS: Record<(typeof ACTIONS)[number], GalleryState[]> = {
-    hide: ['shown'],
+    hide: ['shown', 'held'],
     restore: ['hidden'],
     block: ['shown', 'hidden', 'held'],
     approve: ['held'],
@@ -541,6 +554,36 @@ describe('what the owner does', () => {
       expect(await acted(id, 'restore')).toBe('shown');
       expect(await listed()).toEqual(['MATH 20D']);
       expect((await get(`/files/${id}/pages/1`, reader)).status).toBe(200);
+    });
+
+    test('a held file can be hidden too, and goes back to where it was, never straight into the gallery', async () => {
+      const { acted, upload, get, reader, listed, row, onDisk, outcome, queue } = setup();
+      const id = await upload(TEXT, {}, { result: { pass: false, reason: 'explicit' } });
+      const files = onDisk(id);
+      expect(await acted(id, 'hide')).toBe('hidden');
+      expect([outcome(id), onDisk(id)]).toEqual([['hidden', 'explicit'], files]);
+      expect((await queue()).held).toEqual([]);
+      expect(await answer(get(`/files/${id}/pages/1`, reader))).toEqual(NOT_FOUND);
+      // A copy of it waits for the owner like one of any hidden file.
+      expect(outcome(await upload(NEARLY, elsewhere))).toEqual(['held', 'like_hidden']);
+      await acted(id, 'move', { placement });
+      expect(await acted(id, 'restore')).toBe('held');
+      expect([outcome(id), await listed()]).toEqual([['held', 'explicit'], []]);
+      expect(await acted(id, 'approve')).toBe('shown');
+      // Now it has been shown, so it is restored to the gallery.
+      await acted(id, 'hide');
+      expect(await acted(id, 'restore')).toBe('shown');
+      expect(row(id)).toMatchObject({ state: 'shown', reason: null, course: 'MATH 20E' });
+    });
+
+    test('hiding a held copy of a blocked file is no way round the block', async () => {
+      const { acted, upload, outcome } = setup();
+      const waiting = await upload(NEARLY, elsewhere, { result: { pass: false, reason: 'unsure' } });
+      await acted(await upload(TEXT), 'block');
+      await acted(waiting, 'hide');
+      expect(await acted(waiting, 'restore')).toBe('held');
+      expect(await acted(waiting, 'approve')).toBe('refused');
+      expect(outcome(waiting)).toEqual(['refused', 'taken_down']);
     });
 
     test('restored where a near-copy is shown by now, only one of them is', async () => {
@@ -686,6 +729,7 @@ describe('what the owner does', () => {
       ['unavailable', undefined],
       ['like_hidden', undefined],
       ['like_refused', undefined],
+      ['like_blocked', undefined],
     ])('a file held as "%s": its uploader reads the reason %s', async (reason, told) => {
       const { acted, upload, to, get, me } = setup();
       const id = await upload(TEXT);

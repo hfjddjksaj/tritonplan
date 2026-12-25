@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { betterOf, printOf, sameDocument } from './prints';
+import { betterOf, printOf, sameCopy, sameDocument } from './prints';
 
 /** `count` words that never repeat a run of four between two different seeds. */
 function prose(seed: string, count: number): string {
@@ -11,6 +11,7 @@ const grading = prose('grading', 300);
 const schedule = prose('week', 500);
 const syllabus = `${intro} Midterm on October 30 in Center Hall 101. ${grading} ${schedule}`;
 const same = (a: string, b: string) => sameDocument(printOf(a), printOf(b));
+const copy = (a: string, b: string) => sameCopy(printOf(a), printOf(b));
 
 test('counts words and keeps sorted, unique hashes of every four in a row', () => {
   const p = printOf(`${prose('w', 60)} ${prose('w', 60)}`);
@@ -98,6 +99,7 @@ test('a few added pages keep it the same, and the longer one wins', () => {
   const more = printOf(pages(45));
   expect(sameDocument(forty, more)).toBe(true);
   expect(sameDocument(more, forty)).toBe(true);
+  expect(sameCopy(forty, more)).toBe(false);
   expect(betterOf({ words: forty.words, modifiedAt: null }, { words: more.words, modifiedAt: null })).toBe('fresh');
   expect(betterOf({ words: more.words, modifiedAt: null }, { words: forty.words, modifiedAt: null })).toBe('shown');
 });
@@ -113,6 +115,34 @@ test('nine tenths of the smaller one is enough and one less is not, wherever the
       expect([sameDocument(smaller, larger), sameDocument(larger, smaller)], `${shared} shared, others from ${others}`).toEqual([same, same]);
     }
   }
+});
+
+test('92 of 100 parts of the larger one make a copy and one less does not, wherever the rest lies', () => {
+  const numbers = (from: number, count: number) => Array.from({ length: count }, (_, i) => from + i);
+  const print = (shingles: number[]) => ({ words: 1000, shingles: new Uint32Array(shingles).sort() });
+  const larger = print([...numbers(100_000, 450), ...numbers(300_000, 550)]);
+  for (const others of [0, 200_000, 400_000]) {
+    for (const [shared, is] of [[920, true], [919, false]] as const) {
+      const smaller = print([...numbers(100_000, 400), ...numbers(300_000, shared - 400), ...numbers(others, 950 - shared)]);
+      expect([sameCopy(smaller, larger), sameCopy(larger, smaller)], `${shared} shared, others from ${others}`).toEqual([is, is]);
+    }
+  }
+  // All of a smaller one is not enough by itself.
+  expect(sameCopy(print(numbers(0, 919)), print(numbers(0, 1000)))).toBe(false);
+  expect(sameCopy(print(numbers(0, 920)), print(numbers(0, 1000)))).toBe(true);
+});
+
+test("next year's syllabus is the same document and no copy, one with another date is both", () => {
+  const next = `${syllabus.replace('October 30', 'November 5').replace(prose('week', 60), prose('day', 60))} ${prose('added', 250)}`;
+  expect([same(syllabus, next), copy(syllabus, next)]).toEqual([true, false]);
+  const edited = syllabus.replace('October 30', 'November 5');
+  expect([same(syllabus, edited), copy(syllabus, edited)]).toEqual([true, true]);
+});
+
+test('a document written out twice is still a copy, and a scan with no text is one of nothing', () => {
+  const twice = `${syllabus} ${syllabus}`;
+  expect([same(syllabus, twice), copy(syllabus, twice)]).toEqual([false, true]);
+  expect(copy('scan', 'scan')).toBe(false);
 });
 
 test('one lecture is not the ten lectures joined', () => {

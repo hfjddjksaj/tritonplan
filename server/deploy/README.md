@@ -257,9 +257,13 @@ them (`/gallery/review`) belongs to the web side of the gallery.
   - `approve`, `refuse`: show a held file, or delete it. `refuse` also takes a
     shown or hidden file.
   - `refuse_ban`: refuse, and turn uploads off for its uploader.
-  - `hide`, `restore`: take a file out of sight and back.
-  - `block`: delete the pages and turn away the same or a similar document from
-    then on. For an instructor's request, and for exams.
+  - `hide`, `restore`: take a file out of sight and back. A held file can be
+    hidden too: it is then kept without a time limit, and `restore` puts it back
+    among the held ones, not into the gallery.
+  - `block`: delete the pages and turn away the same document from then on. For
+    an instructor's request, and for exams. A document that only holds most of a
+    blocked one is held as `like_blocked` for you to decide: next year's
+    syllabus, or the same slides with pages added.
   - `remove`: delete without that. For a file that is wrong or out of date.
   - `move`, with `placement`: correct course, quarter, kind or instructors.
 - `POST /reports/:id/close`.
@@ -272,12 +276,14 @@ explicit.
 - Do not open the file any further.
 - Do not delete it: no `refuse`, `block` or `remove`. Do not copy, mail or
   download it.
-- If it is shown, `hide` it. That keeps the files.
+- `hide` it, whether it is shown or held. Nobody but you can open it then, and
+  all there is of it is kept without a time limit. Do not `restore` it: a held
+  file is deleted after 30 days, unless it was held as explicit.
 - Report it to NCMEC's CyberTipline (https://report.cybertip.org). US law
-  requires this and requires keeping what was reported.
-- A held file is kept by itself only if it was held as explicit. Otherwise it is
-  deleted after 30 days, and `hide` does not take a held file. Turn the gallery
-  off (below), which stops the deleting, and keep it off until it is settled.
+  requires this.
+- After a report to NCMEC the material must be preserved, not deleted or copied
+  around, for the period the law sets (at present one year, check 18 U.S.C.
+  2258A(h)).
 
 ### Turning it off
 

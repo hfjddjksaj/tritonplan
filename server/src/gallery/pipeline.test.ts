@@ -859,6 +859,61 @@ describe('near-copies of what was taken away', () => {
     expect(outcome(shown)).toEqual(['shown', null]);
   });
 
+  describe('of a blocked file, but not a copy of it', () => {
+    // What a new year does to a syllabus: a few dates, a rewritten week, and more of everything.
+    const nextYear = { text: `${TEXT.replace(' w200 ', ' tuesday ').replace(' w300 ', ' thursday ')} ${words(3000, 3090)}` };
+    const page = (n: number) => words(n * 1000, n * 1000 + 100);
+    const deck = (pages: number) => ({ text: Array.from({ length: pages }, (_, n) => page(n)).join(' ') });
+    const slides = { kind: 'slides' as const, title: 'Lecture 1' };
+
+    test("next year's syllabus is held for the owner, who can let it in", async () => {
+      const { deps, add, to, outcome, onDisk } = setup();
+      to(await add(), 'blocked');
+      const next = await add(nextYear, { quarter: 'WI27' });
+      expect(outcome(next)).toEqual(['held', 'like_blocked']);
+      expect(onDisk(next)).toContain('pages');
+      advance(deps, next);
+      publish(deps, next);
+      expect(outcome(next)).toEqual(['held', 'like_blocked']);
+      advance(deps, next, 'owner');
+      expect(outcome(next)).toEqual(['shown', null]);
+    });
+
+    test('ten pages more do not get a blocked deck in: it is held, not shown and not refused', async () => {
+      const { deps, add, to, outcome } = setup();
+      to(await add(deck(40), slides), 'blocked');
+      expect(outcome(await add(deck(50), slides))).toEqual(['held', 'like_blocked']);
+      expect(outcome(await add(deck(50), { ...elsewhere, ...slides }))).toEqual(['held', 'like_blocked']);
+      // One date changed is still that deck, whoever publishes it; and so is one that repeats itself.
+      const changed = { text: deck(40).text.replace(' w2050 ', ' tuesday ') };
+      expect(outcome(await add(changed, slides))).toEqual(['refused', 'taken_down']);
+      expect(outcome(await add({ text: `${changed.text} ${changed.text}` }, slides))).toEqual(['refused', 'taken_down']);
+      const waiting = await add(changed, { ...slides, quarter: 'SP25' });
+      expect(outcome(waiting)).toEqual(['refused', 'taken_down']);
+      expect(listCourses(deps.db)).toEqual([]);
+    });
+
+    test('one the owner let in stays when it is moved or restored, and still merges on its shelf', async () => {
+      const { deps, add, to, outcome, row } = setup();
+      to(await add(deck(40), slides), 'blocked');
+      const kept = await add(deck(50), slides);
+      advance(deps, kept, 'owner');
+      to(kept, 'hidden');
+      publish(deps, kept, 'owner');
+      expect(outcome(kept)).toEqual(['shown', null]);
+      const more = await add(deck(52), slides);
+      expect(outcome(more)).toEqual(['held', 'like_blocked']);
+      advance(deps, more, 'owner');
+      expect([outcome(more), row(kept)!.merged_into]).toEqual([['shown', null], more]);
+    });
+
+    test('40 pages and the same 40 with 5 more are one deck on one shelf, the longer', async () => {
+      const { add, row, outcome } = setup();
+      const [short, long] = [await add(deck(40), slides), await add(deck(45), slides)];
+      expect([outcome(short), row(short)!.merged_into, outcome(long)]).toEqual([['merged', null], long, ['shown', null]]);
+    });
+  });
+
   test('of a hidden and a shown file: held, not merged', async () => {
     const { add, to, outcome } = setup();
     const shown = await add();
@@ -932,6 +987,16 @@ describe('near-copies of what was taken away', () => {
     publish(deps, one, 'owner');
     advance(deps, two, 'owner');
     expect([outcome(one), outcome(two)]).toEqual([['refused', 'taken_down'], ['refused', 'taken_down']]);
+  });
+
+  test.each(['explicit', 'unsure', 'like_hidden'])('a file held as "%s" goes on only by the owner', async (reason) => {
+    const { deps, add, to, outcome } = setup();
+    const id = await add();
+    to(id, 'held', reason);
+    advance(deps, id);
+    expect(outcome(id)).toEqual(['held', reason]);
+    advance(deps, id, 'owner');
+    expect(outcome(id)).toEqual(['shown', null]);
   });
 
   test.each<GalleryState>(['uploading', 'converting', 'merged', 'blocked', 'refused', 'failed'])('publish and advance leave a file alone that is %s', async (state) => {
@@ -1125,6 +1190,25 @@ describe('the sweep', () => {
     expect([held, explicit, blocked, merged, shown].map((id) => outcome(id)[0])).toEqual(['held', 'held', 'blocked', 'merged', 'shown']);
     expect(existsSync(files.page(explicit, 1))).toBe(true);
     expect(deps.db.prepare('SELECT COUNT(*) AS n FROM gallery_prints').get()).toEqual({ n: 5 });
+  });
+
+  test('a file hidden before it was ever shown keeps all it has for as long as it is hidden; restored, it has a month again', async () => {
+    const { deps, clock, arrive, converted, row, outcome, onDisk } = setup();
+    const id = arrive();
+    converted(id);
+    await tick(deps, async () => ({ pass: false, reason: 'unsure' }));
+    setState(deps.db, id, ['held'], 'hidden', {}, clock.t);
+    at(clock, 400 * DAY);
+    await sweep(deps);
+    expect([outcome(id), onDisk(id)]).toEqual([['hidden', 'unsure'], ['original.pdf', 'pages', 'sheets', 'text.txt']]);
+    publish(deps, id, 'owner');
+    expect(outcome(id)).toEqual(['held', 'unsure']);
+    at(clock, 30 * DAY - 1);
+    await sweep(deps);
+    expect(outcome(id)).toEqual(['held', 'unsure']);
+    at(clock, 1);
+    await sweep(deps);
+    expect([row(id), onDisk(id)]).toEqual([null, null]);
   });
 
   test('a report is deleted 30 days after it was closed, whatever became of its file; an open one stays', async () => {

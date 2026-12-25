@@ -67,7 +67,7 @@ type Action = z.infer<typeof actionBody>['action'];
 
 /** The states each action is for. A file still arriving or being converted is left to its uploader and the converter. */
 const FITS: Record<Action, GalleryState[]> = {
-  hide: ['shown'],
+  hide: ['shown', 'held'],
   restore: ['hidden'],
   block: ['shown', 'hidden', 'held'],
   remove: ['checking', 'held', 'asking', 'shown', 'merged', 'hidden', 'blocked', 'refused', 'failed'],
@@ -144,7 +144,8 @@ export function ownerRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
     const { id, state, reason } = file;
     switch (action) {
       case 'hide':
-        setState(db, id, [state], 'hidden', {}, now);
+        // The reason stays with a file that was never shown: `wasShown` goes by it.
+        setState(db, id, [state], 'hidden', { reason: state === 'held' ? (reason ?? 'unsure') : null }, now);
         return [];
       case 'restore':
         return publish(db, id, now, 'owner');

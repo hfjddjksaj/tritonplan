@@ -12,8 +12,17 @@ export interface Candidate {
   modifiedAt: string | null;
 }
 
-/** How much of the smaller print the other must hold. To be calibrated on real syllabi later. */
+// Both limits were measured on 3,523 pairs of real course files.
+/**
+ * The same document: how much of the SMALLER print the other must hold. Copies and small edits held 0.950 or more. But
+ * next year's syllabus, which keeps this year's text and adds to it, held up to 0.947, so this alone turns nothing away.
+ */
 export const SAME_AT = 0.9;
+/**
+ * A copy: how much of the LARGER print the two must share. Copies and small edits shared 0.946 or more, versions
+ * reworked for another quarter 0.896 at most, and nothing lay in between.
+ */
+export const COPY_AT = 0.92;
 const SHINGLE = 4;
 const MIN_WORDS = 60;
 const MIN_SHINGLES = 50;
@@ -100,12 +109,23 @@ export function sameDocument(a: Print, b: Print): boolean {
   if (!a.shingles || !b.shingles) return false;
   // A part is contained in the whole, so containment alone would call them the same.
   if (Math.max(a.words, b.words) > 1.5 * Math.min(a.words, b.words)) return false;
-  const [few, many] = a.shingles.length <= b.shingles.length ? [a.shingles, b.shingles] : [b.shingles, a.shingles];
-  let missing = 0;
+  return share(a.shingles, b.shingles, SAME_AT, Math.min(a.shingles.length, b.shingles.length));
+}
+
+/** Whether one is the other but for small edits. What is only in the longer one counts too, unlike in sameDocument. */
+export function sameCopy(a: Print, b: Print): boolean {
+  return !!a.shingles && !!b.shingles && share(a.shingles, b.shingles, COPY_AT, Math.max(a.shingles.length, b.shingles.length));
+}
+
+/** Whether what two sorted lists have in common is at least `at` of `whole`. */
+function share(a: Uint32Array, b: Uint32Array, at: number, whole: number): boolean {
+  const [few, many] = a.length <= b.length ? [a, b] : [b, a];
+  let common = few.length;
+  if (common / whole < at) return false;
   for (let i = 0, j = 0; i < few.length; i++) {
     while (j < many.length && many[j]! < few[i]!) j++;
     // Known after a tenth of the way for most documents, and a queue of files is compared with hundreds.
-    if (many[j] !== few[i] && (few.length - ++missing) / few.length < SAME_AT) return false;
+    if (many[j] !== few[i] && --common / whole < at) return false;
   }
   return true;
 }

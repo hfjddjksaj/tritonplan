@@ -12,10 +12,10 @@ import { countToday, timesToday } from './daily';
 import { galleryFiles, isFileId } from './files';
 import { clearOut, importFinished, logFailure } from './import';
 import { sendDigest } from './owner-mail';
-import { betterOf, sameDocument, type Print } from './prints';
+import { betterOf, sameCopy, sameDocument, type Print } from './prints';
 import { enqueue, replacedInQueue } from './queue';
 import { claudeReview, PAGES_PER_SHEET, SHEET_BYTES_LIMIT, type Review, type ReviewResult } from './review';
-import { addInstructors, getFile, JOIN_TAKEN_AWAY, NO_BLOCKED_COPY, setState, type FileRow, type GalleryState } from './store';
+import { addInstructors, getFile, JOIN_TAKEN_AWAY, NO_BLOCKED_COPY, setState, wasShown, type FileRow, type GalleryState } from './store';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -157,11 +157,11 @@ const PUBLISHABLE: GalleryState[] = [...UNDECIDED, 'hidden', 'shown'];
 
 /**
  * Takes a file on that has passed its review: to the question its document raises, else into the gallery. A question
- * whose uploader is gone is for the owner to decide. For use inside `decide`, like `publish`.
+ * whose uploader is gone is for the owner to decide, and so is every held file. For use inside `decide`, like `publish`.
  */
 export function advance(db: Db, id: string, now: Date, by?: 'owner'): Leftovers {
   const file = getFile(db, id);
-  if (!file || !UNDECIDED.includes(file.state)) return [];
+  if (!file || !UNDECIDED.includes(file.state) || (file.state === 'held' && by !== 'owner')) return [];
   const open = file.question && !file.confirmed;
   if (!open || (by === 'owner' && !file.uploader_id)) return place(db, file, now, by);
   const [to, reason] = file.uploader_id ? (['asking', null] as const) : (['held', 'unsure'] as const);
@@ -171,11 +171,14 @@ export function advance(db: Db, id: string, now: Date, by?: 'owner'): Leftovers 
 
 /**
  * Shows a file, unless it is a near-copy of one that was taken away or refused, or of a better one. Also for one
- * restored or moved.
+ * restored or moved. One that was hidden before it was ever shown goes back to wait for the owner's approval.
  */
 export function publish(db: Db, id: string, now: Date, by?: 'owner'): Leftovers {
   const file = getFile(db, id);
-  return file && PUBLISHABLE.includes(file.state) ? place(db, file, now, by) : [];
+  if (!file || !PUBLISHABLE.includes(file.state)) return [];
+  if (file.state !== 'hidden' || wasShown(file)) return place(db, file, now, by);
+  setState(db, id, ['hidden'], 'held', {}, now);
+  return [];
 }
 
 /** Stores a decision, all of it or nothing, and only then deletes the files it leaves over. */
@@ -197,12 +200,14 @@ function place(db: Db, file: FileRow, now: Date, by?: 'owner'): Leftovers {
   const move = (which: string, to: GalleryState, set: Parameters<typeof setState>[4], what: 'all' | 'all but pages'): Leftovers =>
     setState(db, which, PUBLISHABLE, to, set, now) ? [{ id: which, what }] : [];
 
-  const like = DECIDED.find((decided) => twins.some((twin) => twin.state === decided));
   // Blocking a file leaves its copies elsewhere shown. The owner can still move, hide and restore those.
   const kept = by === 'owner' && (state === 'shown' || state === 'hidden');
-  if (like === 'blocked' && !kept) {
+  // Not even the owner's approval lets a copy in. One that only holds most of the blocked document is theirs to judge:
+  // it can be next year's syllabus, or the same slides with pages added to get past this.
+  if (!kept && twins.some((twin) => twin.state === 'blocked' && isCopy(twin, mine))) {
     return move(id, 'refused', { reason: 'taken_down', question: null }, 'all');
   }
+  const like = DECIDED.find((decided) => twins.some((twin) => twin.state === decided));
   if (by !== 'owner' && like) {
     setState(db, id, [state], 'held', { reason: `like_${like}` }, now);
     return [];
@@ -262,20 +267,23 @@ function twinsOf(db: Db, file: FileRow, mine: StoredPrint): Twin[] {
   const twins: Twin[] = [];
   for (const row of others) {
     const other = { ...row, shingles: shinglesOf(row) };
-    if (alike(other, mine)) twins.push(other);
+    if (isLike(mine, other, row.state)) twins.push(other);
   }
   return twins;
 }
 
-const alike = (a: StoredPrint, b: StoredPrint) => a.sha256 === b.sha256 || sameDocument(a, b);
+const isCopy = (a: StoredPrint, b: StoredPrint) => a.sha256 === b.sha256 || sameCopy(a, b);
+/** Whether a file counts as the same document as `other`. A copy can be too long for that, by repeating itself. */
+const isLike = (file: StoredPrint, other: StoredPrint, state: GalleryState) =>
+  file.sha256 === other.sha256 || sameDocument(file, other) || (state === 'blocked' && sameCopy(file, other));
 
 /** Of the prints compared at a time. Those of 200 ordinary files are 5 MB; made to be large, they could be 400. */
 const PRINT_BYTES = 20_000_000;
 
 /**
  * Which decision each of these files would meet if it were published by itself now. For the owner, whose approval goes
- * past two of them. Prints are loaded once, those decided on once for each PRINT_BYTES of the others, and other requests
- * get their turn in between.
+ * past all of them but a copy of something blocked. Prints are loaded once, those decided on once for each PRINT_BYTES
+ * of the others, and other requests get their turn in between.
  */
 export async function decidedAlike(db: Db, ids: string[]): Promise<Map<string, Decided>> {
   const decided = db
@@ -294,7 +302,7 @@ export async function decidedAlike(db: Db, ids: string[]): Promise<Map<string, D
       await nextTurn();
       const other = storedPrint(db, id);
       if (!other) continue; // removed meanwhile
-      for (const file of asked) if (!found.has(file.id) && alike(file.print, other)) found.set(file.id, state);
+      for (const file of asked) if (!found.has(file.id) && isLike(file.print, other, state)) found.set(file.id, state);
     }
   }
   return found;
@@ -342,9 +350,10 @@ export function sweep(deps: Deps, stop?: AbortSignal): Promise<void> {
       const id = entry.name;
       if (!isFileId(id) || !entry.isDirectory()) continue; // not ours
       try {
-        const state = getFile(db, id)?.state;
-        if (state === 'shown' || state === 'hidden') files.drop(id, 'all but pages');
-        else if (!state || ['merged', 'blocked', 'refused', 'failed'].includes(state)) files.drop(id, 'all');
+        const file = getFile(db, id);
+        // One hidden before it was shown keeps all it has: it may be evidence, and it can still be approved.
+        if (file?.state === 'shown' || (file?.state === 'hidden' && wasShown(file))) files.drop(id, 'all but pages');
+        else if (!file || ['merged', 'blocked', 'refused', 'failed'].includes(file.state)) files.drop(id, 'all');
       } catch (e) {
         logFailure(id, e);
       }
