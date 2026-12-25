@@ -239,8 +239,8 @@ describe('announcing an upload', () => {
     expect(await answer(create({ bytes: 1 }))).toEqual([429, { error: 'daily_limit' }]);
   });
 
-  test('takes nothing when the disk has less than the minimum free', async () => {
-    const free = { bytes: GALLERY_LIMITS.minFreeBytes - 1 };
+  test('takes nothing that would leave the disk with less than the minimum free, counted twice for the queue copy', async () => {
+    const free = { bytes: GALLERY_LIMITS.minFreeBytes + 2 * 5000 - 1 };
     const { create } = setup({ freeBytes: () => free.bytes });
     expect(await answer(create())).toEqual([503, { error: 'full' }]);
     free.bytes += 1;
@@ -404,9 +404,58 @@ describe('sending the file', () => {
     const free = { bytes: 40e9 };
     const { created, put, row } = setup({ freeBytes: () => free.bytes });
     const id = await created();
-    free.bytes = GALLERY_LIMITS.minFreeBytes - 1;
+    free.bytes = GALLERY_LIMITS.minFreeBytes + 2 * 5000 - 1;
     expect(await answer(put(id, fileOf('pdf')))).toEqual([503, { error: 'full' }]);
     expect(row(id)!.state).toBe('uploading');
+    free.bytes += 1;
+    expect((await put(id, fileOf('pdf'))).status).toBe(200);
+  });
+
+  describe('with room for one file of 5000 bytes and its copy, but not for two', () => {
+    const freeBytes = () => GALLERY_LIMITS.minFreeBytes + 4 * 5000 - 1;
+
+    test.each<[string, (first: ReturnType<typeof byHand>) => void, number]>([
+      ['is queued', (first) => { first.push(fileOf('pdf')); first.end(); }, 200],
+      ['is refused', (first) => first.push(Buffer.alloc(1024, 'x')), 400],
+      ['is cut off', (first) => { first.push(fileOf('pdf', 4000)); first.fail(); }, 400],
+    ])('a second upload is refused unread until the first %s', async (_, finish, status) => {
+      const { create, created, put, onDisk } = setup({ freeBytes });
+      const [id, other] = [await created(), await created()];
+      const first = byHand();
+      const res = put(id, first.body);
+      await vi.waitFor(() => expect(onDisk(id)).toEqual(['original.pdf.part']));
+      const pulled = vi.fn();
+      const untouched = new ReadableStream({ pull: pulled }, { highWaterMark: 0 });
+      expect(await answer(put(other, untouched))).toEqual([503, { error: 'full' }]);
+      expect(pulled).not.toHaveBeenCalled();
+      expect(await answer(create())).toEqual([503, { error: 'full' }]);
+      finish(first);
+      expect((await res).status).toBe(status);
+      expect((await create()).status).toBe(200);
+      expect((await put(other, fileOf('pdf'))).status).toBe(200);
+    });
+
+    test('a file that has arrived counts until its copy is in the queue', async () => {
+      let second: Promise<Response> | undefined;
+      let send: (() => Promise<Response>) | undefined;
+      const s = setup({
+        freeBytes,
+        // Asked for the time when the first file is about to be recorded, which is before it is copied.
+        now: () => {
+          if (send && s.onDisk(id).includes('original.pdf')) {
+            const once = send;
+            send = undefined; // sending asks for the time too
+            second = once();
+          }
+          return start;
+        },
+      });
+      const [id, other] = [await s.created(), await s.created()];
+      send = async () => s.put(other, fileOf('pdf'));
+      expect((await s.put(id, fileOf('pdf'))).status).toBe(200);
+      expect(await answer(second!)).toEqual([503, { error: 'full' }]);
+      expect((await s.put(other, fileOf('pdf'))).status).toBe(200);
+    });
   });
 
   test('needs what announcing it needed: UCSD access, then no ban, before the body is read', async () => {

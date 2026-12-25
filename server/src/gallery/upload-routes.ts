@@ -180,7 +180,19 @@ export function uploadRoutes(deps: Deps, limiter: RateLimiter, ucsdOnly: Middlew
   const { db, config } = deps;
   const files = galleryFiles(config.gallery.filesDir);
   const auth = requireUser(deps, limiter);
-  const diskFull = () => deps.freeBytes() < GALLERY_LIMITS.minFreeBytes;
+
+  // The files arriving or being queued now. In memory is enough: a restart ends their connections too.
+  const arriving = new Map<string, { body: Readable; bytes: number }>();
+
+  /**
+   * Whether the disk can take one more file besides those on their way. Each needs its size twice, for the original
+   * and for the copy in the queue. What has already been written of them counts again here, on the safe side.
+   */
+  const hasRoomFor = (bytes: number): boolean => {
+    let coming = bytes;
+    for (const upload of arriving.values()) coming += upload.bytes;
+    return deps.freeBytes() - 2 * coming >= GALLERY_LIMITS.minFreeBytes;
+  };
 
   let known: { courses: Set<string>; readAt: number } | undefined;
   const isKnown = async (course: string) => {
@@ -214,7 +226,7 @@ export function uploadRoutes(deps: Deps, limiter: RateLimiter, ucsdOnly: Middlew
     if (today.files + 1 > GALLERY_LIMITS.perDayFiles || today.bytes + bytes > GALLERY_LIMITS.perDayBytes) {
       return c.json({ error: 'daily_limit' }, 429);
     }
-    if (diskFull()) return c.json({ error: 'full' }, 503);
+    if (!hasRoomFor(bytes)) return c.json({ error: 'full' }, 503);
     return c.json({ id: insertFile(db, { ...placement, ext, bytes, uploaderId }, now) });
   });
 
@@ -225,9 +237,6 @@ export function uploadRoutes(deps: Deps, limiter: RateLimiter, ucsdOnly: Middlew
     return file?.uploader_id === c.get('userId') ? file : null;
   };
 
-  // The files arriving now. In memory is enough: a restart ends their connections too.
-  const arriving = new Map<string, Readable>();
-
   r.put('/:id/file', auth, ucsdOnly, notBanned, async (c) => {
     const file = ownFile(c);
     if (!file) return c.json({ error: 'not_found' }, 404);
@@ -235,7 +244,7 @@ export function uploadRoutes(deps: Deps, limiter: RateLimiter, ucsdOnly: Middlew
     if (file.state !== 'uploading') return c.json({ error: 'already_uploaded' }, 409);
     if (arriving.has(id)) return c.json({ error: 'already_uploading' }, 409);
     if (Number(c.req.header('content-length') ?? 0) > bytes) return c.json({ error: 'too_large' }, 413);
-    if (diskFull()) return c.json({ error: 'full' }, 503);
+    if (!hasRoomFor(bytes)) return c.json({ error: 'full' }, 503);
 
     const body = bodyOf(c);
     // Taken now: deleting the account while the file arrives must not get it past a ban.
@@ -243,7 +252,7 @@ export function uploadRoutes(deps: Deps, limiter: RateLimiter, ucsdOnly: Middlew
     const original = files.original(id, ext);
     const part = `${original}.part`;
     let kept = false;
-    arriving.set(id, body);
+    arriving.set(id, { body, bytes });
     try {
       const got = await receive(body, part, file);
       if ('error' in got) return c.json({ error: got.error }, got.error === 'too_large' ? 413 : 400);
@@ -272,7 +281,7 @@ export function uploadRoutes(deps: Deps, limiter: RateLimiter, ucsdOnly: Middlew
     if (file.state !== 'uploading') return c.json({ error: 'already_uploaded' }, 409);
     db.prepare('DELETE FROM gallery_files WHERE id = ?').run(file.id);
     // Ends the PUT, which then clears up after itself. Left alone it could fill the disk with files no limit counts.
-    arriving.get(file.id)?.destroy();
+    arriving.get(file.id)?.body.destroy();
     return c.json({ ok: true });
   });
 
