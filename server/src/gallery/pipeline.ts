@@ -30,6 +30,7 @@ export function tick(deps: Deps, review: Review, stop?: AbortSignal): Promise<vo
       stop?.throwIfAborted();
       await requeueLost(deps, stop);
     }
+    advanceAnswered(deps);
     for (;;) {
       stop?.throwIfAborted();
       const next = deps.db.prepare("SELECT id FROM gallery_files WHERE state = 'checking' ORDER BY created_at, rowid LIMIT 1").get() as
@@ -43,6 +44,18 @@ export function tick(deps: Deps, review: Review, stop?: AbortSignal): Promise<vo
       if (sound) await importFinished(deps, stop);
     }
   });
+}
+
+/** An answer is stored before it is acted on. What a crash left between the two has nothing to ask and nobody waiting. */
+function advanceAnswered(deps: Deps): void {
+  const left = deps.db.prepare("SELECT id FROM gallery_files WHERE state = 'asking' AND confirmed = 1").all() as { id: string }[];
+  for (const { id } of left) {
+    try {
+      advance(deps, id);
+    } catch (e) {
+      logFailure(id, e);
+    }
+  }
 }
 
 /** With a link in the place of one of its directories the queue is left alone altogether: the converter was taken over. */

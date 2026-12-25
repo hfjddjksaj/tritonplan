@@ -1,3 +1,4 @@
+import { SYNC_LIMITS } from '@triton/shared';
 import { describe, expect, test } from 'vitest';
 import { createApp } from '../app';
 import { createSession } from '../auth/sessions';
@@ -77,6 +78,63 @@ describe('suggestions for a course', () => {
     s.pool({ courseCode: 'MATH 20D', options: [null, { components: [null, { instructors: 'Leo' }] }] });
     s.pool(s.course('MATH 20D', 7, null, ['x'], 'http://x', 'Porter, Leo'));
     expect(await s.forCourse('MATH 20D')).toMatchObject({ instructors: ['Leo Porter'] });
+    expect(await s.names('le')).toEqual(['Leo Porter']);
+  });
+});
+
+describe('a pool that is not a timetable', () => {
+  /** About what a real course weighs: its sections and their meetings. */
+  const honest = (n: number, instructor: string) => ({
+    courseCode: `CSE ${n}`,
+    options: Array.from({ length: 12 }, () => ({
+      components: ['LE', 'DI', 'LA'].map((type) => ({ type, instructors: [instructor], meetings: [{ days: ['Tue', 'Thu'], start: '11:00', end: '12:20', building: 'Galbraith Hall', room: '242' }] })),
+    })),
+  });
+  const word = (i: number) => [...i.toString(26)].map((d) => String.fromCharCode(97 + parseInt(d, 26))).join('');
+  const marks = '\u0301\u0316'.repeat(40_000);
+
+  /** Documents of about `bytes` bytes each, as many as fill an account. */
+  const hostile: [string, number, (bytes: number, i: number) => string][] = [
+    ['one string of combining marks', 160_000, () => JSON.stringify({ courseCode: 'MATH 20D', options: [{ components: [{ instructors: ['a' + marks] }] }] })],
+    ['names just short enough to be read, all combining marks', 200_000, (bytes, i) =>
+      JSON.stringify({ courseCode: 'MATH 20D', options: [{ components: [{ instructors: Array.from({ length: bytes / 500 }, (_, n) => `${word(i)}${word(n)}a${marks.slice(0, 190)}`) }] }] })],
+    ['a very long list of short names', 990_000, (bytes) => JSON.stringify({ courseCode: 'MATH 20D', options: [{ components: [{ instructors: Array(bytes / 5).fill('Le') }] }] })],
+    ['short names that all differ', 240_000, (bytes, i) =>
+      JSON.stringify({ courseCode: 'MATH 20D', options: [{ components: [{ instructors: Array.from({ length: bytes / 20 }, (_, n) => `Le ${word(i)} ${word(n)}`) }] }] })],
+    ['keys that all differ', 240_000, (bytes, i) => `[${Array.from({ length: bytes / 12 }, (_, n) => `{"${word(i)}${word(n)}":1}`)}]`],
+    ['lists within lists', 240_000, (bytes) => '['.repeat(bytes / 2) + ']'.repeat(bytes / 2)],
+  ];
+
+  test.each(hostile)('%s, to the account limit, does not hold the server up', async (_, bytes, make) => {
+    const s = setup();
+    for (let i = 0; i < SYNC_LIMITS.maxAccountBytes / bytes - 1; i++) s.pool(make(bytes, i));
+    await s.forCourse('MATH 20D'); // reads the known courses, once an hour
+    for (const ask of [() => s.names('le'), () => s.forCourse('MATH 20D')]) {
+      const times: number[] = [];
+      for (let i = 0; i < 3; i++) {
+        const started = performance.now();
+        await ask();
+        times.push(performance.now() - started);
+      }
+      // Under 20 ms on a developer's machine; the room is for a busy one.
+      expect(Math.min(...times)).toBeLessThan(100);
+    }
+  }, 60_000);
+
+  test('an honest pool of many courses gives every name', async () => {
+    const s = setup();
+    const names = Array.from({ length: 60 }, (_, i) => `Prof Q${word(i)}-x`);
+    names.forEach((name, i) => s.pool(honest(i + 1, name)));
+    for (const [i, name] of names.entries()) {
+      expect(await s.names(name)).toEqual([name]);
+      expect(await s.forCourse(`CSE ${i + 1}`)).toMatchObject({ instructors: [name] });
+    }
+  });
+
+  test('a document far larger than a course is left out, and the others are still read', async () => {
+    const s = setup();
+    s.pool({ ...s.course('MATH 20D', 'Leo Huge'), padding: 'x'.repeat(300_000) });
+    s.pool(s.course('MATH 20D', 'Leo Porter', 'Leo '.repeat(60)));
     expect(await s.names('le')).toEqual(['Leo Porter']);
   });
 });

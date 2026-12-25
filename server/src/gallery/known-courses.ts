@@ -6,15 +6,20 @@ import type { Db } from '../db/db';
 const HOUR = 3_600_000;
 const POOL_PAGE = 200;
 
-const lastRead = new WeakMap<Db, { courses: Set<string>; readAt: number }>();
+// The read itself is kept, not its result, so that all who ask while it runs wait for the same one.
+const lastRead = new WeakMap<Db, { courses: Promise<Set<string>>; readAt: number }>();
 
 /** Every course in anybody's pool or on a shown file, read again once an hour. */
-export async function knownCourses({ db, now }: Pick<Deps, 'db' | 'now'>, stop?: AbortSignal): Promise<ReadonlySet<string>> {
+export function knownCourses({ db, now }: Pick<Deps, 'db' | 'now'>, stop?: AbortSignal): Promise<ReadonlySet<string>> {
   const at = now().getTime();
   let known = lastRead.get(db);
   if (!known || at - known.readAt >= HOUR) {
-    known = { courses: await readKnownCourses(db, stop), readAt: at };
+    const courses = readKnownCourses(db, stop);
+    known = { courses, readAt: at };
     lastRead.set(db, known);
+    courses.catch(() => {
+      if (lastRead.get(db)?.courses === courses) lastRead.delete(db);
+    });
   }
   return known.courses;
 }

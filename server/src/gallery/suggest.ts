@@ -11,28 +11,67 @@ import { knownCourses } from './known-courses';
 
 const MAX_SUGGESTIONS = 10;
 const MAX_QUERY = 60;
+/** Longer than any name or course code. */
+const MAX_STRING = 200;
+/**
+ * The most that is read of one pool. A course of nine sections takes 16 KB with some 800 values, so a hundred ordinary
+ * courses fit; a pool of the account's full 16 MB made to be slow to parse does not.
+ */
+const POOL = { docBytes: 250_000, docs: 200, bytes: 2_000_000, values: 40_000, names: 500 };
 
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 /** `value[key]` of whatever a client wrote. */
 const field = (value: unknown, key: string): unknown => (value as Record<string, unknown> | null)?.[key];
 
-/** The instructors in the caller's own pool, of one course or of all. Clients write these documents: any shape will do. */
+/** How many of the marks that start a value in JSON are in it, which is what parsing it costs. Counts to past `limit`. */
+function values(json: string, limit: number): number {
+  let n = 0;
+  for (let i = 0; i < json.length && n <= limit; i++) {
+    const c = json.charCodeAt(i);
+    if (c === 44 /* , */ || c === 91 /* [ */ || c === 123 /* { */) n++;
+  }
+  return n;
+}
+
+/**
+ * The instructors in the caller's own pool, of one course or of all. Clients write these documents: any shape and up to
+ * the whole account's size, and this runs on every keystroke, so what is read and parsed is bounded by POOL.
+ */
 function poolNames(db: Db, userId: string, course?: string): string[] {
-  const rows = db.prepare('SELECT data FROM pool_courses WHERE user_id = ? ORDER BY course_id').all(userId) as { data: string }[];
-  return rows.flatMap(({ data }) => {
+  const rows = db
+    .prepare(
+      `SELECT CASE WHEN octet_length(data) <= ${POOL.docBytes} THEN data END AS data FROM pool_courses
+       WHERE user_id = ? ORDER BY course_id LIMIT ${POOL.docs}`,
+    )
+    .iterate(userId) as Iterable<{ data: string | null }>;
+  const names = new Set<string>();
+  let bytes = POOL.bytes;
+  let marks = POOL.values;
+  for (const { data } of rows) {
+    if (data === null) continue;
+    bytes -= data.length;
+    if (bytes < 0) break;
+    const cost = values(data, marks);
+    if (cost > marks) continue;
+    marks -= cost;
     let doc: unknown;
     try {
       doc = JSON.parse(data);
     } catch {
-      return [];
+      continue;
     }
     const code = field(doc, 'courseCode');
-    if (course && (typeof code !== 'string' || normalizeCourse(code) !== course)) return [];
-    return list(field(doc, 'options'))
-      .flatMap((option) => list(field(option, 'components')))
-      .flatMap((component) => list(field(component, 'instructors')))
-      .filter((name) => typeof name === 'string');
-  });
+    if (course && (typeof code !== 'string' || code.length > MAX_STRING || normalizeCourse(code) !== course)) continue;
+    for (const option of list(field(doc, 'options'))) {
+      for (const component of list(field(option, 'components'))) {
+        for (const name of list(field(component, 'instructors'))) {
+          // Before anything looks at it: cleanInstructor takes quadratic time over some long strings.
+          if (typeof name === 'string' && name.length <= MAX_STRING && names.size < POOL.names) names.add(name);
+        }
+      }
+    }
+  }
+  return [...names];
 }
 
 interface Person {
@@ -68,9 +107,10 @@ function teaching(db: Db, userId: string, course: string): string[] {
 
 /** Names whose first name, last name or full name starts with `query`. Those on shown files first, then the most rated. */
 function namesStarting(db: Db, userId: string, query: string): string[] {
+  if (query.length > MAX_QUERY) return [];
   // A phone types the curly apostrophe, which cleanInstructor straightens in names.
   const want = instructorKey(query.replace(/\u2019/g, "'"));
-  if (query.length > MAX_QUERY || (want.match(/\p{L}/gu)?.length ?? 0) < 2) return [];
+  if ((want.match(/\p{L}/gu)?.length ?? 0) < 2) return [];
   const starts = (text: string) => instructorKey(text).startsWith(want);
   // Narrows the search inside SQLite to the names with a word that starts like the query. instr, unlike LIKE, has no
   // wildcards to escape.

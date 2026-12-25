@@ -619,6 +619,21 @@ describe('the question', () => {
     expect(onDisk(id)).toEqual(['pages']);
   });
 
+  test('an answer that was stored but not acted on is taken on by the next tick', async () => {
+    const { deps, arrive, converted, row } = setup();
+    const id = arrive();
+    converted(id, { text: WINTER_2024 });
+    await tick(deps, pass());
+    expect(row(id)!.state).toBe('asking');
+    await tick(deps, pass());
+    expect(row(id)!.state).toBe('asking');
+
+    // The process ends here, between the two transactions of an answer.
+    setPlacement(deps.db, id, { course: 'MATH 20D', quarter: 'WI24', kind: 'syllabus', instructors: ['Jane Doe'], title: null }, deps.now(), 'asking');
+    await tick(deps, pass());
+    expect(row(id)).toMatchObject({ state: 'shown', quarter: 'WI24' });
+  });
+
   test('confirmed labels are not asked about', async () => {
     const { deps, arrive, converted, row } = setup();
     const id = arrive();
