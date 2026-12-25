@@ -51,9 +51,11 @@ describe('CalendarGrid and the seasonal scene', () => {
 
 describe('CalendarGrid and how far it goes on under its canvas', () => {
   // jsdom lays nothing out: the scroller's box ends 900 px down the page and is 800 px tall, `bar` of them a
-  // horizontal scrollbar; the day canvas ends where `canvasEnd` says and the last hour label 7.35 px under it.
+  // horizontal scrollbar, and it is scrolled down by `scrolled`; the day canvas ends where `canvasEnd` says and the
+  // last hour label 7.35 px under it.
   let canvasEnd = 0;
   let bar = 0;
+  let scrolled = 0;
   let watched: string[] = [];
   let resized = () => {};
   class FakeResizeObserver {
@@ -71,6 +73,7 @@ describe('CalendarGrid and how far it goes on under its canvas', () => {
   beforeEach(() => {
     canvasEnd = 0;
     bar = 0;
+    scrolled = 0;
     watched = [];
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
       const lastHour = is(this, 'cal-gutter__hour') && !this.nextElementSibling;
@@ -81,6 +84,9 @@ describe('CalendarGrid and how far it goes on under its canvas', () => {
     });
     vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(function (this: Element) {
       return is(this, 'cal-scroll') ? 800 - bar : 0;
+    });
+    vi.spyOn(Element.prototype, 'scrollTop', 'get').mockImplementation(function (this: Element) {
+      return is(this, 'cal-scroll') ? scrolled : 0;
     });
   });
 
@@ -101,6 +107,11 @@ describe('CalendarGrid and how far it goes on under its canvas', () => {
     expect(foot()).toBe('97.375px');
 
     canvasEnd = 880; // fits with 5 px to spare: the label still reaches further than the card's edge
+    resized();
+    expect(foot()).toBe('7.3125px');
+
+    canvasEnd = 780; // the canvas ends well inside the card, but only because the grid is scrolled 300 px down
+    scrolled = 300;
     resized();
     expect(foot()).toBe('7.3125px');
   });
