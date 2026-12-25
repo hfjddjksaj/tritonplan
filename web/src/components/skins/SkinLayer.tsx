@@ -1,8 +1,10 @@
-// The seasonal scene behind a calendar: a far backdrop and a ground strip with small moving pieces along the bottom
-// of what its host shows, and sparse particles over the whole of it. It draws the skin SkinProvider names, at the
-// width it finds itself with, and never takes a press. Where it sits and how its pieces move is styles/skins.css.
+// The seasonal scene behind a calendar or the sign-in card: a far backdrop and a ground strip with small moving pieces
+// along the bottom of what its host shows, and sparse particles over the whole of it. It draws the skin SkinProvider
+// names, at the width it finds itself with, and never takes a press. Where it sits and how its pieces move is
+// styles/skins.css.
 import {
-  useEffect, useLayoutEffect, useMemo, useRef, useState, type CanvasHTMLAttributes, type CSSProperties, type RefObject,
+  memo, useEffect, useLayoutEffect, useMemo, useRef, useState,
+  type CanvasHTMLAttributes, type CSSProperties, type RefObject,
 } from 'react';
 import { loadArt } from '../../lib/skins/art';
 import type { Px } from '../../lib/skins/art/px';
@@ -153,7 +155,8 @@ function floating(s: Speck): CSSProperties {
   });
 }
 
-function Layer({ skin, seed }: { skin: SkinId; seed: number }) {
+/** Memoised: its host may render every minute, and the scene has a hundred-odd pieces to go over each time. */
+const Layer = memo(function Layer({ skin, seed }: { skin: SkinId; seed: number }) {
   const root = useRef<HTMLDivElement>(null);
   const size = useSettledSize(root);
   const artW = size && artWidth(size.w); // the width to compose at, in art px; null: no room for a scene
@@ -197,7 +200,7 @@ function Layer({ skin, seed }: { skin: SkinId; seed: number }) {
       )}
     </div>
   );
-}
+});
 
 /**
  * Fills its host (which must be the containing block) with the skin that is on; nothing at all without a

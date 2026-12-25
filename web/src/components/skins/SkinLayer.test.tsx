@@ -275,6 +275,22 @@ describe('SkinLayer', () => {
     expect(all('.skinlayer__field > [data-mode]').length).toBe(particleCount(872, SIZE.height));
   });
 
+  it('a host that renders again leaves the scene alone', async () => {
+    let read = 0; // how often a piece has been looked at to place it
+    const piece: Part = { type: 'bob', px: new Px(3, 2), x: 5, y: 6, dur: 0.6, delay: 0 };
+    const parts = [Object.defineProperty({ ...piece }, 'type', { get: () => { read++; return 'bob'; } })];
+    chunk.alter = (art) => ({ ...art, strip: (w) => ({ px: new Px(w, art.stripH), landmark: 0, box: [0, 0, 1, 1], parts }) });
+    box = SIZE;
+    const store = fixedPrefsStore({ skin: 'winter' });
+    show(<><p>10:01</p><SkinLayer /></>, store);
+    await until(scene);
+    const before = read;
+    expect(before).toBeGreaterThan(0);
+    show(<><p>10:02</p><SkinLayer /></>, store); // the week calendar, every minute, for its now-line
+    expect(one('p')!.textContent).toBe('10:02');
+    expect(read).toBe(before);
+  });
+
   it('a skin chunk that fails to load leaves the planner alone and is tried again', async () => {
     const unhandled = vi.fn();
     process.on('unhandledRejection', unhandled);
