@@ -343,8 +343,23 @@
 .cal-wrap > .skinlayer {
   bottom: var(--cal-covered, 0px);
 }
-.cal-wrap > .empty {
+/* The message keeps the contrast it has on a bare card: it stands in mist, the card's own colour, solid behind the
+   words and gone a little way out from them. A box blurred by --mist is solid again 2.5 times that far inside its
+   edge, so it reaches that much further than the message. */
+.cal-wrap > .skinlayer + .empty {
   position: relative;
+  isolation: isolate; /* keeps the mist, which is under the words, over the scene */
+}
+.cal-wrap > .skinlayer + .empty::before {
+  --mist: 16px;
+  content: '';
+  position: absolute;
+  z-index: -1;
+  grid-area: 1 / 1 / 4 / 2; /* the rows of the message (icon, title, text), wherever they come to stand */
+  inset: calc(-2.5 * var(--mist));
+  border-radius: calc(2.5 * var(--mist));
+  background: var(--surface);
+  filter: blur(var(--mist));
 }
 
 /* -- the exam calendars: the card scrolls with its page, so the scene simply stands at the card's bottom, over the
