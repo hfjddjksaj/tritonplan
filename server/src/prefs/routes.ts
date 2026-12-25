@@ -8,11 +8,14 @@ import type { RateLimiter } from '../http/rate-limit';
 
 const BODY_LIMIT = 1024;
 
-// Shape only: skin names and the sliders' ranges are the web app's business. A null removes the key.
+const id = z.string().regex(/^[a-z0-9-]{1,32}$/);
+
+// Shape only: skin names, announcement ids and the sliders' ranges are the web app's business. A null removes the key.
 const putBody = z.strictObject({
-  skin: z.string().regex(/^[a-z0-9-]{1,32}$/).nullable().optional(),
+  skin: id.nullable().optional(),
   glassFill: z.number().min(0).max(1).nullable().optional(),
   glassBlur: z.number().min(0).max(64).nullable().optional(),
+  news: id.nullable().optional(),
 });
 
 /** The stored prefs as a null-prototype object. A damaged row reads as empty. */

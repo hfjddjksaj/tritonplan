@@ -28,9 +28,10 @@ export type SyncResponse =
   | { ok: false; error: 'conflict'; conflicts: { kind: 'term' | 'plan'; id: string }[] };
 /**
  * Appearance choices kept with the account (PUT /api/prefs). A missing key means the default. The server checks
- * only the shape, so whoever reads it decides what a value means.
+ * only the shape, so whoever reads it decides what a value means. `news` is the id of the last announcement the
+ * student closed (web/src/lib/news.ts), kept here so that no other device of theirs shows it again.
  */
-export interface UserPrefs { skin?: string; glassFill?: number; glassBlur?: number }
+export interface UserPrefs { skin?: string; glassFill?: number; glassBlur?: number; news?: string }
 export interface StateSnapshot<T = unknown, P = unknown> {
   terms: Record<string, { version: number; data: T }>;
   plans: Record<string, { version: number; termKey: string; data: P }>;

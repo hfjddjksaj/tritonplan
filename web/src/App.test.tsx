@@ -4,12 +4,14 @@ import { createRoot, type Root } from 'react-dom/client';
 import type { PlanState } from '@triton/shared';
 import App from './App';
 import { makeTestBoot } from './test/boot';
-import { makeGuestBoot } from './lib/cloud/boot';
+import { BRIDGE_SOURCE, resetBridgeHubForTests } from './lib/bridge';
+import { makeGuestBoot, type CloudBoot } from './lib/cloud/boot';
 import { clearRmpCache } from './lib/cloud/api';
 import { nav } from './lib/nav';
 import { resetLocalAppearanceForTests } from './lib/skins/local';
 import { createPrefsStore } from './lib/skins/store';
 import { makeCourse, makePlan } from './lib/fixtures';
+import { termKey } from './lib/terms';
 import type { TermsState } from './lib/terms-state';
 import { fakeMapLibreModule } from './test/fake-maplibre';
 vi.mock('maplibre-gl', () => fakeMapLibreModule);
@@ -339,6 +341,110 @@ describe('App → the Appearance dialog', () => {
     escape();
     expect(dialogs()).toEqual([]);
     expect(boot.prefs.get()).toEqual({ skin: 'winter' });
+  });
+});
+
+describe('App → the skins announcement', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    resetBridgeHubForTests();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, 28, 12));
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  const dialogs = () => [...document.body.querySelectorAll<HTMLElement>('[role="dialog"]')].map((d) => d.getAttribute('aria-label'));
+  const press = (label: string) =>
+    act(async () => [...document.body.querySelectorAll('button')].find((b) => b.textContent?.trim() === label)!.click());
+  let mounts = 0;
+  const mount = (boot: CloudBoot) => act(async () => root.render(<App key={++mounts} boot={boot} />)); // never the App before it
+  const leave = (boot: CloudBoot) => { boot.prefs.dispose(); boot.engine.dispose(); };
+
+  it('shows on signing in, and never again to an account that has closed it', async () => {
+    const boot = makeTestBoot();
+    await mount(boot);
+    expect(dialogs()).toEqual(['Skins are here']);
+    expect(document.body.querySelector('.skinnews__how')?.textContent)
+      .toBe('To pick another skin or turn it off, click your account S at the top right, then  Appearance.');
+    await press('Got it');
+    expect(dialogs()).toEqual([]);
+    await boot.prefs.flush();
+    expect(boot.sentPrefs).toEqual([{ news: 'skins' }]);
+    leave(boot);
+
+    const elsewhere = makeTestBoot({ prefs: boot.prefs.get() }); // another device, the same account
+    await mount(elsewhere);
+    expect(dialogs()).toEqual([]);
+    leave(elsewhere);
+  });
+
+  it('Open Appearance closes it and opens the settings', async () => {
+    const boot = makeTestBoot();
+    await mount(boot);
+    await press('Open Appearance');
+    expect(dialogs()).toEqual(['Appearance']);
+    expect(boot.prefs.get()).toEqual({ news: 'skins' });
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+    expect(dialogs()).toEqual([]);
+    leave(boot);
+  });
+
+  it('stays closed when that could not be saved, and does not call it a lost setting', async () => {
+    const boot = { ...makeTestBoot(), prefs: createPrefsStore({ initial: null, send: async () => false }) };
+    await mount(boot);
+    await press('Got it');
+    await act(() => boot.prefs.flush());
+    expect(dialogs()).toEqual([]);
+    expect(container.querySelector('.toast')).toBeNull();
+    leave(boot);
+  });
+
+  it('is not shown signed out, nor from February on', async () => {
+    await mount(makeGuestBoot());
+    expect(dialogs()).toEqual([]);
+    vi.setSystemTime(new Date(2027, 1, 1, 9));
+    const boot = makeTestBoot();
+    await mount(boot);
+    expect(dialogs()).toEqual([]);
+    leave(boot);
+  });
+
+  it('waits while a course from TSS asks which plan it goes to', async () => {
+    const plan = makePlan();
+    const term = plan.term;
+    const at = '2026-12-28T12:00:00.000Z';
+    const saved = (id: string) => ({ id, name: id, plan, createdAt: at, updatedAt: at, browsed: [] });
+    const key = termKey(term);
+    const terms: TermsState = {
+      version: 1, activeTermKey: key, terms: { [key]: { term, plans: { activeId: 'a', plans: [saved('a'), saved('b')] } } },
+    };
+    vi.setSystemTime(new Date(2026, 10, 28, 12)); // the fixtures are Fall 2026, which December archives
+    const boot = makeTestBoot({ terms });
+    await mount(boot);
+    expect(dialogs()).toEqual(['Skins are here']);
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent('message', {
+        source: window, origin: window.location.origin,
+        data: { source: BRIDGE_SOURCE, type: 'plan-add', version: 1, payload: { course: makeCourse('MATH-31'), selectedOptionId: 'MATH-31-opt' } },
+      }));
+    });
+    expect(dialogs()).toHaveLength(1);
+    expect(dialogs()).not.toContain('Skins are here');
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+    expect(dialogs()).toEqual(['Skins are here']);
+    leave(boot);
   });
 });
 

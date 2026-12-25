@@ -268,6 +268,9 @@ on. Everything is drawn in the browser, on canvases, from code; there are no ima
   `glass.ts` the course blocks, `SkinCritter` the creature, `AppearanceDialog` the settings. `App`
   shows that dialog, and two things ask for it (`openAppearance`): the account menu's row and a press
   on the scene's landmark, where no course block covers it.
+- `SkinsNews` announces the skins once to each account, until the end of January 2027. `App` shows it when
+  no other dialog is waiting, and `web/src/lib/news.ts` says whether it is due. Closing it is kept with the
+  account as `news`, one more key of the preferences.
 - `web/src/styles/skins.css` places the scene in each host, moves its pieces and draws the glass.
 - `server/src/prefs/` stores the choice. `PUT /api/prefs` merges the keys it is sent into one small
   document per account, and `GET /api/state` returns it with the rest. It is separate from

@@ -495,6 +495,28 @@
   border-radius: var(--r-md);
   pointer-events: none;
 }
+/* The announcement's one instruction, with the two things to press drawn in the line. */
+.mappop__meta + .skinpreview {
+  margin-top: 14px;
+}
+.skinnews__how {
+  margin-top: 14px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--ink-2);
+}
+.skinnews__how .acctbtn__initial {
+  display: inline-grid;
+  width: 18px;
+  height: 18px;
+  font-size: 10px;
+  line-height: 1;
+  vertical-align: 1px;
+}
+.skinnews__how svg {
+  vertical-align: -2px;
+  color: var(--text-muted);
+}
 
 /* ============================================================= glass blocks */
 /* While a skin shows, the course blocks of a desktop calendar let a blurred view of it through. The calendar brings
