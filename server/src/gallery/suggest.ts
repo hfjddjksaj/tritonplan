@@ -2,7 +2,7 @@
 // the RMP list, never from another account. Asked on every keystroke.
 
 import { Hono, type MiddlewareHandler } from 'hono';
-import { cleanInstructor, instructorKey, normalizeCourse, quarterOrder } from '@triton/shared';
+import { cleanInstructor, foldName, instructorKey, normalizeCourse, quarterOrder } from '@triton/shared';
 import type { Deps } from '../app';
 import type { Db } from '../db/db';
 import { requireUser, type AppEnv } from '../http/guard';
@@ -15,9 +15,9 @@ const MAX_QUERY = 60;
 const MAX_STRING = 200;
 /**
  * The most that is read of one pool. A course of nine sections takes 16 KB with some 800 values, so a hundred ordinary
- * courses fit; a pool of the account's full 16 MB made to be slow to parse does not.
+ * courses fit; a pool of the account's full 16 MB made to be slow to parse does not. `ids` are only looked at.
  */
-const POOL = { docBytes: 250_000, docs: 200, bytes: 2_000_000, values: 40_000, names: 500 };
+const POOL = { ids: 2000, docBytes: 250_000, docs: 200, bytes: 2_000_000, values: 40_000, names: 500 };
 
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 /** `value[key]` of whatever a client wrote. */
@@ -39,16 +39,18 @@ function values(json: string, limit: number): number {
  */
 function poolNames(db: Db, userId: string, course?: string): string[] {
   const rows = db
-    .prepare(
-      `SELECT CASE WHEN octet_length(data) <= ${POOL.docBytes} THEN data END AS data FROM pool_courses
-       WHERE user_id = ? ORDER BY course_id LIMIT ${POOL.docs}`,
-    )
-    .iterate(userId) as Iterable<{ data: string | null }>;
+    .prepare(`SELECT course_id AS id, octet_length(data) AS bytes FROM pool_courses WHERE user_id = ? ORDER BY course_id LIMIT ${POOL.ids}`)
+    .all(userId) as { id: string; bytes: number }[];
+  // The planner calls a document "MATH-020D|2026|FA", so those of other courses need not be read to be told apart. One
+  // that is called something else is.
+  const mayBe = (id: string) => !course || [course, null].includes(normalizeCourse(id.split('|')[0]!));
+  const wanted = rows.filter((row) => row.bytes <= POOL.docBytes && mayBe(row.id)).slice(0, POOL.docs);
+  const read = db.prepare('SELECT data FROM pool_courses WHERE user_id = ? AND course_id = ?');
   const names = new Set<string>();
   let bytes = POOL.bytes;
   let marks = POOL.values;
-  for (const { data } of rows) {
-    if (data === null) continue;
+  for (const { id } of wanted) {
+    const { data } = read.get(userId, id) as { data: string };
     bytes -= data.length;
     if (bytes < 0) break;
     const cost = values(data, marks);
@@ -79,14 +81,14 @@ interface Person {
   key: string;
 }
 
-/** What is a name among these, one per person, in the order met: whoever comes first keeps their spelling. */
-function people(names: string[]): Person[] {
+/** What is a name among these and `fits`, one per person, in the order met: whoever comes first keeps their spelling. */
+function people(names: string[], fits: (person: Person) => boolean = () => true): Person[] {
   const found = new Map<string, string>();
   for (const raw of names) {
     const name = cleanInstructor(raw);
     if (!name) continue;
     const key = instructorKey(name);
-    if (!found.has(key)) found.set(key, name);
+    if (!found.has(key) && fits({ name, key })) found.set(key, name);
   }
   return [...found].map(([key, name]) => ({ key, name }));
 }
@@ -108,10 +110,10 @@ function teaching(db: Db, userId: string, course: string): string[] {
 /** Names whose first name, last name or full name starts with `query`. Those on shown files first, then the most rated. */
 function namesStarting(db: Db, userId: string, query: string): string[] {
   if (query.length > MAX_QUERY) return [];
-  // A phone types the curly apostrophe, which cleanInstructor straightens in names.
-  const want = instructorKey(query.replace(/\u2019/g, "'"));
+  const want = instructorKey(query);
   if ((want.match(/\p{L}/gu)?.length ?? 0) < 2) return [];
-  const starts = (text: string) => instructorKey(text).startsWith(want);
+  // The key has no middle initial, but whoever types "leo m" has got as far as that.
+  const starts = (text: string) => instructorKey(text).startsWith(want) || foldName(text).startsWith(want);
   // Narrows the search inside SQLite to the names with a word that starts like the query. instr, unlike LIKE, has no
   // wildcards to escape.
   const word = want.split(' ')[0]!;
@@ -124,8 +126,9 @@ function namesStarting(db: Db, userId: string, query: string): string[] {
     .all(word) as { name: string }[];
   const teachers = db
     .prepare(
+      // Its keys have the apostrophes RMP has, ours the straight one.
       `SELECT first_name, last_name, num_ratings FROM rmp_teachers
-       WHERE instr(' ' || name_key, ' ' || ?) > 0 ORDER BY num_ratings DESC`,
+       WHERE instr(' ' || replace(name_key, char(8217), ''''), ' ' || ?) > 0 ORDER BY num_ratings DESC`,
     )
     .all(word) as { first_name: string; last_name: string; num_ratings: number }[];
 
@@ -142,14 +145,12 @@ function namesStarting(db: Db, userId: string, query: string): string[] {
 
   const shelved = new Set(people(shown.map((row) => row.name)).map((person) => person.key));
   const rank = ({ key }: Person) => [Number(shelved.has(key)), ratings.get(key) ?? 0] as const;
-  return (
-    people([...shown.map((row) => row.name), ...poolNames(db, userId), ...listed])
-      // For a name in one piece, the last word stands for the last name.
-      .filter(({ key }) => ratings.has(key) || key.startsWith(want) || key.slice(key.lastIndexOf(' ') + 1).startsWith(want))
-      .sort((a, b) => rank(b)[0] - rank(a)[0] || rank(b)[1] - rank(a)[1])
-      .slice(0, MAX_SUGGESTIONS)
-      .map((person) => person.name)
-  );
+  // In a name in one piece, the last name can begin with any word.
+  const fits = ({ name, key }: Person) => ratings.has(key) || starts(name) || key.includes(` ${want}`);
+  return people([...shown.map((row) => row.name), ...poolNames(db, userId), ...listed], fits)
+    .sort((a, b) => rank(b)[0] - rank(a)[0] || rank(b)[1] - rank(a)[1])
+    .slice(0, MAX_SUGGESTIONS)
+    .map((person) => person.name);
 }
 
 /** Mounted inside galleryRoutes, behind its switch. */

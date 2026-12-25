@@ -26,10 +26,10 @@ function setup() {
     setState(deps.db, id, ['uploading'], state, { pages: 1 }, deps.now());
   };
   let pooled = 0;
-  const pool = (data: unknown, userId = me.id) =>
+  const pool = (data: unknown, userId = me.id, id = `c${pooled++}`) =>
     deps.db
       .prepare('INSERT INTO pool_courses (user_id, course_id, data, updated_at) VALUES (?, ?, ?, ?)')
-      .run(userId, `c${pooled++}`, typeof data === 'string' ? data : JSON.stringify(data), deps.now().toISOString());
+      .run(userId, id, typeof data === 'string' ? data : JSON.stringify(data), deps.now().toISOString());
   const course = (courseCode: string, ...instructors: unknown[]) => ({ courseCode, options: [{ components: [{ instructors }] }] });
   const teachers = (...rows: [first: string, last: string, ratings?: number][]) =>
     replaceTeachers(
@@ -131,6 +131,14 @@ describe('a pool that is not a timetable', () => {
     }
   });
 
+  test('the other courses of a very large pool use up nothing when one is asked for', async () => {
+    const s = setup();
+    for (let n = 1; n <= 300; n++) s.pool(honest(n, 'Not This'), s.me.id, `CSE-${n}|2026|FA`);
+    s.pool({ ...honest(1, 'Leo Porter'), courseCode: 'MATH-020D' }, s.me.id, 'MATH-020D|2026|FA');
+    s.pool({ ...honest(1, 'Jane Doe'), courseCode: 'MATH 20D' }, s.me.id, 'a client that names it otherwise');
+    expect(await s.forCourse('MATH 20D')).toMatchObject({ instructors: ['Leo Porter', 'Jane Doe'] });
+  });
+
   test('a document far larger than a course is left out, and the others are still read', async () => {
     const s = setup();
     s.pool({ ...s.course('MATH 20D', 'Leo Huge'), padding: 'x'.repeat(300_000) });
@@ -149,6 +157,40 @@ describe('suggestions for a name', () => {
     for (const q of ['ose', 'iaz', 'La Cruz']) expect(await s.names(q)).toEqual([]);
     s.shown(['Zed Young']);
     for (const q of ['ze', 'you', 'zed y']) expect(await s.names(q)).toEqual(['Zed Young']);
+  });
+
+  test('match with a middle initial while it is being typed, wherever the name comes from', async () => {
+    const s = setup();
+    s.teachers(['Ann B.', 'Rated']);
+    s.shown(['Leo Porter']);
+    s.shown(['Leo M. Porter'], 'WI25');
+    s.pool(s.course('MATH 20D', 'Jane Q.Doe'));
+    for (const q of ['ann b', 'ann b.', 'ann b. r', 'ann r']) expect(await s.names(q), q).toEqual(['Ann B. Rated']);
+    for (const q of ['leo m', 'leo m.']) expect(await s.names(q), q).toEqual(['Leo M. Porter']);
+    expect(await s.names('leo m. por')).toEqual(['Leo Porter']);
+    expect(await s.names('jane q')).toEqual(['Jane Q.Doe']);
+    expect(await s.names('leo x')).toEqual([]);
+  });
+
+  test('match from any later word of a name in one piece, which does not say where the last name begins', async () => {
+    const s = setup();
+    s.shown(['Maria De La Cruz']);
+    s.pool(s.course('MATH 20D', 'Ludwig van Beethoven'));
+    for (const q of ['maria', 'de la', 'la cr', 'cruz', 'maria de']) expect(await s.names(q), q).toEqual(['Maria De La Cruz']);
+    expect(await s.names('van be')).toEqual(['Ludwig van Beethoven']);
+    for (const q of ['ruz', 'e la', 'maria cruz']) expect(await s.names(q), q).toEqual([]);
+  });
+
+  test('match an apostrophe of either kind with one of either kind', async () => {
+    const s = setup();
+    s.teachers(['Conan', 'O\u2019Brien'], ['Dara', "O'Toole"], ['D\u2019Arcy', 'Fitz']);
+    s.shown(['Pat O\u2019Hara']);
+    for (const mark of ["'", '\u2019']) {
+      expect(await s.names(`o${mark}br`)).toEqual(["Conan O'Brien"]);
+      expect(await s.names(`o${mark}t`)).toEqual(["Dara O'Toole"]);
+      expect(await s.names(`d${mark}ar`)).toEqual(["D'Arcy Fitz"]);
+      expect(await s.names(`o${mark}ha`)).toHaveLength(1);
+    }
   });
 
   test('come from shown files first, then by the number of ratings, one per person', async () => {
@@ -182,4 +224,16 @@ describe('suggestions for a name', () => {
       expect(await s.get(path, s.signIn(`${path.length}@gmail.com`))).toEqual([403, { error: 'ucsd_only' }]);
     }
   });
+
+  test('count toward the budget of the account, which is spent before its access is looked at', async () => {
+    const s = setup();
+    const gmail = s.signIn('someone@gmail.com');
+    for (const [who, status] of [[s.me, 200], [gmail, 403]] as const) {
+      for (let i = 0; i < 3000; i++) expect((await s.get('?course=x', who))[0]).toBe(status);
+      for (const path of ['?course=MATH+20D', '/instructors?q=le']) {
+        expect(await s.get(path, who)).toEqual([429, { error: 'rate_limited', retryAfter: 900 }]);
+      }
+    }
+    expect((await s.get('/instructors?q=le', s.signIn('other@ucsd.edu')))[0]).toBe(200);
+  }, 30_000);
 });

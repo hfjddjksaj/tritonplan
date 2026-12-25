@@ -10,7 +10,7 @@ import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
 import {
-  cleanInstructor, GALLERY_LIMITS, instructorKey, isUploadQuarter, normalizeCourse,
+  cleanInstructor, cleanTitle, GALLERY_LIMITS, instructorKey, isUploadQuarter, normalizeCourse,
   type GalleryPlacement, type UploadStatus,
 } from '@triton/shared';
 import type { Deps } from '../app';
@@ -66,7 +66,7 @@ export function readPlacement(b: z.infer<typeof labels>, now: Date): GalleryPlac
   }
   if (!people.size || people.size > GALLERY_LIMITS.maxInstructors) return 'bad_instructor';
   // A course has one syllabus a quarter and many lectures, so only slides need telling apart.
-  const title = b.kind === 'slides' ? (b.title ?? '').trim().replace(/\s+/g, ' ') : null;
+  const title = b.kind === 'slides' ? cleanTitle(b.title ?? '') : null;
   if (title === '') return 'title_required';
   if (title && (title.length > GALLERY_LIMITS.titleMax || /\p{Cc}/u.test(title))) return 'bad_title';
   return { course, quarter: b.quarter, kind: b.kind, instructors: [...people.values()], title };

@@ -129,6 +129,12 @@ describe('announcing an upload', () => {
     });
   });
 
+  test('a title and a name are stored without what cannot be seen in them', async () => {
+    const { created, row } = setup();
+    const id = await created({ kind: 'slides', title: `${'\u202e'.repeat(80)}Week\u200b 1`, fileName: 'x.pptx', instructors: ['Jane\u200b Doe\u202c'] });
+    expect(row(id)).toMatchObject({ title: 'Week 1', instructors: [{ key: 'jane doe', name: 'Jane Doe' }] });
+  });
+
   test('the file name is not kept anywhere', async () => {
     const { deps, created } = setup();
     await created();
@@ -168,6 +174,8 @@ describe('announcing an upload', () => {
     ['an instructor that is no name', { instructors: ['Jane Doe', 'http://x'] }, 400, 'bad_instructor'],
     ['slides without a title', { kind: 'slides' }, 400, 'title_required'],
     ['slides with a blank title', { kind: 'slides', title: ' \t ' }, 400, 'title_required'],
+    ['slides with a title nobody can see', { kind: 'slides', title: '\u200b\u3164\u202e' }, 400, 'title_required'],
+    ['an instructor nobody can see', { instructors: ['\u3164'] }, 400, 'bad_instructor'],
     ['a title over 80 characters', { kind: 'slides', title: 'x'.repeat(81) }, 400, 'bad_title'],
     ['a title with a control character', { kind: 'slides', title: 'Week\u00001' }, 400, 'bad_title'],
     ['a Keynote file', { fileName: 'x.key' }, 400, 'bad_type'],
@@ -898,10 +906,10 @@ describe('answering the question', () => {
     const s = setup();
     const id = await s.stored('asking', fileOf('pdf'));
     s.deps.db.prepare('UPDATE gallery_files SET question = ? WHERE id = ?').run('{"quarter":{"said":"FA25"}}', id);
-    const reply = (fields: object | string = {}, who: { cookie: string } = s.me, file = id) =>
+    const reply = (fields: object | string = {}, who: { cookie: string } | null = s.me, file = id) =>
       s.app.request(`/api/gallery/uploads/${file}/answer`, {
         method: 'POST',
-        headers: { Origin: ORIGIN, 'Content-Type': 'application/json', Cookie: who.cookie },
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json', ...(who && { Cookie: who.cookie }) },
         body: typeof fields === 'string' ? fields : JSON.stringify({ ...placement, ...fields }),
       });
     return { ...s, id, reply };
@@ -939,9 +947,23 @@ describe('answering the question', () => {
     expect(s.row(s.id)).toEqual(before);
   });
 
-  test("somebody else's file is not there, and a banned account cannot answer", async () => {
+  test('says so when the file ends elsewhere than in the gallery', async () => {
+    const s = await asking();
+    // The same bytes, hidden by the owner while the question was open.
+    await s.stored('hidden', fileOf('pdf'), { course: 'MATH 20E' });
+    expect(await answer(s.reply())).toEqual([200, { status: 'review' }]);
+    expect(s.row(s.id)).toMatchObject({ state: 'held', reason: 'like_hidden', course: 'CSE 12', confirmed: 1 });
+    expect(await answer(s.reply())).toEqual([409, { error: 'not_asking' }]);
+  });
+
+  test("needs a session and UCSD access; somebody else's file is not there, and a banned account cannot answer", async () => {
     const s = await asking();
     const before = s.row(s.id);
+    expect(await answer(s.reply({}, null))).toEqual([401, { error: 'unauthorized' }]);
+    // The uploader's own account, which has lost its access since.
+    s.deps.db.prepare("UPDATE users SET email = 'me@gmail.com' WHERE id = ?").run(s.me.id);
+    expect(await answer(s.reply())).toEqual([403, { error: 'ucsd_only' }]);
+    s.deps.db.prepare("UPDATE users SET email = 'me@ucsd.edu' WHERE id = ?").run(s.me.id);
     expect(await answer(s.reply({}, s.signIn('other@ucsd.edu')))).toEqual([404, { error: 'not_found' }]);
     expect(await answer(s.reply({}, s.me, 'nonsense'))).toEqual([404, { error: 'not_found' }]);
     ban(s.deps.db, 'email:me@ucsd.edu');

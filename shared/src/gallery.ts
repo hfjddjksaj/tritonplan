@@ -32,9 +32,9 @@ export function isUploadQuarter(code: string, now: Date): boolean {
   return q !== null && q.year >= 2015 && q.year <= now.getUTCFullYear() + 1;
 }
 
-/** 'math-020d' and 'MATH 20D' are one course. */
+/** 'math-020d' and 'MATH 20D' are one course, and so is what a page or a phone makes of them: wider spaces and hyphens. */
 export function normalizeCourse(raw: string): string | null {
-  const m = /^([A-Z]{2,5})[ -]?0*([1-9]\d{0,2})([A-Z]{0,3})$/.exec(raw.trim().toUpperCase());
+  const m = /^([A-Z]{2,5})[\s\u2010\u2011-]*0*([1-9]\d{0,2})([A-Z]{0,3})$/.exec(raw.trim().toUpperCase());
   return m ? `${m[1]} ${m[2]}${m[3]}` : null;
 }
 
@@ -42,18 +42,39 @@ export function courseSlug(course: string): string {
   return course.replace(' ', '-');
 }
 
+/**
+ * Shows nothing, or turns the text around it: joiners, fillers that count as letters, direction marks (which are among
+ * the ignorable ones), the empty braille cell. Text of these alone would be a name or a title nobody can see.
+ */
+const INVISIBLE = /[\p{Default_Ignorable_Code_Point}\u2800]/gu;
+
 /** The name as it will be shown, or null when it does not look like one. */
 export function cleanInstructor(raw: string): string | null {
-  const parts = raw.normalize('NFC').replace(/\u2019/g, "'").split(',').map((p) => p.trim());
+  const parts = raw.replace(INVISIBLE, '').normalize('NFC').replace(/\u2019/g, "'").split(',').map((p) => p.trim());
   if (parts.length > 2 || parts.includes('')) return null;
   const name = parts.reverse().join(' ').replace(/\s+/g, ' ');
   return name.length <= 100 && /^[\p{L}\p{M} .'-]+$/u.test(name) && /\p{L}/u.test(name) ? name : null;
 }
 
-/** Folds like the server's RMP nameKey, and ignores middle initials, which people rarely type. */
+/** The title as it will be shown; empty when there is nothing to see in it. */
+export function cleanTitle(raw: string): string {
+  const title = raw.replace(INVISIBLE, '').trim().replace(/\s+/g, ' ');
+  return /[\p{L}\p{N}\p{P}\p{S}]/u.test(title) ? title : '';
+}
+
+/**
+ * Folds like the server's RMP nameKey, but for the curly apostrophe, and ignores middle initials, which people rarely
+ * type and sometimes write without a space after them.
+ */
 export function instructorKey(name: string): string {
-  const words = name.trim().replace(/\s+/g, ' ').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().split(' ');
+  const words = foldName(name).split(' ');
   return words.filter((w, i) => i === 0 || i === words.length - 1 || !/^\p{L}\.?$/u.test(w)).join(' ');
+}
+
+/** instructorKey with the middle initials still in it. */
+export function foldName(name: string): string {
+  const spaced = name.replace(/\u2019/g, "'").replace(/\.(?=\p{L})/gu, '. ').trim().replace(/\s+/g, ' ');
+  return spaced.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
 }
 
 export const GALLERY_LIMITS: {
