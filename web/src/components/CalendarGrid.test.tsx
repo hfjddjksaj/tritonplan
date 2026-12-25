@@ -56,20 +56,22 @@ describe('CalendarGrid and the seasonal scene', () => {
     expect(container.querySelector('.empty__title')!.textContent).toBe('Your week is open');
   });
 
-  it('the empty week puts mist behind its message while a skin shows, and only then', () => {
+  it('the empty week has its message on a solid card while a skin shows, and only then', () => {
     const hook = '.cal-wrap > .skinlayer + .empty';
-    // jsdom draws no pseudo-element and Vitest hands an imported stylesheet over empty: the rule is read from disk.
+    // Vitest hands an imported stylesheet over empty: the rule is read from disk.
     const sheet = readFileSync(join(import.meta.dirname, '../styles/skins.css'), 'utf8');
-    const mist = sheet.split('}').find((rule) => rule.includes(`${hook}::before {`));
-    expect(mist).toMatch(/background: var\(--surface\)/);
+    const rules = sheet.split('}').filter((rule) => rule.includes(hook));
+    expect(rules).toHaveLength(1); // the card alone: nothing drawn behind it, no edge that fades
+    expect(rules[0]).toMatch(/\sbackground: var\(--surface\);/);
+    expect(rules[0]).toMatch(/\sborder-radius: var\(--r-lg\);/);
+    expect(rules[0]).toMatch(/\sbox-shadow: var\(--shadow-lg\);/);
+    expect(rules[0]).not.toMatch(/filter|opacity|pointer-events/); // a press on it goes to nothing behind it
 
     act(() => root.render(skinned(emptyWeek)));
     expect(container.querySelector(hook)).not.toBeNull();
     act(() => root.render(skinned(emptyWeek, 'off')));
     expect(container.querySelector('.empty')).not.toBeNull();
     expect(container.querySelector(hook)).toBeNull();
-    // what the mist is as tall as: the rows of the message
-    expect(mist).toContain(`grid-area: 1 / 1 / ${container.querySelector('.empty')!.childElementCount + 1} / 2`);
   });
 
   // web/migrate/backdrop.tsx renders the week as it is here, with no provider around it.

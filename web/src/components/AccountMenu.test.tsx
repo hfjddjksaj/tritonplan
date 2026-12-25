@@ -26,6 +26,7 @@ let flush: ReturnType<typeof vi.fn<() => Promise<void>>>;
 
 beforeEach(() => {
   flash.mockClear();
+  openAppearance.mockClear();
   flush = vi.fn(async () => {});
   answers = {};
   fetchMock = vi.fn(async (url: string, init?: RequestInit) =>
@@ -52,10 +53,11 @@ const noPlans: { id: string; name: string; plan: PlanState }[] = [];
 async function render(me: Me = both) {
   await act(async () => root.render(<AccountMenu me={me} terms={noTerms} sharePlans={noPlans} onFlash={flash} flush={flush} />));
 }
+const openAppearance = vi.fn();
 /** The menu as the planner has it: inside a skin provider over these preferences. */
 async function renderWithSkins(store: PrefsStore) {
   await act(async () => root.render(
-    <SkinProvider store={store} seed={7} now={() => new Date(2027, 0, 20)}>
+    <SkinProvider store={store} seed={7} now={() => new Date(2027, 0, 20)} openAppearance={openAppearance}>
       <AccountMenu me={both} terms={noTerms} sharePlans={noPlans} onFlash={flash} flush={flush} />
     </SkinProvider>,
   ));
@@ -192,18 +194,18 @@ describe('AccountMenu items', () => {
 });
 
 describe('Appearance', () => {
-  it('opens Appearance from its row, under Share with friends', async () => {
+  it('asks for the Appearance dialog from its row, under Share with friends', async () => {
     await renderWithSkins(makeTestBoot().prefs);
     await openMenu();
     const rows = [...q('[role="menu"]')!.querySelectorAll('[role="menuitem"], [role="separator"]')].map((el) =>
       el.getAttribute('role') === 'separator' ? '—' : el.textContent?.trim(),
     );
     expect(rows.slice(0, 5)).toEqual(['—', 'Calendar subscription', 'Share with friends', 'Appearance', '—']);
+    expect(openAppearance).not.toHaveBeenCalled();
     await click('Appearance');
+    expect(openAppearance).toHaveBeenCalledTimes(1);
     expect(q('[role="menu"]')).toBeNull();
-    expect(q('[role="dialog"][aria-label="Appearance"]')).not.toBeNull();
-    await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
-    expect(q('[role="dialog"]')).toBeNull();
+    expect(q('[role="dialog"]')).toBeNull(); // the planner's to show: the scene opens the same one
   });
 
   it('has no Appearance row without an editable skin provider', async () => {

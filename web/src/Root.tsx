@@ -16,6 +16,7 @@ import { MigrateReceiver } from './components/migrate/MigrateReceiver';
 import { ResetPasswordScreen } from './components/auth/ResetPasswordScreen';
 import { VerifyScreen } from './components/auth/VerifyScreen';
 import { SharedPlanPage } from './components/share/SharedPlanPage';
+import { NoSkin } from './components/skins/SkinProvider';
 import { fetchMe, fetchState, UnauthorizedError, type Me } from './lib/cloud/api';
 import { nav } from './lib/nav';
 import {
@@ -99,9 +100,11 @@ export default function Root() {
   if (entry.kind === 'shared') {
     // Anyone's plan, checked by the server only as far as ids go: a malformed one must not leave a blank page.
     return (
-      <ErrorBoundary>
-        <SharedPlanPage code={entry.code} />
-      </ErrorBoundary>
+      <NoSkin>
+        <ErrorBoundary>
+          <SharedPlanPage code={entry.code} />
+        </ErrorBoundary>
+      </NoSkin>
     );
   }
   return <SignInGate notice={entry.kind === 'planner' ? entry.notice : undefined} />;

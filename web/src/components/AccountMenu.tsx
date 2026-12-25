@@ -10,12 +10,11 @@ import { ShareFriendsDialog, type SharablePlan } from './share/ShareFriendsDialo
 import { ChangePasswordDialog } from './ChangePasswordDialog';
 import { DeleteAccountDialog } from './DeleteAccountDialog';
 import { CalendarDialog, calendarNeedsPick, calendarRow } from './CalendarDialog';
-import { AppearanceDialog } from './skins/AppearanceDialog';
 import { useSkin } from './skins/SkinProvider';
 import type { TermsState } from '../lib/terms-state';
 import { failureText } from './auth/copy';
 
-type Dialog = 'password' | 'calendar' | 'share' | 'appearance' | 'delete' | null;
+type Dialog = 'password' | 'calendar' | 'share' | 'delete' | null;
 
 /** How long leaving the planner (sign-out, import) waits for unsaved edits to reach the account before going anyway. */
 const LEAVE_SAVE_MS = 3000;
@@ -42,7 +41,7 @@ export function AccountMenu({
   const [open, setOpen] = useState(false);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [cal, setCal] = useState<CalendarState | null>(null);
-  const canRestyle = useSkin()?.canEdit ?? false;
+  const skin = useSkin();
   const ref = useRef<HTMLDivElement>(null);
   useClickAway(open, ref, () => setOpen(false));
 
@@ -139,8 +138,8 @@ export function AccountMenu({
             <MenuRow icon={<Link size={13} />} onClick={choose(() => setDialog('share'))}>
               Share with friends
             </MenuRow>
-            {canRestyle && (
-              <MenuRow icon={<Palette size={13} />} onClick={choose(() => setDialog('appearance'))}>
+            {skin?.canEdit && (
+              <MenuRow icon={<Palette size={13} />} onClick={choose(skin.openAppearance)}>
                 Appearance
               </MenuRow>
             )}
@@ -189,7 +188,6 @@ export function AccountMenu({
       {dialog === 'share' && (
         <ShareFriendsDialog plans={sharePlans} onClose={() => setDialog(null)} onCopied={onFlash} />
       )}
-      {dialog === 'appearance' && <AppearanceDialog onClose={() => setDialog(null)} />}
       {dialog === 'delete' && <DeleteAccountDialog me={me} onClose={() => setDialog(null)} />}
     </>
   );

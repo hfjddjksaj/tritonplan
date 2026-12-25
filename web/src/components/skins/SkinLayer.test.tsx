@@ -8,17 +8,15 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { AVAILABLE, loadArt } from '../../lib/skins/art';
+import { loadArt } from '../../lib/skins/art';
 import { Px } from '../../lib/skins/art/px';
 import type { Part, SkinArt } from '../../lib/skins/art/types';
 import { art as winter } from '../../lib/skins/art/winter';
 import { particleCount, scatter } from '../../lib/skins/field';
 import { LAYER_OPACITY } from '../../lib/skins/look';
-import { skinOptions } from '../../lib/skins/options';
-import { createPrefsStore, fixedPrefsStore, type PrefsPatch, type PrefsStore } from '../../lib/skins/store';
+import { createPrefsStore, fixedPrefsStore, type PrefsStore } from '../../lib/skins/store';
 import { hushCaughtErrors } from '../../test/boundary';
-import { menuOptions, menuPick } from '../../test/menu-select';
-import { TIP_DELAY, TooltipLayer, tip } from '../Tooltip';
+import { TIP_DELAY, TooltipLayer } from '../Tooltip';
 import { SkinLayer } from './SkinLayer';
 import { SkinProvider } from './SkinProvider';
 
@@ -56,6 +54,11 @@ function resize(width: number, height = box.height) {
   box = { width, height };
   act(() => watchers.forEach((report) => report()));
 }
+/** The window's own height, which a calendar that scrolls does not follow. */
+function windowHeight(px: number) {
+  vi.stubGlobal('innerHeight', px);
+  act(() => { window.dispatchEvent(new Event('resize')); });
+}
 
 interface Painted { data: Uint8ClampedArray; width: number; height: number }
 const painted = new WeakMap<HTMLCanvasElement, Painted>();
@@ -66,6 +69,7 @@ let brush: (canvas: HTMLCanvasElement, image: Painted) => void;
 
 const jan20 = () => new Date(2027, 0, 20);
 const SIZE = { width: 1002, height: 729 }; // the calendar surface the boards were drawn for
+const TALL = 900; // a window high enough for the scene at its full size
 
 let container: HTMLDivElement;
 let root: Root;
@@ -74,9 +78,11 @@ beforeEach(() => {
   chunk.lost = false;
   chunk.alter = (art) => art;
   vi.mocked(loadArt).mockClear();
+  openAppearance.mockClear();
   box = { width: 0, height: 0 };
   watchers.clear();
   brush = (canvas, image) => painted.set(canvas, image);
+  vi.stubGlobal('innerHeight', TALL);
   vi.stubGlobal('ResizeObserver', FakeResizeObserver);
   vi.stubGlobal('ImageData', FakeImageData);
   const context = function (this: HTMLCanvasElement) {
@@ -95,8 +101,11 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const openAppearance = vi.fn();
 function show(ui: ReactNode = <SkinLayer />, store: PrefsStore = fixedPrefsStore({ skin: 'winter' })) {
-  act(() => root.render(<SkinProvider store={store} seed={7} now={jan20}>{ui}</SkinProvider>));
+  act(() => root.render(
+    <SkinProvider store={store} seed={7} now={jan20} openAppearance={openAppearance}>{ui}</SkinProvider>,
+  ));
 }
 /** One turn of the event loop, with whatever React has to do in it. */
 const turn = () => act(async () => { await new Promise((r) => setTimeout(r, 5)); });
@@ -141,6 +150,7 @@ describe('SkinLayer', () => {
     expect(layer()!.dataset.skin).toBe('winter');
     expect(scene()!.style.width).toBe('1002px');
     expect(scene()!.style.height).toBe('152px');
+    expect(scene()!.style.transform).toBe('');
 
     const ground = stripCanvas()!;
     expect([ground.width, ground.height]).toEqual([501, 76]);
@@ -279,6 +289,61 @@ describe('SkinLayer', () => {
     expect(all('.skinlayer__field > [data-mode]').length).toBe(particleCount(872, SIZE.height));
   });
 
+  it('shows the scene smaller as a whole in a low window, and as much more of it as fits', async () => {
+    windowHeight(640); // what a browser leaves of a 1366 x 768 screen
+    box = SIZE;
+    const account = createPrefsStore({ initial: { skin: 'winter' }, send: async () => true });
+    show(<SkinLayer landmark />, account);
+    await until(scene);
+    // five eighths of the size: 1.25 CSS px per art px, so 801 of them across 1002
+    expect(scene()!.style.transform).toBe('scale(0.625)');
+    expect([scene()!.style.width, scene()!.style.height]).toEqual(['1602px', '152px']);
+    expect([stripCanvas()!.width, one<HTMLCanvasElement>('canvas.skinlayer__back')!.width]).toEqual([801, 801]);
+    expect(painted.get(stripCanvas()!)!.data).toEqual(winter.strip(801, 7).px.rgba());
+    // the scenery, the ground, every moving piece and the landmark's button are inside what is scaled...
+    for (const inside of ['.skinlayer__back', '.skinlayer__strip', '.skinlayer__mark']) expect(one(inside)!.closest('.skinlayer__scene')).toBe(scene());
+    // ...into the corner the scene stands in, or it would come off the ground
+    expect(declared('.skinlayer__scene')).toMatch(/transform-origin:\s*right bottom/);
+    // the particles are as they were: they fill the calendar, whatever its height
+    const specks = scatter(winter.particles, 7, SIZE.width, SIZE.height);
+    expect(one('.skinlayer__field')!.closest('.skinlayer__scene')).toBeNull();
+    expect(all<HTMLCanvasElement>('.skinlayer__field canvas').map((el) => el.style.width)).toEqual(specks.map((s) => `${s.px.w * 2}px`));
+    account.dispose();
+  });
+
+  it('follows the height of the window alone, once it has settled', async () => {
+    const strip = vi.fn(winter.strip);
+    chunk.alter = (art) => ({ ...art, strip });
+    box = SIZE;
+    show();
+    await until(scene);
+    expect(strip.mock.calls).toEqual([[501, 7]]);
+
+    vi.useFakeTimers();
+    for (const height of [860, 800, 740, 700]) {
+      windowHeight(height);
+      act(() => { vi.advanceTimersByTime(20); });
+    }
+    expect(strip).toHaveBeenCalledTimes(1); // still being dragged
+    act(() => { vi.advanceTimersByTime(200); });
+    expect(strip.mock.calls).toEqual([[501, 7], [801, 7]]);
+    expect(scene()!.style.transform).toBe('scale(0.625)');
+
+    windowHeight(690); // a little lower, and the same size
+    act(() => { vi.advanceTimersByTime(200); });
+    expect(strip).toHaveBeenCalledTimes(2);
+
+    windowHeight(TALL);
+    act(() => { vi.advanceTimersByTime(200); });
+    expect(strip.mock.calls.slice(2)).toEqual([[501, 7]]);
+    expect(scene()!.style.transform).toBe('');
+
+    act(() => root.render(null)); // and hears of the window no more once it is gone
+    windowHeight(640);
+    act(() => { vi.advanceTimersByTime(200); });
+    expect(strip).toHaveBeenCalledTimes(3);
+  });
+
   it('a host that renders again leaves the scene alone', async () => {
     let read = 0; // how often a piece has been looked at to place it
     const piece: Part = { type: 'bob', px: new Px(3, 2), x: 5, y: 6, dur: 0.6, delay: 0 };
@@ -358,17 +423,14 @@ describe('SkinLayer', () => {
 });
 
 describe('the landmark', () => {
-  let sent: PrefsPatch[];
   let account: PrefsStore;
   beforeEach(() => {
-    sent = [];
-    account = createPrefsStore({ initial: null, send: async (patch) => { sent.push(patch); return true; } });
+    account = createPrefsStore({ initial: null, send: async () => true });
     box = SIZE;
   });
   afterEach(() => account.dispose());
 
   const mark = () => one<HTMLButtonElement>('.skinlayer button');
-  const list = () => document.body.querySelector('[role="listbox"]');
 
   it('a signed-in student gets a button over the landmark', async () => {
     show(<><SkinLayer landmark /><TooltipLayer /></>, account);
@@ -377,8 +439,7 @@ describe('the landmark', () => {
     expect(mark()!.className).toBe('skinlayer__mark');
     expect(mark()!.type).toBe('button');
     expect(mark()!.getAttribute('aria-label')).toBe('Appearance');
-    expect(mark()!.getAttribute('aria-haspopup')).toBe('listbox');
-    expect(mark()!.getAttribute('aria-expanded')).toBe('false');
+    expect(mark()!.getAttribute('aria-haspopup')).toBe('dialog');
     expect(mark()!.tabIndex).toBe(-1);
 
     // over the cabin: the art says where it stands on the strip, and the scene's own box is the strip's
@@ -399,128 +460,34 @@ describe('the landmark', () => {
     expect(document.body.querySelector('[role="tooltip"]')).toBeNull();
   });
 
-  it('choosing a skin there stores it; choosing Off removes the layer', async () => {
+  it('a press on it opens the Appearance dialog, and nothing of its own', async () => {
     show(<SkinLayer landmark />, account);
     await until(mark);
-    expect(menuOptions(mark()!)).toEqual(skinOptions(AVAILABLE).map((o) => ({
-      value: o.value, label: o.label, disabled: false, selected: o.value === 'auto', // the stored choice, not the skin it comes to
-    })));
-
+    expect(openAppearance).not.toHaveBeenCalled();
     act(() => mark()!.click());
-    expect(list()!.getAttribute('aria-label')).toBe('Skin');
-    expect(mark()!.getAttribute('aria-expanded')).toBe('true');
-    act(() => mark()!.click()); // pressed again, it puts the list away
-    expect(list()).toBeNull();
-    expect(mark()!.getAttribute('aria-expanded')).toBe('false');
+    expect(openAppearance).toHaveBeenCalledTimes(1);
+    expect(document.body.querySelector('[role="listbox"], [role="dialog"]')).toBeNull(); // the page's to show
     expect(account.get()).toEqual({});
-
-    menuPick(mark()!, 'spring');
-    expect(account.get()).toEqual({ skin: 'spring' });
-    expect(list()).toBeNull();
-    expect(layer()!.dataset.skin).toBe('spring');
-    await until(mark); // the new scene has a landmark of its own, the tree
-    expect(menuOptions(mark()!).find((o) => o.selected)!.value).toBe('spring');
-
-    menuPick(mark()!, 'off');
-    expect(container.innerHTML).toBe('');
-    expect(list()).toBeNull();
-    await account.flush();
-    expect(sent).toEqual([{ skin: 'off' }]); // both within the store's delay: one save
   });
 
-  it('a scene drawn anew takes its landmark along, and puts away a list that was open on the old one', async () => {
+  it('a scene drawn anew takes its landmark along', async () => {
     show(<SkinLayer landmark />, account);
     await until(mark);
-    act(() => mark()!.click());
     vi.useFakeTimers();
     resize(400);
     act(() => { vi.advanceTimersByTime(200); });
-    expect(list()).toBeNull();
     expect(mark()!.style.left).toBe(`${winter.strip(200, 7).box[0] * 2}px`);
     act(() => mark()!.click());
-    expect(list()).not.toBeNull();
-  });
-
-  it.each(['spring', 'off'])('a pick of %s that takes the landmark away leaves no bubble of its tooltip behind', async (skin) => {
-    show(<><SkinLayer landmark /><TooltipLayer /></>, account);
-    await until(mark);
-    vi.useFakeTimers();
-    const bubble = () => document.body.querySelector('[role="tooltip"]');
-    const wait = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
-
-    // Focus that comes back to the landmark from the keyboard asks for its bubble...
+    expect(openAppearance).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+    act(() => account.set({ skin: 'spring' }));
+    await until(() => mark() && layer()!.dataset.skin === 'spring'); // that scene has one of its own, the tree
     act(() => mark()!.click());
-    act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
-    expect(document.activeElement).toBe(mark());
-    wait(TIP_DELAY);
-    expect(bubble()!.textContent).toBe('Change skin');
-    act(() => mark()!.blur());
-    wait(TIP_DELAY * 3); // long enough for the next one to have to wait its turn again
-    expect(bubble()).toBeNull();
-
-    // ...and a pick sends it back just before the landmark goes, with nothing to say so to the tooltip.
-    const was = mark()!;
-    menuPick(was, skin);
-    expect(was.isConnected).toBe(false);
-    wait(TIP_DELAY * 3);
-    expect(bubble()).toBeNull();
-  });
-
-  it('goes without a word about a tooltip that is not its own', async () => {
-    show(<><button type="button" className="other" {...tip('Print')} /><SkinLayer landmark /><TooltipLayer /></>, account);
-    await until(mark);
-    vi.useFakeTimers();
-    act(() => { one('.other')!.dispatchEvent(new MouseEvent('pointerover', { bubbles: true })); });
-    act(() => { vi.advanceTimersByTime(TIP_DELAY); });
-    act(() => account.set({ skin: 'off' })); // from the Appearance dialog, say, or on another device
-    expect(mark()).toBeNull();
-    expect(document.body.querySelector('[role="tooltip"]')?.textContent).toBe('Print');
-  });
-
-  describe('the focus, once a pick there has taken the landmark away', () => {
-    it("goes to the new scene's landmark when that is drawn", async () => {
-      show(<SkinLayer landmark />, account);
-      await until(mark);
-      const was = mark()!;
-      menuPick(was, 'spring');
-      expect(document.activeElement).toBe(document.body); // nothing to hold it while the art is on its way
-      await until(mark);
-      expect(mark()).not.toBe(was);
-      expect(document.activeElement).toBe(mark());
-    });
-
-    it('stays where the student has put it since', async () => {
-      show(<><input /><SkinLayer landmark /></>, account);
-      await until(mark);
-      menuPick(mark()!, 'spring');
-      act(() => one('input')!.focus());
-      await until(mark);
-      expect(document.activeElement).toBe(one('input'));
-    });
-
-    it('is not taken by a scene that comes back long after a pick of Off', async () => {
-      show(<SkinLayer landmark />, account);
-      await until(mark);
-      menuPick(mark()!, 'off');
-      expect(document.activeElement).toBe(document.body);
-      act(() => account.set({ skin: 'winter' }));
-      await until(mark);
-      expect(mark()).not.toBeNull();
-      expect(document.activeElement).toBe(document.body);
-    });
-
-    it('is not taken by a first scene, or by one that follows a change made elsewhere', async () => {
-      show(<SkinLayer landmark />, account);
-      await until(mark);
-      expect(document.activeElement).toBe(document.body);
-      act(() => account.set({ skin: 'spring' }));
-      await until(mark);
-      expect(document.activeElement).toBe(document.body);
-    });
+    expect(openAppearance).toHaveBeenCalledTimes(2);
   });
 
   it('no button for a visitor, or in a host that does not ask for one', async () => {
-    show(<SkinLayer landmark />); // signed out, or someone else's shared plan: nothing to save a choice to
+    show(<SkinLayer landmark />); // signed out: nothing to save a choice to
     await until(scene);
     expect(mark()).toBeNull();
 
@@ -529,11 +496,10 @@ describe('the landmark', () => {
     expect(mark()).toBeNull();
   });
 
-  it('is within reach through whatever lies over the scene, and a course block keeps its own press', () => {
+  it('is within reach through the empty parts of the day columns, and a course block in front of it keeps its own press', () => {
     const takes = (selector: string) => /pointer-events:\s*(\w+)/.exec(declared(selector))?.[1];
     expect(takes('.skinlayer + .cal-cols--blocks')).toBe('none');
     expect(takes('.skinlayer + .cal-cols--blocks .block')).toBe('auto');
-    expect(takes('.cal-wrap > .skinlayer + .empty')).toBe('none'); // and with it the mist, which is its ::before
   });
 });
 
@@ -563,15 +529,6 @@ describe('skins.css', () => {
       /^\s*transform: translate\(calc\(var\(--skin-span-x\) \* var\(--skin-rest\)\), calc\(var\(--skin-span-y\) \* var\(--skin-rest\)\)\);/,
     );
     expect(puff).toMatch(/opacity: calc\(0\.2 \+ var\(--skin-rest\) \* 0\.6\);/);
-  });
-
-  it('draws nothing in a forced palette, the mist behind the empty week included', () => {
-    const mist = '.cal-wrap > .skinlayer + .empty::before';
-    const forced = [...sheet.matchAll(/@media \(forced-colors: active\)\s*\{((?:[^{}]*\{[^{}]*\})*)[^{}]*\}/g)];
-    const off = forced.find(([, rules]) => rules.includes(mist));
-    expect(off?.[1]).toMatch(/content:\s*none/);
-    // the same selector draws it: the later rule wins
-    expect(off!.index).toBeGreaterThan(sheet.indexOf(`${mist} {`));
   });
 
   it('moves only transform and opacity, and stops everything under reduced motion', () => {

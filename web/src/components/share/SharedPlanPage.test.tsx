@@ -155,19 +155,12 @@ describe('SharedPlanPage', () => {
     expect(document.body.textContent).not.toContain('to refresh them');
   });
 
-  it('a shared plan uses what this browser remembers', async () => {
-    const layer = () => container.querySelector<HTMLElement>('.cal-canvas > .skinlayer');
-    await render(); // nothing remembered: the season's
-    expect(layer()).not.toBeNull();
-
-    for (const [skin, drawn] of [['off', undefined], ['spring', 'spring']]) {
-      act(() => root.unmount());
-      localStorage.setItem(LOCAL_PREFS_KEY, JSON.stringify({ skin }));
-      root = createRoot(container);
-      await render();
-      expect(container.querySelector('.cal-canvas')).not.toBeNull();
-      expect(layer()?.dataset.skin).toBe(drawn);
-    }
+  it("has the calendar's own plain look, not the skin this browser remembers from its account", async () => {
+    localStorage.setItem(LOCAL_PREFS_KEY, JSON.stringify({ skin: 'spring', glassFill: 0.4 }));
+    await render();
+    expect(container.querySelector('.cal-canvas .block')).not.toBeNull();
+    expect(container.querySelector('.course-card')).not.toBeNull();
+    expect(container.querySelector('.skinlayer, .skincritter, .glass')).toBeNull();
   });
 
   it("Copy link copies this page's address and says so", async () => {

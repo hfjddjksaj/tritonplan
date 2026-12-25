@@ -1,7 +1,7 @@
 /**
- * What this browser remembers of the look, for the pages with no account at hand (a shared plan, the planner
- * signed out, the sign-in page): the preferences last seen signed in here, so someone who turned the skins off
- * finds them off on a friend's link too, and the seed their picture is drawn from. Signing out forgets both.
+ * What this browser remembers of the look, for the pages with no account at hand (the planner signed out, the
+ * sign-in page): the preferences last seen signed in here, so someone who turned the skins off finds them off there
+ * too, and the seed their picture is drawn from. Signing out forgets both. A shared plan's page has no skin at all.
  */
 import type { UserPrefs } from '@triton/shared';
 import { fnv1a } from '../migration';

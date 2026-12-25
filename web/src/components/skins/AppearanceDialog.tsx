@@ -27,7 +27,6 @@ export function AppearanceDialog({ onClose }: { onClose: () => void }) {
       label="Appearance"
       className="skindlg"
       onClose={onClose}
-      eyebrow="Account"
       title="Appearance"
       meta="A light seasonal backdrop behind your calendar. Automatic follows the seasons and switches for holidays."
     >

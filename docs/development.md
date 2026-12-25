@@ -263,8 +263,11 @@ are no image files.
   (`local.ts`), the particles (`field.ts`), the creature's steps (`critter.ts`), and the drawings in
   `art/`, one lazily loaded chunk per skin.
 - `web/src/components/skins/` puts it on the page. `SkinProvider` says which skin is on; without one
-  (the old site's move page) nothing is drawn. `SkinLayer` is the scene, `glass.ts` the course
-  blocks, `SkinCritter` the creature, `AppearanceDialog` the settings.
+  (the old site's move page) nothing is drawn, and nothing inside `NoSkin`, which is around every page
+  of a shared plan: a skin goes with one's own account, never with a link. `SkinLayer` is the scene,
+  `glass.ts` the course blocks, `SkinCritter` the creature, `AppearanceDialog` the settings. `App`
+  shows that dialog, and two things ask for it (`openAppearance`): the account menu's row and a press
+  on the scene's landmark, where no course block covers it.
 - `web/src/styles/skins.css` places the scene in each host, moves its pieces and draws the glass.
 - `server/src/prefs/` stores the choice. `PUT /api/prefs` merges the keys it is sent into one small
   document per account, and `GET /api/state` returns it with the rest. It is separate from
@@ -272,6 +275,10 @@ are no image files.
   up a plan. The server checks shapes only; skin names and the sliders' ranges are the web app's.
 
 Every date is a parameter (`resolveSkin(pref, day, available)`), so no test depends on today's.
+
+A scene has its full size in a window at least 900 px high. In a lower one all of it is shown smaller,
+in proportion, so that it takes no larger a share of the calendar (`SCENE` and `sceneFit` in
+`look.ts`). The particles and the creature keep their size.
 
 **Adding a skin:**
 
@@ -286,11 +293,11 @@ Every date is a parameter (`resolveSkin(pref, day, available)`), so no test depe
 3. The generator's hashes in `art/golden.json`, and the skin in the lists of `golden.test.ts` and
    `index.test.ts`: every drawing is pinned pixel for pixel. A sway of another width or a loop of
    another length needs its rule in `skins.css`.
-4. Measure the words of the course blocks over it, in the browser: with Opacity at 30% and Blur at its
-   lowest, over a white, a weekend and today's column, the course code keeps a contrast of at least
-   4.50, the time 3.59, the place 2.65, the instructor 1.99 and the type tag 2.04. If one does not,
-   that skin's ground strip is to be drawn fainter (`LAYER_OPACITY` in `look.ts` is one value for
-   every skin so far) and the glass formula left alone.
+4. Measure the words of the course blocks over it, in the browser, in a window 900 px high and in a low
+   one: with Opacity at 30% and Blur at its lowest, over a white, a weekend and today's column, the
+   course code keeps a contrast of at least 4.50, the time 3.59, the place 2.65, the instructor 1.99
+   and the type tag 2.04. If one does not, that skin's ground strip is to be drawn fainter
+   (`LAYER_OPACITY` in `look.ts` is one value for every skin so far) and the glass formula left alone.
 
 ## Server
 

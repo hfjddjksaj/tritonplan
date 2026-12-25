@@ -16,9 +16,10 @@ import { encodePlan, planToMirrorHash } from './lib/share';
 import { OLD_SITE_ORIGIN } from './lib/site';
 import { TSS_HOME_URL } from './lib/tss';
 import { loadPendingMigration, savePendingMigration, type MigrationPayload } from './lib/migration';
-import { readLocalPrefs } from './lib/skins/local';
+import { LOCAL_PREFS_KEY, readLocalPrefs, SKIN_SEED_KEY } from './lib/skins/local';
 import type { TermsState } from './lib/terms-state';
 import { makeTestBoot, snapshotOf, TEST_ME } from './test/boot';
+import { hushCaughtErrors } from './test/boundary';
 
 // Every boot Root makes, so tests can see how many engines exist and which were disposed.
 const { boots } = vi.hoisted(() => ({ boots: [] as CloudBoot[] }));
@@ -605,6 +606,26 @@ describe('Root: a shared plan link', () => {
     serveShare();
     await click('Try again');
     expect(container.querySelector('.topbar--shared')).not.toBeNull();
+  });
+
+  it.each([
+    ['the plan', () => serveShare(), 'expires in 6 days'],
+    ['a link that has expired', () => {}, 'This shared plan has expired.'],
+    ['a server that cannot answer', () => { srv.auth[`GET /api/s/${CODE}`] = () => json(503, {}); }, "Can't reach TritonPlan right now."],
+    ['a plan that cannot be drawn', () => serveShare(CODE, { ...otherPlan(), entries: [{}] } as unknown as PlanState), 'Something went wrong.'],
+  ])('%s: no skin there, whatever the visitor has on their own', async (_, serve, says) => {
+    await hushCaughtErrors(async () => {
+      localStorage.setItem(LOCAL_PREFS_KEY, '{"skin":"spring"}');
+      serve();
+      await mount(`/s/${CODE}`);
+      expect(text()).toContain(says);
+      expect(container.querySelector('.skinlayer, .skincritter, .glass')).toBeNull();
+      expect(localStorage.getItem(SKIN_SEED_KEY)).toBeNull(); // nor is a picture settled on for later
+
+      reload();
+      await mount('/'); // the visitor's own planner, still signed out
+      expect(container.querySelector<HTMLElement>('.skinlayer')!.dataset.skin).toBe('spring');
+    });
   });
 
   it('a "+ TritonPlan" click drained into a shared plan lands in the own plan on its next load', async () => {

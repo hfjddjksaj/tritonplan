@@ -17,7 +17,6 @@ import { AuthCard } from '../auth/AuthCard';
 import { LoginScreen } from '../auth/LoginScreen';
 import { Check } from '../icons';
 import { PlannerBody, type CampusOpen } from '../PlannerBody';
-import { LocalSkinProvider } from '../skins/SkinProvider';
 import { TooltipLayer } from '../Tooltip';
 import { SaveSharedDialog } from './SaveSharedDialog';
 import { ShareGone } from './ShareGone';
@@ -67,12 +66,7 @@ export function SharedPlanPage({ code }: { code: string }) {
     case 'gone':
       return <ShareGone />;
     case 'ready':
-      return (
-        // This page loads no account, signed in or not, so the look is the one this browser remembers.
-        <LocalSkinProvider>
-          <SharedPlanReady code={code} doc={status} select={select} openSave={saveOnOpen} onSaveOpened={saveOpened} />
-        </LocalSkinProvider>
-      );
+      return <SharedPlanReady code={code} doc={status} select={select} openSave={saveOnOpen} onSaveOpened={saveOpened} />;
   }
 }
 

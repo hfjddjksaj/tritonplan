@@ -16,19 +16,25 @@ export interface SkinState {
   seed: number;
   canEdit: boolean;
   setPrefs(patch: PrefsPatch): void;
+  /** Opens the Appearance dialog. The page has one, whatever on it was pressed to get there. */
+  openAppearance(): void;
 }
 
-const SkinContext = createContext<SkinState | null>(null);
+/** null: there is no skin here, and `NoSkin` says there is to be none; undefined: nobody has said. */
+const SkinContext = createContext<SkinState | null | undefined>(undefined);
 
 const wallClock = () => new Date();
+const nothingToOpen = () => {};
 
 /** How long after midnight the date is read again: a timer may fire a few milliseconds early. */
 const PAST_MIDNIGHT_MS = 1000;
 
-export function SkinProvider({ store, seed, now = wallClock, children }: {
+export function SkinProvider({ store, seed, now = wallClock, openAppearance = nothingToOpen, children }: {
   store: PrefsStore;
   seed: number;
   now?: () => Date;
+  /** The same function on every render, or everything that asks for the skin renders again with it. */
+  openAppearance?: () => void;
   children: ReactNode;
 }) {
   const prefs = useSyncExternalStore(store.subscribe, store.get);
@@ -61,18 +67,29 @@ export function SkinProvider({ store, seed, now = wallClock, children }: {
       seed,
       canEdit: store.canEdit,
       setPrefs,
+      openAppearance,
     };
-  }, [skin, appearance, seed, store, setPrefs]);
+  }, [skin, appearance, seed, store, setPrefs, openAppearance]);
 
   return <SkinContext.Provider value={state}>{children}</SkinContext.Provider>;
 }
 
 /** For a page with no account at hand: what this browser remembers, as it was when the page opened. */
 export function LocalSkinProvider({ children }: { children: ReactNode }) {
-  const [local] = useState(() => ({ store: fixedPrefsStore(readLocalPrefs()), seed: guestSeed() }));
+  const barred = useContext(SkinContext) === null;
+  const [local] = useState(() => (barred ? null : { store: fixedPrefsStore(readLocalPrefs()), seed: guestSeed() }));
+  if (!local) return <>{children}</>;
   return <SkinProvider store={local.store} seed={local.seed}>{children}</SkinProvider>;
 }
 
+/**
+ * Everything inside goes without a skin, whatever this browser remembers: for the pages of a shared plan. A skin goes
+ * with one's own account, and a page that others open as well has neither its owner's nor its visitor's.
+ */
+export function NoSkin({ children }: { children: ReactNode }) {
+  return <SkinContext.Provider value={null}>{children}</SkinContext.Provider>;
+}
+
 export function useSkin(): SkinState | null {
-  return useContext(SkinContext);
+  return useContext(SkinContext) ?? null;
 }

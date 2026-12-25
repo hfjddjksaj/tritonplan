@@ -14,6 +14,7 @@ import { PlannerBody, type CampusOpen } from './components/PlannerBody';
 import { TermSwitcher } from './components/TermSwitcher';
 import { Check } from './components/icons';
 import { TooltipLayer } from './components/Tooltip';
+import { AppearanceDialog } from './components/skins/AppearanceDialog';
 import { SkinProvider } from './components/skins/SkinProvider';
 import { displayTermLabel, termKey } from './lib/terms';
 import { TermOpenBanner } from './components/TermOpenBanner';
@@ -49,6 +50,9 @@ export default function App({
   const isMobile = useIsMobile();
   const appt = useApptTimes(boot);
   const [campus, setCampus] = useState<CampusOpen>(null);
+  // Asked for from the account menu and from the scene behind the calendars, which are far apart in the tree.
+  const [restyling, setRestyling] = useState(false);
+  const openAppearance = useCallback(() => setRestyling(true), []);
 
   // Once per boot: Root remounts App with a new boot on refocus, and the old
   // engine's listeners must not outlive it.
@@ -79,7 +83,7 @@ export default function App({
   }, [ctl, flash]);
 
   return (
-    <SkinProvider store={boot.prefs} seed={boot.seed}>
+    <SkinProvider store={boot.prefs} seed={boot.seed} openAppearance={openAppearance}>
       <div className={`app${isMobile ? ' app--mobile' : ''}`}>
         <Topbar
           termSlot={
@@ -140,6 +144,7 @@ export default function App({
         )}
         {ctl.guest && <GuestBanner onSignIn={onSignIn} />}
         <PlannerBody ctl={ctl} campus={campus} setCampus={setCampus} />
+        {restyling && <AppearanceDialog onClose={() => setRestyling(false)} />}
 
         {toast && (
           <div className="toast" role="status">

@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CanvasHTMLAttributes, type RefObject } from 'react';
 import type { Px } from '../../lib/skins/art/px';
 import type { SkinId } from '../../lib/skins/calendar';
-import { ART_SCALE, artWidth } from '../../lib/skins/look';
+import { ART_SCALE, sceneFit } from '../../lib/skins/look';
 
 /** One drawing on a canvas of its own, each art pixel ART_SCALE CSS px across. */
 export function Pic({ px, style, ...rest }: { px: Px } & CanvasHTMLAttributes<HTMLCanvasElement>) {
@@ -45,12 +45,13 @@ export function useLoaded<T>(load: (skin: SkinId) => Promise<T | null>, skin: Sk
 /** How long things must hold still before anything is drawn or done for how they now are. */
 export const SETTLE_MS = 150;
 
-interface Size { w: number; h: number }
+/** An element's own size and the height of the window it is in, all in CSS px. */
+interface Size { w: number; h: number; windowH: number }
 
 /**
- * The element's own size, in CSS px, once it has stopped changing: a size the scene can be drawn at replaces
- * another only after SETTLE_MS without a further change, so dragging a window's edge redraws the scene once.
- * Null where nothing measures (no ResizeObserver) and until the element has a box.
+ * The element's size and its window's height once they have stopped changing: those a scene can be drawn for give way
+ * to others only after SETTLE_MS without a further change, so dragging a window's edge redraws the scene once. Null
+ * where nothing measures (no ResizeObserver) and until the element has a box.
  */
 export function useSettledSize(ref: RefObject<HTMLElement | null>): Size | null {
   const [size, setSize] = useState<Size | null>(null);
@@ -58,22 +59,31 @@ export function useSettledSize(ref: RefObject<HTMLElement | null>): Size | null 
     const el = ref.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let drawn = false; // the size in use is one a scene is drawn at
-    const settle = (next: Size) => {
-      drawn = artWidth(next.w) !== null;
-      setSize((prev) => (prev && prev.w === next.w && prev.h === next.h ? prev : next));
+    let box: { w: number; h: number } | null = null; // the element, as last reported
+    let drawn = false; // the size in use is one a scene is drawn for
+    const settle = () => {
+      if (!box) return;
+      const next = { ...box, windowH: window.innerHeight };
+      drawn = sceneFit(next.w, next.windowH) !== null;
+      setSize((prev) => (prev && prev.w === next.w && prev.h === next.h && prev.windowH === next.windowH ? prev : next));
+    };
+    const changed = () => {
+      clearTimeout(timer);
+      if (drawn) timer = setTimeout(settle, SETTLE_MS);
+      else settle(); // nothing on screen to keep: draw as soon as there is room
     };
     const observer = new ResizeObserver((entries) => {
       const rect = entries?.[0]?.contentRect;
       if (!rect) return;
-      const next = { w: rect.width, h: rect.height };
-      clearTimeout(timer);
-      if (drawn) timer = setTimeout(settle, SETTLE_MS, next);
-      else settle(next); // nothing on screen to keep: draw as soon as there is room
+      box = { w: rect.width, h: rect.height };
+      changed();
     });
     observer.observe(el);
+    // A calendar that scrolls keeps its own height whatever the window's is: the observer would not hear of it.
+    window.addEventListener('resize', changed);
     return () => {
       observer.disconnect();
+      window.removeEventListener('resize', changed);
       clearTimeout(timer);
     };
   }, [ref]);

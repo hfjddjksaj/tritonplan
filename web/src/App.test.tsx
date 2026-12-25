@@ -13,7 +13,7 @@ import { makeCourse, makePlan } from './lib/fixtures';
 import type { TermsState } from './lib/terms-state';
 import { fakeMapLibreModule } from './test/fake-maplibre';
 vi.mock('maplibre-gl', () => fakeMapLibreModule);
-import { menuOptions, menuPick, menuShown } from './test/menu-select';
+import { menuOptions, menuPick, menuSelects, menuShown } from './test/menu-select';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -261,6 +261,84 @@ describe('App → appearance settings', () => {
     expect(boot.sentPrefs).toEqual([{ glassBlur: 9 }]);
     expect(flushPlans).toHaveBeenCalledTimes(1);
     boot.engine.dispose();
+  });
+});
+
+describe('App → the Appearance dialog', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+  let boot: ReturnType<typeof makeTestBoot>;
+  beforeEach(() => {
+    localStorage.clear();
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
+    // jsdom lays nothing out: every box is this large, so that there is room for a scene.
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private report: ResizeObserverCallback) {}
+      observe() { this.report([{ contentRect: { width: 1002, height: 729 } } as ResizeObserverEntry], this as unknown as ResizeObserver); }
+      unobserve() {}
+      disconnect() {}
+    });
+    boot = makeTestBoot({ prefs: { skin: 'winter' } });
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    boot.prefs.dispose();
+    boot.engine.dispose();
+    vi.unstubAllGlobals();
+  });
+
+  const landmark = () => container.querySelector<HTMLButtonElement>('.skinlayer__mark');
+  /** The scene's art arrives when it does. */
+  async function drawn() {
+    for (let i = 0; i < 400 && !landmark(); i++) await act(() => new Promise<void>((r) => { setTimeout(r, 5); }));
+    expect(landmark()).not.toBeNull();
+  }
+  const dialogs = () => [...document.body.querySelectorAll<HTMLElement>('[role="dialog"]')];
+  const escape = () => act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+  const pick = (skin: string) => menuPick(menuSelects(dialogs()[0])[0]!, skin);
+
+  it('opens from the account menu and from the landmark, and is the same one', async () => {
+    await act(async () => root.render(<App boot={boot} />));
+    await drawn();
+    expect(dialogs()).toEqual([]);
+
+    await act(async () => container.querySelector<HTMLButtonElement>('.acctbtn')!.click());
+    await act(async () => [...container.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Appearance')!.click());
+    expect(dialogs().map((d) => d.getAttribute('aria-label'))).toEqual(['Appearance']);
+    const fromMenu = dialogs()[0]!.textContent;
+    escape();
+    expect(dialogs()).toEqual([]);
+
+    act(() => landmark()!.click());
+    expect(dialogs().map((d) => d.getAttribute('aria-label'))).toEqual(['Appearance']);
+    expect(dialogs()[0]!.textContent).toBe(fromMenu);
+    act(() => landmark()!.click()); // it has the focus: Enter presses it again
+    expect(dialogs()).toHaveLength(1);
+    act(() => dialogs()[0]!.querySelector<HTMLButtonElement>('[aria-label="Close"]')!.click());
+    expect(dialogs()).toEqual([]);
+  });
+
+  it('stays open while the skins behind it come and go, the landmark it was opened from included', async () => {
+    await act(async () => root.render(<App boot={boot} />));
+    await drawn();
+    const pressed = landmark()!;
+    act(() => pressed.click());
+    pick('spring');
+    expect(pressed.isConnected).toBe(false);
+    expect(dialogs()).toHaveLength(1);
+    pick('off');
+    expect(container.querySelector('.skinlayer')).toBeNull();
+    expect(dialogs()).toHaveLength(1);
+    pick('winter');
+    await drawn();
+    expect(dialogs()).toHaveLength(1);
+    escape();
+    expect(dialogs()).toEqual([]);
+    expect(boot.prefs.get()).toEqual({ skin: 'winter' });
   });
 });
 

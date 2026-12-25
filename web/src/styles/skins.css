@@ -17,16 +17,18 @@
   overflow: clip;
   pointer-events: none;
 }
-/* One art pixel is two on screen, with hard edges. */
+/* One art pixel is two on screen (fewer in a low window), with hard edges. */
 .skinlayer canvas,
 .skincritter canvas {
   display: block;
   image-rendering: pixelated;
 }
-/* The ground strip's own box (sized inline): strip coordinates, doubled, are offsets inside it. */
+/* The ground strip's own box (sized inline): strip coordinates, doubled, are offsets inside it. In a low window all of
+   it is scaled down (inline too), into the corner it stands in. */
 .skinlayer__scene {
   position: relative;
   flex: none;
+  transform-origin: right bottom;
 }
 .skinlayer__pics {
   position: absolute;
@@ -398,36 +400,23 @@
   bottom: calc(-1 * var(--cal-foot, 0px));
 }
 
-/* -- the empty week: the layer fills the card, under the message */
+/* -- the empty week: the layer fills the card. The message is a card of its own in front of it, solid like a dialog's:
+      its words keep the contrast they have on a bare calendar, and the scene can be pressed all around it. */
 .cal-wrap {
   position: relative;
 }
 .cal-wrap > .skinlayer {
   bottom: var(--cal-covered, 0px);
 }
-/* The message keeps the contrast it has on a bare card: it stands in mist, the card's own colour, solid behind the
-   words and gone a little way out from them. A box blurred by --mist is solid again 2.5 times that far inside its
-   edge, so it reaches that much further than the message. */
 .cal-wrap > .skinlayer + .empty {
-  position: relative;
-  isolation: isolate; /* keeps the mist, which is under the words, over the scene */
-  pointer-events: none; /* as tall as the card, with nothing in it to press: the landmark is behind it */
-}
-.cal-wrap > .skinlayer + .empty::before {
-  --mist: 16px;
-  content: '';
-  position: absolute;
-  z-index: -1;
-  grid-area: 1 / 1 / 4 / 2; /* the rows of the message (icon, title, text), wherever they come to stand */
-  inset: calc(-2.5 * var(--mist));
-  border-radius: calc(2.5 * var(--mist));
+  position: relative; /* over the layer */
+  place-self: center;
+  height: auto;
+  margin: 20px;
+  padding: 24px 28px;
   background: var(--surface);
-  filter: blur(var(--mist));
-}
-@media (forced-colors: active) {
-  .cal-wrap > .skinlayer + .empty::before {
-    content: none; /* no scene to stand out from */
-  }
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-lg);
 }
 
 /* -- the exam calendars: the card scrolls with its page, so the scene simply stands at the card's bottom, over the

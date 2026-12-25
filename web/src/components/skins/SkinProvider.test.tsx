@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import type { UserPrefs } from '@triton/shared';
 import { LOCAL_PREFS_KEY, SKIN_SEED_KEY } from '../../lib/skins/local';
 import { createPrefsStore, fixedPrefsStore, type PrefsStore } from '../../lib/skins/store';
-import { LocalSkinProvider, SkinProvider, useSkin, type SkinState } from './SkinProvider';
+import { LocalSkinProvider, NoSkin, SkinProvider, useSkin, type SkinState } from './SkinProvider';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -118,6 +118,16 @@ describe('SkinProvider', () => {
     store.dispose();
   });
 
+  it('hands on how the Appearance dialog is opened; where there is none, asking for it does nothing', () => {
+    const openAppearance = vi.fn();
+    act(() => root.render(
+      <SkinProvider store={fixedPrefsStore(null)} seed={7} now={july} openAppearance={openAppearance}><Probe /></SkinProvider>,
+    ));
+    seen!.openAppearance();
+    expect(openAppearance).toHaveBeenCalledTimes(1);
+    expect(() => under(null).openAppearance()).not.toThrow();
+  });
+
   it('without an account, what this browser remembers counts, as it was when the page opened', () => {
     const remember = (skin: string, seed: number) => {
       localStorage.setItem(LOCAL_PREFS_KEY, JSON.stringify({ skin }));
@@ -135,6 +145,19 @@ describe('SkinProvider', () => {
     root = createRoot(document.createElement('div'));
     local();
     expect([seen!.skin, seen!.seed]).toEqual(['autumn', 78]);
+    localStorage.clear();
+  });
+
+  it('NoSkin leaves what is inside without one: nothing remembered is read, and no picture is settled on', () => {
+    localStorage.clear();
+    localStorage.setItem(LOCAL_PREFS_KEY, '{"skin":"spring"}');
+    act(() => root.render(<NoSkin><Probe /></NoSkin>));
+    expect(seen).toBeNull();
+    act(() => root.render(<NoSkin><LocalSkinProvider><Probe /></LocalSkinProvider></NoSkin>));
+    expect(seen).toBeNull();
+    expect(localStorage.getItem(SKIN_SEED_KEY)).toBeNull();
+    act(() => root.render(<LocalSkinProvider><Probe /></LocalSkinProvider>));
+    expect(seen!.skin).toBe('spring');
     localStorage.clear();
   });
 });

@@ -21,7 +21,7 @@ When you create an account and use the planner, we store:
 - **Appointment times:** your TSS enrollment appointment windows (First Pass, Second Pass, …).
 - **Shared plans:** when you choose **Share with friends**, we store a copy of that one plan (its name, term, courses and chosen sections) under a short link for 7 days (see "Calendar link and shared plans" below).
 - **Calendar link:** if you add a plan to Apple or Google Calendar (Share in the planner, or Calendar subscription in the Account menu), we store a secret code for your private calendar link and which plan you picked for the calendar in each term.
-- **Appearance settings:** the seasonal skin you picked for the planner (automatic, off, or a specific one) and how see-through you set the course blocks on your calendar. Your browser also keeps a copy, so that pages which open without your account (a shared plan, the sign-in page) look the same; signing out removes that copy.
+- **Appearance settings:** the seasonal skin you picked for the planner (automatic, off, or a specific one) and how see-through you set the course blocks on your calendar. Your browser also keeps a copy, so that pages which open without your account (such as the sign-in page) look the same; signing out removes that copy.
 
 A few things stay only in your browser (`localStorage`) and are never sent to us: other interface preferences (such as the calendar view), and a number that decides how the seasonal scene is arranged for you. A shared plan you open is not saved anywhere unless you choose **Save to my plans**, which copies the courses you pick into your account.
 

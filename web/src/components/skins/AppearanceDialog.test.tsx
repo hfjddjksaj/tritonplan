@@ -60,6 +60,13 @@ const reset = () =>
 const readout = (input: HTMLInputElement | undefined) => input?.getAttribute('aria-valuetext');
 
 describe('AppearanceDialog', () => {
+  it('has its name for a heading, and nothing over it', () => {
+    open();
+    const [close, heading] = dialog().children;
+    expect(close.getAttribute('aria-label')).toBe('Close');
+    expect([heading.className, heading.textContent]).toEqual(['mappop__name', 'Appearance']);
+  });
+
   it('offers the skins, a preview and the sliders at their defaults', () => {
     open();
     expect(dialog().querySelector('.mappop__meta')!.textContent).toBe(
