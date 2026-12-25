@@ -125,9 +125,9 @@ export function MenuSelect({
     };
   }, [open, measure]);
 
-  // On open, focus the chosen row (or the first that can be picked). With an anchor, once the list is placed: until
-  // then it is hidden and no row takes focus, and an anchor has no keys of its own that would close the list.
-  const ready = open && (!anchored || place !== null);
+  // On open, focus the chosen row (or the first that can be picked), once the list is placed: until then it is hidden,
+  // and a browser gives no focus to what is hidden.
+  const ready = open && place !== null;
   useEffect(() => {
     if (!ready) return;
     const rows = enabledRows(listRef.current);

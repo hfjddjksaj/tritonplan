@@ -98,6 +98,41 @@ describe('MenuSelect', () => {
     expect(document.activeElement).toBe(b);
   });
 
+  describe('the very first time it opens', () => {
+    // A browser gives no focus to what is hidden, which the list is until it has been placed; jsdom would.
+    beforeEach(() => {
+      const focus = HTMLElement.prototype.focus;
+      vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement, options) {
+        if (!this.closest('[style*="visibility: hidden"]')) focus.call(this, options);
+      });
+    });
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    const TERMS: MenuOption[] = [
+      { value: 'old', label: 'Spring 2026', disabled: true },
+      { value: 'f', label: 'Fall 2026' },
+      { value: 'w', label: 'Winter 2026' },
+      { value: 's', label: 'Spring 2027' },
+    ];
+    const focused = () => (document.activeElement as HTMLElement).dataset.value;
+
+    it.each([
+      ['a click', (b: HTMLButtonElement) => act(() => b.click())],
+      ['ArrowDown', (b: HTMLButtonElement) => key(b, 'ArrowDown')],
+    ])('%s puts the focus on the chosen row, or on the first that can be picked, and the arrows go on from there', (_how, open) => {
+      for (const [value, first, next] of [['w', 'w', 's'], ['gone', 'f', 'w']]) {
+        act(() => root.render(<MenuSelect key={value} label="Term" value={value} options={TERMS} onChange={onChange} />));
+        const b = menuSelects()[0]!;
+        b.focus();
+        open(b);
+        expect(document.activeElement!.getAttribute('role')).toBe('option');
+        expect(focused()).toBe(first);
+        key(document.activeElement!, 'ArrowDown');
+        expect(focused()).toBe(next);
+      }
+    });
+  });
+
   it('Escape closes the list and hands focus back, without closing the dialog it sits in', () => {
     act(() => root.render(<Harness inDialog />));
     const b = menuSelects()[0]!;
@@ -237,7 +272,6 @@ describe('MenuSelect on an anchor its caller owns', () => {
     expect(closed).not.toHaveBeenCalled();
   });
 
-  // A browser gives no focus to what is not visible, which the list is not until it has been placed (jsdom does not mind).
   // The anchor has no keys of its own: were the focus left there, Escape and the arrows would do nothing.
   it('moves focus into the list once it can be seen, the first time too', () => {
     const seen: string[] = [];
