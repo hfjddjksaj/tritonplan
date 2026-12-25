@@ -285,7 +285,8 @@ function roam({ list, layer, mover, picture }: Stage, body: Body, fail: (error: 
     away ??= setTimeout(guard(() => {
       away = undefined;
       const at = now();
-      if (still() || asleep() || !at || inSight(at)) return;
+      if (still() || asleep() || !at) return;
+      if (inSight(at)) return watch(); // it is back in sight with no scroll to say so: it goes on
       halt();
       home = null;
       mover.hidden = true;

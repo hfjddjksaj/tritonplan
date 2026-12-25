@@ -738,6 +738,18 @@ describe('SkinCritter', () => {
     expect(frames(path()!)[0]).toMatchObject({ x: end.x, y: end.y });
     wait(10_000);
     expect(cardUnder(frames(path()!)[0])!.dataset.courseId).toMatch(/A|B/); // and the 3 s no longer count
+
+    // Back in sight with no scroll to say so (the window grew): it goes on once the 3 s are up, from where it stood.
+    const next = path()!;
+    const stood = frames(next)[frames(next).length - 1];
+    scrollTo(700);
+    next.finish();
+    expect(path()).toBeUndefined();
+    rail.scroll = 0;
+    wait(2900);
+    expect(path()).toBeUndefined();
+    wait(400);
+    expect(frames(path()!)[0]).toMatchObject({ x: stood.x, y: stood.y });
   });
 
   it('with no card in view there is none, and one that comes into view brings it', async () => {
