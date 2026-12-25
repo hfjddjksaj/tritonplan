@@ -1,4 +1,5 @@
 import type { Deps } from '../app';
+import type { Db } from '../db/db';
 import { galleryDigestMail } from '../mail/templates';
 import { countToday, timesToday } from './daily';
 import { logFailure } from './import';
@@ -24,13 +25,20 @@ export async function mailOwner(
   }
 }
 
-/** Reminds the owner once a day of the files held for them, which are deleted after a month. */
-export async function sendDigest(deps: Deps): Promise<void> {
-  const { held, reports } = deps.db
+/** How much waits for the owner. */
+export const countWaiting = (db: Db) =>
+  db
     .prepare(
       `SELECT (SELECT COUNT(*) FROM gallery_files WHERE state = 'held') AS held,
               (SELECT COUNT(*) FROM gallery_reports WHERE closed_at IS NULL) AS reports`,
     )
     .get() as { held: number; reports: number };
-  if (held) await mailOwner(deps, 'gallery_digest', 1, galleryDigestMail(held, reports, `${deps.config.origin}/gallery/review`));
+
+/**
+ * Reminds the owner once a day of what waits for them. Held files are deleted after a month, and an open report may be
+ * one that got no mail of its own.
+ */
+export async function sendDigest(deps: Deps): Promise<void> {
+  const { held, reports } = countWaiting(deps.db);
+  if (held || reports) await mailOwner(deps, 'gallery_digest', 1, galleryDigestMail(held, reports, `${deps.config.origin}/gallery/review`));
 }

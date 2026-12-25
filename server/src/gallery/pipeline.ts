@@ -191,18 +191,18 @@ export function decide({ db, config, now }: Deps, decision: (now: Date) => Lefto
 
 function place(db: Db, file: FileRow, now: Date, by?: 'owner'): Leftovers {
   const { id, state } = file;
-  const mine = storedPrint(db, id);
+  const mine = storedPrint(db, id)!;
   const twins = twinsOf(db, file, mine);
   /** Files are only deleted when the state has changed. */
   const move = (which: string, to: GalleryState, set: Parameters<typeof setState>[4], what: 'all' | 'all but pages'): Leftovers =>
     setState(db, which, PUBLISHABLE, to, set, now) ? [{ id: which, what }] : [];
 
+  const like = DECIDED.find((decided) => twins.some((twin) => twin.state === decided));
   // Blocking a file leaves its copies elsewhere shown. The owner can still move, hide and restore those.
   const kept = by === 'owner' && (state === 'shown' || state === 'hidden');
-  if (!kept && twins.some((twin) => twin.state === 'blocked')) {
+  if (like === 'blocked' && !kept) {
     return move(id, 'refused', { reason: 'taken_down', question: null }, 'all');
   }
-  const like = (['hidden', 'refused'] as const).find((decided) => twins.some((twin) => twin.state === decided));
   if (by !== 'owner' && like) {
     setState(db, id, [state], 'held', { reason: `like_${like}` }, now);
     return [];
@@ -225,6 +225,13 @@ function place(db: Db, file: FileRow, now: Date, by?: 'owner'): Leftovers {
   return [...merged, ...move(best.id, 'shown', { title, merged_into: null, reason: null, question: null }, 'all but pages')];
 }
 
+/** What the owner has decided on files that keeps others like them out, in the order it is asked about. */
+const DECIDED = ['blocked', 'hidden', 'refused'] as const;
+export type Decided = (typeof DECIDED)[number];
+
+/** SQL: whether the owner has decided so on the file `f` or on the one it was merged into. Goes with JOIN_TAKEN_AWAY. */
+const IS_DECIDED = `(${NO_BLOCKED_COPY} AND (f.state IN ('blocked', 'hidden', 'refused') OR m.id IS NOT NULL))`;
+
 interface StoredPrint extends Print {
   sha256: string;
 }
@@ -246,7 +253,7 @@ function twinsOf(db: Db, file: FileRow, mine: StoredPrint): Twin[] {
     .prepare(
       `SELECT f.id, COALESCE(m.state, f.state) AS state, f.title, f.doc_modified_at AS modifiedAt, p.sha256, p.words, p.shingles
        FROM gallery_files f JOIN gallery_prints p ON p.file_id = f.id ${JOIN_TAKEN_AWAY}
-       WHERE f.id <> ? AND m.id IS NOT ? AND ${NO_BLOCKED_COPY} AND (f.state IN ('blocked', 'hidden', 'refused') OR m.id IS NOT NULL OR (
+       WHERE f.id <> ? AND m.id IS NOT ? AND (${IS_DECIDED} OR (
          f.state = 'shown' AND f.course = ? AND f.quarter = ? AND f.kind = ?
          AND EXISTS (SELECT 1 FROM gallery_instructors WHERE file_id = f.id AND key IN (SELECT key FROM gallery_instructors WHERE file_id = ?))))
        ORDER BY f.created_at, f.rowid`,
@@ -255,22 +262,55 @@ function twinsOf(db: Db, file: FileRow, mine: StoredPrint): Twin[] {
   const twins: Twin[] = [];
   for (const row of others) {
     const other = { ...row, shingles: shinglesOf(row) };
-    if (other.sha256 === mine.sha256 || sameDocument(other, mine)) twins.push(other);
+    if (alike(other, mine)) twins.push(other);
   }
   return twins;
 }
 
+const alike = (a: StoredPrint, b: StoredPrint) => a.sha256 === b.sha256 || sameDocument(a, b);
+
+/** Of the prints compared at a time. Those of 200 ordinary files are 5 MB; made to be large, they could be 400. */
+const PRINT_BYTES = 20_000_000;
+
+/**
+ * Which decision each of these files would meet if it were published by itself now. For the owner, whose approval goes
+ * past two of them. Prints are loaded once, those decided on once for each PRINT_BYTES of the others, and other requests
+ * get their turn in between.
+ */
+export async function decidedAlike(db: Db, ids: string[]): Promise<Map<string, Decided>> {
+  const decided = db
+    .prepare(`SELECT f.id, COALESCE(m.state, f.state) AS state FROM gallery_files f ${JOIN_TAKEN_AWAY} WHERE ${IS_DECIDED}`)
+    .all() as { id: string; state: Decided }[];
+  decided.sort((a, b) => DECIDED.indexOf(a.state) - DECIDED.indexOf(b.state));
+  const found = new Map<string, Decided>();
+  for (let next = 0; next < ids.length; ) {
+    const asked: { id: string; print: StoredPrint }[] = [];
+    for (let bytes = 0; next < ids.length && bytes < PRINT_BYTES; next++) {
+      const print = storedPrint(db, ids[next]!);
+      if (print) asked.push({ id: ids[next]!, print });
+      bytes += print?.shingles?.byteLength ?? 0;
+    }
+    for (const { id, state } of decided) {
+      await nextTurn();
+      const other = storedPrint(db, id);
+      if (!other) continue; // removed meanwhile
+      for (const file of asked) if (!found.has(file.id) && alike(file.print, other)) found.set(file.id, state);
+    }
+  }
+  return found;
+}
+
 type PrintRow = Omit<StoredPrint, 'shingles'> & { shingles: Uint8Array | null };
 
-function storedPrint(db: Db, id: string): StoredPrint {
-  const row = db.prepare('SELECT sha256, words, shingles FROM gallery_prints WHERE file_id = ?').get(id) as unknown as PrintRow;
-  return { ...row, shingles: shinglesOf(row) };
+function storedPrint(db: Db, id: string): StoredPrint | null {
+  const row = db.prepare('SELECT sha256, words, shingles FROM gallery_prints WHERE file_id = ?').get(id) as PrintRow | undefined;
+  return row ? { ...row, shingles: shinglesOf(row) } : null;
 }
 
 /** From a copy: the bytes can lie anywhere in memory, and numbers have to start at a multiple of four. */
 const shinglesOf = ({ shingles }: PrintRow) => shingles && new Uint32Array(new Uint8Array(shingles).buffer);
 
-/** Deletes what nobody has decided on for a month, and what a crash left behind. */
+/** Deletes what nobody has decided on for a month, what a crash left behind, and reports long closed. */
 export function sweep(deps: Deps, stop?: AbortSignal): Promise<void> {
   const { db, config, freeBytes, now } = deps;
   const files = galleryFiles(config.gallery.filesDir);
@@ -295,6 +335,8 @@ export function sweep(deps: Deps, stop?: AbortSignal): Promise<void> {
         logFailure(id, e);
       }
     }
+    // A visitor may have typed an address into one, and the file it is about can stay for ever.
+    db.prepare('DELETE FROM gallery_reports WHERE closed_at <= ?').run(before(30 * DAY));
     for (const entry of await readdir(config.gallery.filesDir, { withFileTypes: true })) {
       stop?.throwIfAborted();
       const id = entry.name;

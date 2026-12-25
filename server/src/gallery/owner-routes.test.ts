@@ -10,7 +10,7 @@ import { testDeps } from '../test-helpers';
 import { galleryFiles } from './files';
 import { sweep, tick } from './pipeline';
 import type { ReviewResult } from './review';
-import { getFile, setState, type GalleryState } from './store';
+import { getFile, insertFile, setState, type GalleryState } from './store';
 
 const ORIGIN = 'https://tritonplan.cn';
 const start = new Date('2026-01-15T12:00:00.000Z');
@@ -114,7 +114,13 @@ function setup(over: Partial<Deps> = {}) {
   };
   const report = (id: string, body: object | string = {}, ask: Ask = {}) =>
     post(`/files/${id}/report`, { ...ask, body: typeof body === 'string' ? body : { reason: 'other', message: 'Please look.', ...body } });
-  const queue = async () => (await (await get('/owner/queue', owner)).json()) as { held: { id: string }[]; reports: { id: string; fileId: string; message: string }[] };
+  const queue = async () =>
+    (await (await get('/owner/queue', owner)).json()) as {
+      held: { id: string; reason: string | null; like: string | null }[];
+      heldTotal: number;
+      reports: { id: string; fileId: string; message: string }[];
+      reportsTotal: number;
+    };
   const listed = async () => ((await (await get('/courses')).json()) as { courses: { course: string }[] }).courses.map((c) => c.course);
   const statuses = async (who = me) =>
     Object.fromEntries(((await (await get('/uploads', who)).json()) as { uploads: { id: string; status: string }[] }).uploads.map((u) => [u.id, u.status]));
@@ -128,6 +134,18 @@ function setup(over: Partial<Deps> = {}) {
 const answer = async (res: Response | Promise<Response>) => [(await res).status, await (await res).json()];
 const NOT_FOUND = [404, { error: 'not_found' }];
 const WRONG_STATE = [409, { error: 'wrong_state' }];
+
+/** Three versions, each replacing the one before. The last is too long to be the same document as the first. */
+const v1 = `Professor Doe ${words(0, 400)}`;
+const v2 = `${v1} ${words(1000, 1150)}`;
+const v3 = `${v2} ${words(2000, 2230)}`;
+async function versions() {
+  const all = setup();
+  const other = all.signIn('other@ucsd.edu');
+  const ids = [await all.upload(v1), await all.upload(v2, {}, { who: other }), await all.upload(v3)] as const;
+  expect(ids.map((id) => [all.row(id)!.state, all.row(id)!.merged_into])).toEqual([['merged', ids[2]], ['merged', ids[2]], ['shown', null]]);
+  return { ...all, other, ids, last: ids[2] };
+}
 
 describe('a report', () => {
   test.each(['instructor', 'wrong', 'exam', 'other'])('for the reason "%s" is taken from anyone, tells the owner and leaves the file as it is', async (reason) => {
@@ -328,15 +346,104 @@ describe('the queue', () => {
     const text = await res.text();
     expect(JSON.parse(text)).toEqual({
       held: [
-        { id: first, course: 'MATH 20D', quarter: 'WI26', kind: 'slides', title: 'Lecture 1', instructors: ['Jane Doe', 'Leo Porter'], pages: 1, reason: 'unsure', addedOn: '2026-01-15' },
-        { id: second, course: 'CHEM 114A', quarter: 'SP25', kind: 'syllabus', title: null, instructors: ['Leo Doe'], pages: 1, reason: 'explicit', addedOn: '2026-01-16' },
+        { id: first, course: 'MATH 20D', quarter: 'WI26', kind: 'slides', title: 'Lecture 1', instructors: ['Jane Doe', 'Leo Porter'], pages: 1, reason: 'unsure', like: null, addedOn: '2026-01-15' },
+        { id: second, course: 'CHEM 114A', quarter: 'SP25', kind: 'syllabus', title: null, instructors: ['Leo Doe'], pages: 1, reason: 'explicit', like: null, addedOn: '2026-01-16' },
       ],
+      heldTotal: 2,
       reports: [
         { id, fileId: shown, reason: 'exam', message: 'two', contact: 'a@b.c', sentOn: '2026-01-17', file },
         { id, fileId: shown, reason: 'wrong', message: 'one', contact: null, sentOn: '2026-01-16', file },
       ],
+      reportsTotal: 2,
     });
     for (const secret of [me.id, me.email, 'upload']) expect(text).not.toContain(secret);
+  });
+
+  test('gives the 200 oldest files and the 200 newest reports, and says how many there are', async () => {
+    const { db, me, upload, queue } = setup();
+    const shown = await upload(TEXT);
+    const at = (n: number) => new Date(start.getTime() + n * 1000).toISOString();
+    const print = db.prepare("INSERT INTO gallery_prints (file_id, sha256) VALUES (?, ?)");
+    const report = db.prepare("INSERT INTO gallery_reports (id, file_id, reason, message, created_at) VALUES (?, ?, 'other', 'x', ?)");
+    const ids = Array.from({ length: 201 }, (_, n) => {
+      const id = insertFile(db, { course: 'CSE 12', quarter: 'WI26', kind: 'syllabus', instructors: ['Jane Doe'], title: null, ext: 'pdf', bytes: 1, uploaderId: me.id }, new Date(at(n)));
+      setState(db, id, ['uploading'], 'held', { pages: 1 }, start);
+      print.run(id, `sha ${n}`);
+      report.run(`r${n}`, shown, at(n));
+      return id;
+    });
+    const { held, heldTotal, reports, reportsTotal } = await queue();
+    expect(held.map((f) => f.id)).toEqual(ids.slice(0, 200));
+    expect(reports.map((r) => r.id)).toEqual(ids.map((_, n) => `r${n}`).slice(1).reverse());
+    expect([heldTotal, reportsTotal]).toEqual([201, 201]);
+  });
+
+  describe('says what a held file is like, beside the reason it is held for', () => {
+    const failing = (reason: 'unsure' | 'explicit' | 'unavailable') => ({ result: { pass: false, reason } as const });
+    const marks = async (queue: ReturnType<typeof setup>['queue']) => (await queue()).held.map((f) => [f.id, f.reason, f.like]);
+
+    test.each([
+      ['refuse', 'refused', 'shown'],
+      ['hide', 'hidden', 'shown'],
+      ['block', 'blocked', 'refused'],
+    ])('after "%s", for one held before it and one that fails the review after it', async (action, like, approved) => {
+      const { acted, upload, queue, outcome } = setup();
+      const before = await upload(NEARLY, elsewhere, failing('unavailable'));
+      const first = await upload(TEXT);
+      const other = await upload(`Doe ${words(3000, 3400)}`, {}, failing('unsure'));
+      expect(await marks(queue)).toEqual([[before, 'unavailable', null], [other, 'unsure', null]]);
+      await acted(first, action);
+      const after = await upload(TEXT.replace(' w100 ', ' monday '), {}, failing('explicit'));
+      expect(await marks(queue)).toEqual([[before, 'unavailable', like], [other, 'unsure', null], [after, 'explicit', like]]);
+      // An explicit file is kept for longer than a month, which goes by the reason.
+      expect(outcome(after)).toEqual(['held', 'explicit']);
+      expect(await acted(before, 'approve')).toBe(approved);
+      await acted(first, 'remove');
+      expect((await queue()).held.find((f) => f.id === after)!.like).toBeNull();
+    });
+
+    test('the one that weighs most: blocked, then hidden, then refused', async () => {
+      const { acted, upload, queue } = setup();
+      const [refused, hidden, blocked] = [await upload(TEXT, { quarter: 'SP25' }), await upload(TEXT, { quarter: 'FA25' }), await upload(TEXT, { quarter: 'WI25' })];
+      const held = await upload(NEARLY, {}, failing('unsure'));
+      await acted(refused, 'refuse');
+      await acted(hidden, 'hide');
+      await acted(blocked, 'block');
+      // Refused as a copy of the blocked one, which is no decision of the owner's.
+      await upload(TEXT);
+      const like = async () => (await queue()).held.find((f) => f.id === held)!.like;
+      const seen = [await like()];
+      for (const id of [blocked, hidden, refused]) {
+        await acted(id, 'remove');
+        seen.push(await like());
+      }
+      expect(seen).toEqual(['blocked', 'hidden', 'refused', null]);
+    });
+
+    test('through a file merged into the one decided on, and by the bytes of a scan', async () => {
+      const { acted, upload, queue, ids, last } = await versions();
+      const scan = await upload('', { quarter: 'SP25' });
+      await acted(last, 'hide');
+      await acted(scan, 'refuse');
+      // Too short to be the same document as the one that is shown for it.
+      const old = await upload(v1.replace(' w200 ', ' tuesday '), elsewhere, failing('unsure'));
+      const again = await upload('', elsewhere, failing('unsure'));
+      expect(ids).toHaveLength(3);
+      expect(await marks(queue)).toEqual([[old, 'unsure', 'hidden'], [again, 'unsure', 'refused']]);
+    });
+
+    test('also when the prints are too large to be compared all at once', async () => {
+      const { db, me, queue } = setup();
+      const large = new Uint8Array(new Uint32Array(500_000).map((_, i) => i * 8000).buffer);
+      const add = (n: number, state: GalleryState, shingles: Uint8Array) => {
+        const id = insertFile(db, { course: 'CSE 12', quarter: 'WI26', kind: 'syllabus', instructors: ['Jane Doe'], title: null, ext: 'pdf', bytes: 1, uploaderId: me.id }, new Date(start.getTime() + n));
+        setState(db, id, ['uploading'], state, { pages: 1 }, start);
+        db.prepare('INSERT INTO gallery_prints (file_id, sha256, words, shingles) VALUES (?, ?, 500003, ?)').run(id, `sha ${n}`, shingles);
+      };
+      add(0, 'refused', large);
+      for (let n = 1; n <= 12; n++) add(n, 'held', large);
+      expect((await queue()).held.map((f) => f.like)).toEqual(Array(12).fill('refused'));
+    });
   });
 
   test('a closed report leaves it, once and for all', async () => {
@@ -481,18 +588,6 @@ describe('what the owner does', () => {
     });
   });
 
-  /** Three versions, each replacing the one before. The last is too long to be the same document as the first. */
-  const v1 = `Professor Doe ${words(0, 400)}`;
-  const v2 = `${v1} ${words(1000, 1150)}`;
-  const v3 = `${v2} ${words(2000, 2230)}`;
-  async function versions() {
-    const all = setup();
-    const other = all.signIn('other@ucsd.edu');
-    const ids = [await all.upload(v1), await all.upload(v2, {}, { who: other }), await all.upload(v3)] as const;
-    expect(ids.map((id) => [all.row(id)!.state, all.row(id)!.merged_into])).toEqual([['merged', ids[2]], ['merged', ids[2]], ['shown', null]]);
-    return { ...all, other, ids, last: ids[2] };
-  }
-
   describe('block', () => {
     test('takes down a file and all that was merged into it, and leaves the same document in another quarter', async () => {
       const { acted, ids, last, upload, outcome, onDisk, print, listed, statuses, me, other, report, queue } = await versions();
@@ -603,7 +698,7 @@ describe('what the owner does', () => {
   });
 
   describe('what is like a refused file', () => {
-    test('is held, whatever the review says and wherever it is sent; only the owner lets it in', async () => {
+    test('is held as such once it has passed the review, wherever it is sent; only the owner lets it in', async () => {
       const { acted, last, upload, outcome, listed, statuses, signIn } = await versions();
       await acted(last, 'refuse');
       const again = signIn('again@ucsd.edu');

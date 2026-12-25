@@ -69,7 +69,7 @@ test('nothing typed can begin a line of its own in galleryReportMail or turn its
 
 test('galleryDigestMail gives the counts and the link', () => {
   expect(galleryDigestMail(3, 1, 'https://x/gallery/review')).toEqual({
-    subject: 'Files in the TritonPlan gallery wait for you',
+    subject: 'The TritonPlan gallery is waiting for you',
     text: 'Files held for your decision: 3\nOpen reports: 1\n\nhttps://x/gallery/review\n',
   });
 });

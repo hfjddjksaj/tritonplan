@@ -77,10 +77,10 @@ export function galleryReportMail(report: {
   };
 }
 
-/** To the owner of the gallery, once a day while files wait for their decision. */
+/** To the owner of the gallery, once a day while files or reports wait for them. */
 export function galleryDigestMail(held: number, reports: number, link: string): { subject: string; text: string } {
   return {
-    subject: 'Files in the TritonPlan gallery wait for you',
+    subject: 'The TritonPlan gallery is waiting for you',
     text: `Files held for your decision: ${held}\nOpen reports: ${reports}\n\n${link}\n`,
   };
 }

@@ -1127,6 +1127,28 @@ describe('the sweep', () => {
     expect(deps.db.prepare('SELECT COUNT(*) AS n FROM gallery_prints').get()).toEqual({ n: 5 });
   });
 
+  test('a report is deleted 30 days after it was closed, whatever became of its file; an open one stays', async () => {
+    const { deps, clock, add, to } = setup();
+    const id = await add();
+    to(id, 'blocked');
+    const report = deps.db.prepare("INSERT INTO gallery_reports (id, file_id, reason, message, contact, created_at, closed_at) VALUES (?, ?, 'other', 'x', 'a@b.c', ?, ?)");
+    const then = clock.t.toISOString();
+    at(clock, 1000);
+    report.run('open', id, then, null);
+    report.run('first', id, then, then);
+    report.run('second', id, then, clock.t.toISOString());
+    const left = () => deps.db.prepare('SELECT id FROM gallery_reports ORDER BY rowid').all().map((r) => r.id);
+    at(clock, 30 * DAY - 1001);
+    await sweep(deps);
+    expect(left()).toEqual(['open', 'first', 'second']);
+    at(clock, 1);
+    await sweep(deps);
+    expect(left()).toEqual(['open', 'second']);
+    at(clock, 1000);
+    await sweep(deps);
+    expect(left()).toEqual(['open']);
+  });
+
   test('an upload announced two hours ago that never came is forgotten', async () => {
     const { deps, clock, arrive, to, row, onDisk } = setup();
     const id = arrive();
@@ -1370,7 +1392,7 @@ describe('startGallery', () => {
       }
     };
 
-    test('comes once a day by UTC while files are held, and says how many and where', async () => {
+    test('comes once a day by UTC while files are held or reports open, and says how many and where', async () => {
       timers();
       const { deps, clock, add, to } = setup();
       const ids = [await add(), await add({}, { quarter: 'SP25' }), await add({}, { quarter: 'FA25' })];
@@ -1379,23 +1401,25 @@ describe('startGallery', () => {
       report.run('closed', ids[2]!, start.toISOString(), start.toISOString());
       clock.t = start;
       let stop = startGallery(deps);
+      const mail = (held: number, reports: number) => ({ to: 'owner@ucsd.edu', ...galleryDigestMail(held, reports, 'https://tritonplan.cn/gallery/review') });
       await hours(clock, 2);
-      expect(deps.mailer.sent).toEqual([]); // a report alone was mailed when it came
+      // A report alone too: it may be one of those that got no mail of their own.
+      expect(deps.mailer.sent).toEqual([mail(0, 1)]);
 
       to(ids[0]!, 'held', 'unsure');
       to(ids[1]!, 'held', 'exam');
-      await hours(clock, 1);
-      const link = 'https://tritonplan.cn/gallery/review';
-      expect(deps.mailer.sent).toEqual([{ to: 'owner@ucsd.edu', ...galleryDigestMail(2, 1, link) }]);
-      await hours(clock, 8); // 23:00
+      await hours(clock, 9); // 23:00
       stop();
       stop = startGallery(deps);
       expect(deps.mailer.sent).toHaveLength(1);
       await hours(clock, 1); // the next day
-      expect(deps.mailer.sent).toHaveLength(2);
+      expect(deps.mailer.sent.slice(1)).toEqual([mail(2, 1)]);
+      deps.db.exec("UPDATE gallery_reports SET closed_at = 'now' WHERE id = 'open'");
+      await hours(clock, 24);
+      expect(deps.mailer.sent.slice(2)).toEqual([mail(2, 0)]);
       for (const id of ids.slice(0, 2)) to(id, 'shown');
       await hours(clock, 24);
-      expect(deps.mailer.sent).toHaveLength(2);
+      expect(deps.mailer.sent).toHaveLength(3);
       stop();
     });
 

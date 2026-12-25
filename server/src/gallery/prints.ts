@@ -100,15 +100,14 @@ export function sameDocument(a: Print, b: Print): boolean {
   if (!a.shingles || !b.shingles) return false;
   // A part is contained in the whole, so containment alone would call them the same.
   if (Math.max(a.words, b.words) > 1.5 * Math.min(a.words, b.words)) return false;
-  let both = 0;
-  for (let i = 0, j = 0; i < a.shingles.length && j < b.shingles.length; ) {
-    const x = a.shingles[i]!;
-    const y = b.shingles[j]!;
-    if (x === y) both++;
-    if (x <= y) i++;
-    if (y <= x) j++;
+  const [few, many] = a.shingles.length <= b.shingles.length ? [a.shingles, b.shingles] : [b.shingles, a.shingles];
+  let missing = 0;
+  for (let i = 0, j = 0; i < few.length; i++) {
+    while (j < many.length && many[j]! < few[i]!) j++;
+    // Known after a tenth of the way for most documents, and a queue of files is compared with hundreds.
+    if (many[j] !== few[i] && (few.length - ++missing) / few.length < SAME_AT) return false;
   }
-  return both / Math.min(a.shingles.length, b.shingles.length) >= SAME_AT;
+  return true;
 }
 
 /** Which of two copies to show: the clearly longer one, else the later one. */

@@ -10,14 +10,16 @@ import type { RateLimiter } from '../http/rate-limit';
 import { galleryReportMail } from '../mail/templates';
 import { identityHashes, isOwner } from './access';
 import { isFileId } from './files';
-import { mailOwner } from './owner-mail';
-import { advance, decide, publish, type Leftovers } from './pipeline';
+import { countWaiting, mailOwner } from './owner-mail';
+import { advance, decide, decidedAlike, publish, type Leftovers } from './pipeline';
 import { getFile, setState, writePlacement, type FileRow, type GalleryState } from './store';
 import { labels, readPlacement, smallBody } from './upload-routes';
 
 const HOUR = 3_600_000;
 const REPORTS_PER_HOUR = 5;
 const REPORT_MAILS_PER_DAY = 10;
+/** Of the files and of the reports in one answer. */
+const QUEUE_LENGTH = 200;
 
 const notFound = (c: Context) => c.json({ error: 'not_found' }, 404);
 
@@ -86,10 +88,11 @@ export function ownerRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
   // Before anything else, so that nobody learns from an answer what is here.
   r.use('*', requireUser(deps, limiter), async (c, next) => (isOwner(db, c.get('userId'), config) ? next() : notFound(c)));
 
-  r.get('/queue', (c) => {
+  r.get('/queue', async (c) => {
+    const waiting = countWaiting(db);
+    const oldest = db.prepare("SELECT id FROM gallery_files WHERE state = 'held' ORDER BY created_at, rowid LIMIT ?").all(QUEUE_LENGTH) as { id: string }[];
     // Field by field: who sent a file is not for the owner either.
-    const waiting = db.prepare("SELECT id FROM gallery_files WHERE state = 'held' ORDER BY created_at, rowid").all() as { id: string }[];
-    const held = waiting.map(({ id }) => {
+    const files = oldest.map(({ id }) => {
       const { course, quarter, kind, title, instructors, pages, reason, created_at } = getFile(db, id)!;
       return { id, course, quarter, kind, title, instructors: instructors.map((i) => i.name), pages, reason, addedOn: created_at.slice(0, 10) };
     });
@@ -97,9 +100,9 @@ export function ownerRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
       .prepare(
         `SELECT r.id, r.file_id, r.reason, r.message, r.contact, r.created_at, f.course, f.quarter, f.kind, f.title, f.state
          FROM gallery_reports r JOIN gallery_files f ON f.id = r.file_id
-         WHERE r.closed_at IS NULL ORDER BY r.created_at DESC, r.rowid DESC`,
+         WHERE r.closed_at IS NULL ORDER BY r.created_at DESC, r.rowid DESC LIMIT ?`,
       )
-      .all() as (Pick<FileRow, 'id' | 'course' | 'quarter' | 'kind' | 'title' | 'state' | 'created_at'> & {
+      .all(QUEUE_LENGTH) as (Pick<FileRow, 'id' | 'course' | 'quarter' | 'kind' | 'title' | 'state' | 'created_at'> & {
       file_id: string;
       reason: string;
       message: string;
@@ -109,7 +112,10 @@ export function ownerRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
       id, fileId: file_id, reason, message, contact, sentOn: created_at.slice(0, 10),
       file: { course, quarter, kind, title, state },
     }));
-    return c.json({ held, reports });
+    // The reason can be one of the review's alone, and an approval shows even a copy of something hidden or refused.
+    const like = await decidedAlike(db, oldest.map(({ id }) => id));
+    const held = files.map((file) => ({ ...file, like: like.get(file.id) ?? null }));
+    return c.json({ held, heldTotal: waiting.held, reports, reportsTotal: waiting.reports });
   });
 
   /**

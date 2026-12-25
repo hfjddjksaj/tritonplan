@@ -102,6 +102,19 @@ test('a few added pages keep it the same, and the longer one wins', () => {
   expect(betterOf({ words: more.words, modifiedAt: null }, { words: forty.words, modifiedAt: null })).toBe('shown');
 });
 
+test('nine tenths of the smaller one is enough and one less is not, wherever the rest lies', () => {
+  const numbers = (from: number, count: number) => Array.from({ length: count }, (_, i) => from + i);
+  const print = (shingles: number[]) => ({ words: 1000, shingles: new Uint32Array(shingles).sort() });
+  // Of 990, 891 are nine tenths. The others lie below all of the larger print, among them, or above.
+  const larger = print([...numbers(100_000, 500), ...numbers(300_000, 600)]);
+  for (const others of [0, 200_000, 400_000]) {
+    for (const [shared, same] of [[891, true], [890, false]] as const) {
+      const smaller = print([...numbers(100_000, 400), ...numbers(300_000, shared - 400), ...numbers(others, 990 - shared)]);
+      expect([sameDocument(smaller, larger), sameDocument(larger, smaller)], `${shared} shared, others from ${others}`).toEqual([same, same]);
+    }
+  }
+});
+
 test('one lecture is not the ten lectures joined', () => {
   const lectures = Array.from({ length: 10 }, (_, n) => prose(`lecture${n}x`, 400));
   expect(same(lectures[0]!, lectures.join(' '))).toBe(false);
