@@ -124,7 +124,8 @@ systemctl try-restart tritonplan-convert
 ```
 
 A release from before the gallery has no `convert.mjs`; the converter is then
-skipped.
+skipped. `try-restart` leaves a stopped converter stopped, so after you return to
+a newer release by hand, run `systemctl start tritonplan-convert`.
 
 A `-placeholder` release has no `app/`; only roll the `web` link to it.
 
@@ -173,6 +174,11 @@ curl -fsS http://127.0.0.1:8787/api/health
 Stale `-wal`/`-shm` files must go, or SQLite would replay old journal pages
 over the restored file.
 
+A restore also costs gallery files: those uploaded since that backup have no row
+in the restored database, so they are deleted within an hour of the start. If
+they matter, copy them aside before you start the service:
+`cp -a /srv/tritonplan/data/gallery /root/gallery-aside` (check `df -h /` first).
+
 ### Restore drill (do it for real, then record the result in PROGRESS.md)
 
 1. Register a test account and save a plan.
@@ -186,8 +192,11 @@ over the restored file.
    from opening them in `/tmp` (the second instance dies with "unable to open
    database file").
 5. Start a second instance on the copy, as `tritonplan` (the env file is
-   readable by that group; the later assignments override port and db):
-   `runuser -u tritonplan -- bash -c 'set -a; . /etc/tritonplan/env; TP_PORT=8788 TP_DB_PATH=/tmp/restore.db exec node /srv/tritonplan/app/main.mjs' &`
+   readable by that group; the later assignments override port, db and gallery):
+   `runuser -u tritonplan -- bash -c 'set -a; . /etc/tritonplan/env; TP_PORT=8788 TP_DB_PATH=/tmp/restore.db TP_GALLERY=off exec node /srv/tritonplan/app/main.mjs' &`
+   Keep `TP_GALLERY=off`. With the gallery on, the second instance would work on
+   the live files with the old database, and its hourly sweep would delete
+   everything uploaded since the backup.
 6. `curl -fsS http://127.0.0.1:8788/api/health` is `{"ok":true}`, and
    `runuser -u tritonplan -- sqlite3 -readonly /tmp/restore.db 'select count(*) from plan_docs'`
    matches the live database.

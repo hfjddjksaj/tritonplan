@@ -22,6 +22,9 @@ UMask=0007
 # A file may take over whatever opens it. From here there is no network and nothing of the planner's to read.
 PrivateNetwork=yes
 RestrictAddressFamilies=AF_UNIX
+# Neither line above closes a socket that is a file. Through the ones in /run the system bus and the name resolver
+# answer, and a lookup carries whatever is put into the name out of the machine. So /run is an empty one here.
+TemporaryFileSystem=/run:ro
 InaccessiblePaths=/srv/tritonplan/data /srv/tritonplan/backups /etc/tritonplan
 ProtectSystem=strict
 ReadWritePaths=/srv/tritonplan/convert
@@ -41,9 +44,14 @@ LockPersonality=yes
 RestrictRealtime=yes
 RestrictNamespaces=yes
 SystemCallArchitectures=native
+# A call outside the list fails like one that is not permitted, instead of killing the tool that only tried it.
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
 # No MemoryDenyWriteExecute (Node compiles at run time) and no RestrictSUIDSGID (the queue's directories are setgid).
 
-# The planner comes first: this one gets the CPU that is left, and runs out of memory alone.
+# The planner comes first: this one gets the CPU that is left, runs out of its own memory alone, and is the one
+# the kernel takes when the whole box runs out.
+OOMScoreAdjust=500
 MemoryMax=900M
 MemorySwapMax=1G
 # The default would stop the unit when a tool is killed for memory, and the same file would be tried for ever.
