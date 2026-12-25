@@ -5,7 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import type { PlanState } from '@triton/shared';
 import type { Me } from '../lib/cloud/api';
 import { nav } from '../lib/nav';
-import { LOCAL_PREFS_KEY, SKIN_SEED_KEY } from '../lib/skins/local';
+import { LOCAL_PREFS_KEY, resetLocalAppearanceForTests, SKIN_SEED_KEY } from '../lib/skins/local';
 import type { TermsState } from '../lib/terms-state';
 import { AccountMenu } from './AccountMenu';
 
@@ -31,6 +31,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock);
   assign = vi.spyOn(nav, 'assign').mockImplementation(() => {});
   localStorage.clear();
+  resetLocalAppearanceForTests();
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);

@@ -7,6 +7,7 @@ import { makeTestBoot } from './test/boot';
 import { makeGuestBoot } from './lib/cloud/boot';
 import { clearRmpCache } from './lib/cloud/api';
 import { nav } from './lib/nav';
+import { resetLocalAppearanceForTests } from './lib/skins/local';
 import { createPrefsStore } from './lib/skins/store';
 import { makeCourse, makePlan } from './lib/fixtures';
 import type { TermsState } from './lib/terms-state';
@@ -205,6 +206,7 @@ describe('App → appearance settings', () => {
     container.remove();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+    resetLocalAppearanceForTests(); // one of these signs out
   });
   const toast = () => container.querySelector('.toast');
 

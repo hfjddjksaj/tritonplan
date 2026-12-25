@@ -1,9 +1,13 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
-  forgetLocalAppearance, guestSeed, LOCAL_PREFS_KEY, readLocalPrefs, rememberSeed, seedOf, SKIN_SEED_KEY, writeLocalPrefs,
+  forgetLocalAppearance, guestSeed, LOCAL_PREFS_KEY, readLocalPrefs, rememberSeed, resetLocalAppearanceForTests, seedOf,
+  SKIN_SEED_KEY, writeLocalPrefs,
 } from './local';
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  resetLocalAppearanceForTests();
+});
 afterEach(() => {
   vi.restoreAllMocks();
   localStorage.clear();
@@ -55,6 +59,17 @@ it('forgetLocalAppearance removes both, and nothing else', () => {
   expect(localStorage.getItem(LOCAL_PREFS_KEY)).toBeNull();
   expect(localStorage.getItem(SKIN_SEED_KEY)).toBeNull();
   expect(localStorage.getItem('triton-planner:cal-view:v1')).toBe('scroll');
+});
+
+it('forgetting is final until the page reloads: nothing late writes either back', () => {
+  writeLocalPrefs({ skin: 'off' });
+  rememberSeed(5);
+  forgetLocalAppearance();
+  writeLocalPrefs({ skin: 'winter' });
+  rememberSeed(6);
+  guestSeed();
+  expect(localStorage.getItem(LOCAL_PREFS_KEY)).toBeNull();
+  expect(localStorage.getItem(SKIN_SEED_KEY)).toBeNull();
 });
 
 it('survives blocked storage', () => {

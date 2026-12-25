@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Term } from '@triton/shared';
 import type { NamedPlan } from '../plans';
 import type { TermsState } from '../terms-state';
-import { LOCAL_PREFS_KEY, readLocalPrefs, seedOf, SKIN_SEED_KEY } from '../skins/local';
+import {
+  forgetLocalAppearance, LOCAL_PREFS_KEY, readLocalPrefs, resetLocalAppearanceForTests, seedOf, SKIN_SEED_KEY,
+} from '../skins/local';
 import type { PrefsPatch } from '../skins/store';
 import {
   clearPendingShare,
@@ -73,7 +75,10 @@ describe('makeBoot', () => {
 });
 
 describe('appearance preferences on a boot', () => {
-  beforeEach(() => localStorage.clear());
+  beforeEach(() => {
+    localStorage.clear();
+    resetLocalAppearanceForTests();
+  });
   afterEach(() => {
     localStorage.clear();
     vi.unstubAllGlobals();
@@ -104,6 +109,19 @@ describe('appearance preferences on a boot', () => {
     const boot = makeBoot(me, { ...snap(null), prefs });
     expect(boot.prefs.get()).toEqual({});
     expect(readLocalPrefs()).toEqual({});
+  });
+
+  it('a save that fails only after signing out does not put the preferences back in this browser', async () => {
+    let answer!: (ok: boolean) => void;
+    const boot = makeBoot(me, { ...snap(null), prefs: { skin: 'winter' } }, undefined, () => new Promise((r) => { answer = r; }));
+    boot.prefs.set({ skin: 'off' });
+    const sent = boot.prefs.flush();
+    forgetLocalAppearance();
+    answer(false);
+    await sent;
+    expect(boot.prefs.get()).toEqual({ skin: 'winter' }); // it did go back, just not into storage
+    expect(localStorage.getItem(LOCAL_PREFS_KEY)).toBeNull();
+    expect(localStorage.getItem(SKIN_SEED_KEY)).toBeNull();
   });
 
   it('saves through PUT /api/prefs', async () => {

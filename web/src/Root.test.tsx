@@ -77,7 +77,7 @@ function startServer() {
     /** Whose session the cookie carries while `me` is 'in'. */
     who: TEST_ME as typeof TEST_ME,
     state: snapshotOf() as WebSnapshot,
-    auth: {} as Record<string, (body: unknown) => Response>,
+    auth: {} as Record<string, (body: unknown) => Response | Promise<Response>>,
     calls: [] as { method: string; url: string; body: unknown }[],
     counter: 500,
     /** While set, GET /api/state answers with what the server held when the request arrived, once this settles. */
@@ -987,6 +987,67 @@ describe('Root: coming back to the tab', () => {
     expect(disposed(boots[0]!)).toBe(true);
     await letSyncRun();
     expect(srv.state.plans['plan-1']!.data).toMatchObject({ name: 'Renamed on phone' });
+  });
+
+  describe('a setting changed while the refresh is out, and a plan changed on another device', () => {
+    /** The refresh is out: its answer has the renamed plan, and the prefs from before any change made here. */
+    async function refreshOut(): Promise<() => Promise<void>> {
+      srv.me = 'in';
+      srv.state = { ...snapshotOf(mine('Mine')), prefs: { skin: 'winter' } };
+      await mount('/');
+      await letSyncRun();
+      const doc = srv.state.plans['plan-1']!;
+      srv.state.plans['plan-1'] = { ...doc, version: doc.version + 100, data: { ...(doc.data as NamedPlan), name: 'Renamed on phone' } };
+      await waitOutThrottle();
+      let release!: () => void;
+      srv.holdState = new Promise<void>((r) => {
+        release = r;
+      });
+      await becomeVisible();
+      return async () => {
+        srv.holdState = null;
+        release();
+        await settle();
+      };
+    }
+    const puts = () => callsTo('PUT', '/api/prefs').map((c) => c.body);
+    function expectRemounted() {
+      expect(boots).toHaveLength(2);
+      expect(container.querySelector('.planswitch__name')?.textContent).toBe('Renamed on phone');
+    }
+
+    it('the new planner starts from the setting, and it is sent', async () => {
+      srv.auth['PUT /api/prefs'] = () => json(200, { ok: true });
+      const answer = await refreshOut();
+      boots[0]!.prefs.set({ skin: 'off' }); // still inside the 400 ms when the planner is replaced
+      await answer();
+      expectRemounted();
+      expect(boots[1]!.prefs.get()).toEqual({ skin: 'off' });
+      expect(puts()).toEqual([{ skin: 'off' }]);
+      expect(disposed(boots[0]!)).toBe(true);
+      await advance(1000);
+      expect(puts()).toEqual([{ skin: 'off' }]);
+    });
+
+    it('one waiting behind a request that is still out is sent as well', async () => {
+      let accept!: () => void;
+      srv.auth['PUT /api/prefs'] = () => new Promise<Response>((r) => {
+        accept = () => r(json(200, { ok: true }));
+      });
+      const answer = await refreshOut();
+      boots[0]!.prefs.set({ skin: 'off' });
+      await advance(400); // out, and not answered yet
+      boots[0]!.prefs.set({ glassBlur: 9 });
+      await answer();
+      expectRemounted();
+      expect(boots[1]!.prefs.get()).toEqual({ skin: 'off', glassBlur: 9 });
+      accept();
+      await settle();
+      expect(puts()).toEqual([{ skin: 'off' }, { glassBlur: 9 }]);
+      accept();
+      await settle();
+      expect(disposed(boots[0]!)).toBe(true);
+    });
   });
 
   it('a remount keeps what the extension already said: "Go to TSS" stays', async () => {

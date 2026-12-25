@@ -286,11 +286,20 @@ function SignInGate({ notice }: { notice?: string }) {
           return;
         }
         // Appearance needs no remount. One changed here while the GET was out is newer than the answer.
-        if (prefs.get() === prefsBefore) prefs.adopt(fresh.prefs ?? null);
+        const prefsChanged = prefs.get() !== prefsBefore;
+        if (!prefsChanged) prefs.adopt(fresh.prefs ?? null);
         if (saved || engine.hasPending() || engine.matchesServer(fresh)) return;
-        stop();
+        if (prefsChanged) {
+          // The new planner starts from that change, so it still has to reach the server: the old store
+          // stops once it has sent everything, including what waits behind a request already out.
+          engine.dispose();
+          void prefs.flush().then(prefs.dispose);
+        } else {
+          stop();
+        }
         dropAddressHash();
-        show({ kind: 'planner', boot: makeBoot(me, fresh), nonce: nonce.current++ });
+        const start = prefsChanged ? { ...fresh, prefs: prefs.get() } : fresh;
+        show({ kind: 'planner', boot: makeBoot(me, start), nonce: nonce.current++ });
       } finally {
         off();
         busy.current = false;
