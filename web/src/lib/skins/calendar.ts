@@ -59,7 +59,8 @@ const IN_WINDOW: Record<HolidayId, (day: Date) => boolean> = {
   christmas: (day) => monthDay(day) >= 1218 && monthDay(day) <= 1226,
 };
 
-export function seasonOf(day: Date): SeasonId {
+/** The season of a calendar day. (`seasonOf` in lib/terms.ts is about an academic term.) */
+export function seasonOn(day: Date): SeasonId {
   const md = monthDay(day);
   if (md <= 319 || md >= 1221) return 'winter';
   if (md <= 620) return 'spring';
@@ -67,7 +68,7 @@ export function seasonOf(day: Date): SeasonId {
   return 'autumn';
 }
 
-export function holidayOf(day: Date): HolidayId | null {
+function holidayOf(day: Date): HolidayId | null {
   return HOLIDAYS.find((id) => IN_WINDOW[id](day)) ?? null;
 }
 
@@ -83,6 +84,6 @@ export function resolveSkin(pref: unknown, day: Date, available: ReadonlySet<Ski
   if (choice !== 'auto' && available.has(choice)) return choice;
   const holiday = holidayOf(day);
   if (holiday && available.has(holiday)) return holiday;
-  const season = seasonOf(day);
+  const season = seasonOn(day);
   return available.has(season) ? season : null;
 }

@@ -35,6 +35,7 @@ describe('scatter', () => {
   it(`keeps every pair ${PARTICLES.gap} px apart`, () => {
     const [w, h] = [1002, 729];
     const at = scatter(winter.particles, 7, w, h, 90).map((s) => [(s.x / 100) * w, (s.y / 100) * h]);
+    expect(at.length).toBeGreaterThan(1); // with fewer there is no pair to speak of
     let closest = Infinity;
     for (let i = 0; i < at.length; i++)
       for (let j = 0; j < i; j++) closest = Math.min(closest, Math.hypot(at[i][0] - at[j][0], at[i][1] - at[j][1]));

@@ -22,6 +22,9 @@ const SkinContext = createContext<SkinState | null>(null);
 
 const wallClock = () => new Date();
 
+/** How long after midnight the date is read again: a timer may fire a few milliseconds early. */
+const PAST_MIDNIGHT_MS = 1000;
+
 export function SkinProvider({ store, seed, now = wallClock, children }: {
   store: PrefsStore;
   seed: number;
@@ -37,7 +40,7 @@ export function SkinProvider({ store, seed, now = wallClock, children }: {
   useEffect(() => {
     const at = now();
     const midnight = new Date(at.getFullYear(), at.getMonth(), at.getDate() + 1);
-    const timer = setTimeout(lookAgain, midnight.getTime() - at.getTime());
+    const timer = setTimeout(lookAgain, midnight.getTime() - at.getTime() + PAST_MIDNIGHT_MS);
     return () => clearTimeout(timer);
   }, [tick, now, lookAgain]);
   // A sleeping machine or a throttled tab can be late for midnight.

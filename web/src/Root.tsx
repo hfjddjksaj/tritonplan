@@ -249,7 +249,8 @@ function SignInGate({ notice }: { notice?: string }) {
   const refresh = useCallback(
     async (s: PlannerScreen, opts?: { force?: boolean }) => {
       const { engine, prefs } = s.boot;
-      // Unsaved edits would be lost by a remount; they save first and the next visit compares.
+      // Unsaved edits would be lost by a remount; they save first and the next visit compares. An unsaved setting
+      // survives one, but its save could finish while the GET is out, and the older answer would then be adopted.
       if (busy.current || engine.hasPending() || prefs.hasPending()) return;
       if (!opts?.force && Date.now() - lastFresh.current < REFRESH_MIN_GAP_MS) return;
       busy.current = true;

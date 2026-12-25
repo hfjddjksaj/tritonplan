@@ -1,4 +1,4 @@
-import { HOLIDAYS, SEASONS, resolveSkin, type SkinId } from './calendar';
+import { HOLIDAYS, SEASONS, resolveSkin, seasonOn, type SkinId } from './calendar';
 
 const ALL = new Set<SkinId>([...SEASONS, ...HOLIDAYS]);
 const d = (s: string) => {
@@ -24,6 +24,33 @@ it('gives every day of 2027 the skin the table says', () => {
     walked++;
   }
   expect(walked).toBe(365);
+});
+
+it('winter starts on December 21, which the holidays hide in the year above', () => {
+  expect([seasonOn(d('2027-12-20')), seasonOn(d('2027-12-21'))]).toEqual(['autumn', 'winter']);
+});
+
+// The dates themselves, from the almanac and from the festival's announcement, with the days before and after each
+// that its skin shows: an anchor one day off moves an end of its window.
+const LUNAR_NEW_YEARS = [
+  '2027-02-06', '2028-01-26', '2029-02-13', '2030-02-03', '2031-01-23', '2032-02-11', '2033-01-31', '2034-02-19', '2035-02-08',
+];
+const MID_AUTUMNS = [
+  '2027-09-15', '2028-10-03', '2029-09-22', '2030-09-12', '2031-10-01', '2032-09-19', '2033-09-08', '2034-09-27', '2035-09-16',
+];
+it.each([
+  ...LUNAR_NEW_YEARS.map((day) => ['lunar-new-year', day, 1, 6] as const),
+  ...MID_AUTUMNS.map((day) => ['mid-autumn', day, 3, 1] as const),
+  ['sun-god', '2026-05-02', 5, 0] as const,
+])('%s is on %s, from %i days before it to %i after', (skin, day, before, after) => {
+  const on = (offset: number) => {
+    const at = d(day);
+    at.setDate(at.getDate() + offset);
+    return resolveSkin('auto', at, ALL);
+  };
+  expect(on(0)).toBe(skin);
+  expect([on(-before), on(after)]).toEqual([skin, skin]);
+  expect([on(-before - 1), on(after + 1)]).not.toContain(skin);
 });
 
 it('a year with no anchor has no such holiday', () => {

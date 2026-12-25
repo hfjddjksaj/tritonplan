@@ -75,6 +75,20 @@ describe('SkinProvider', () => {
     expect(seen!.skin).toBe('winter');
   });
 
+  it('looks a little after midnight, so that a timer a hair early does not leave the old skin up for a day', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2027, 1, 4, 23, 59, 30));
+    // Off by a millisecond the first time it is read after the timer, and right again the next: the render and the
+    // effect that sets the next timer each read the clock.
+    let early = 0;
+    show(fixedPrefsStore(null), () => new Date(Date.now() - (early > 0 ? early-- : 0)));
+    expect(seen!.skin).toBe('winter');
+    early = 1;
+    act(() => vi.advanceTimersByTime(30_000)); // midnight, to the millisecond
+    act(() => vi.advanceTimersByTime(2000));
+    expect(seen!.skin).toBe('lunar-new-year');
+  });
+
   it('looks at the date again when the tab is shown', () => {
     let at = new Date(2027, 2, 19, 12);
     show(fixedPrefsStore(null), () => at);
