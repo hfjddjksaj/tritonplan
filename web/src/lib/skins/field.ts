@@ -45,6 +45,7 @@ export function scatter(set: ParticleSet, seed: number, w: number, h: number, co
     taken.push([X, Y]);
     specks.push({
       x: round(x, 2), y: round(y, 2), o: round(0.6 + r() * 0.4, 2), mode,
+      // A fall runs from 4% above the field to 4% below it, 108% in all: skin-fall in styles/skins.css says the same.
       dur: round(dur, 1), delay: round(-((y + 4) / 108) * dur, 1),
       sway: round(mode === 'fall' ? 3 + r() * 4 : 1.6 + r() * 2.2, 1), swayDelay: round(-r() * 6, 1),
       px,

@@ -105,7 +105,8 @@
 .skinlayer__field > [data-mode='twinkle'] {
   animation: skin-twinkle var(--skin-sway) ease-in-out var(--skin-sway-delay) infinite alternate;
 }
-/* From 4% above the field to 4% below it, counted from where the speck rests (--skin-y percent of the way down). */
+/* From 4% above the field to 4% below it, counted from where the speck rests (--skin-y percent of the way down).
+   lib/skins/field.ts works out from the same travel how late a speck must start to be at its place. */
 @keyframes skin-fall {
   from {
     transform: translateY(calc((-4 - var(--skin-y)) * var(--skin-field-h) / 100));

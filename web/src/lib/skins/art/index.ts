@@ -3,7 +3,7 @@
 import type { SkinId } from '../calendar';
 import type { SkinArt } from './types';
 
-export const ART: Partial<Record<SkinId, () => Promise<SkinArt>>> = {
+const ART: Partial<Record<SkinId, () => Promise<SkinArt>>> = {
   winter: () => import('./winter').then((m) => m.art),
   spring: () => import('./spring').then((m) => m.art),
   summer: () => import('./summer').then((m) => m.art),

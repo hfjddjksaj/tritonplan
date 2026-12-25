@@ -8,6 +8,23 @@ import { art as winter } from './winter';
 
 const ARTS = { winter, spring, summer, autumn, 'lunar-new-year': lunarNewYear };
 
+// styles/skins.css has a rule for a sway of 1 px, a sway of 2 px and a loop of three drawings, and for no other: a
+// piece with another value would stand still without a word. A skin that needs one must add the rule there.
+it('every skin sways and loops only in ways the stylesheet has', () => {
+  const amps = new Set<number | undefined>(), loops = new Set<number | undefined>();
+  for (const [id, art] of Object.entries(ARTS)) {
+    for (const key of Object.keys(golden.strips[id as keyof typeof ARTS])) {
+      const [w, seed] = key.split('/').map(Number);
+      for (const part of art.strip(w!, seed!).parts) {
+        if (part.type === 'sway') amps.add(part.amp);
+        if (part.type === 'frame') loops.add(part.n);
+      }
+    }
+  }
+  expect([...amps].sort()).toEqual([1, 2]);
+  expect([...loops]).toEqual([3]);
+});
+
 describe.each(['winter', 'spring', 'summer', 'autumn', 'lunar-new-year'] as const)('%s matches the generator pixel for pixel', (id) => {
   const art = ARTS[id];
 
