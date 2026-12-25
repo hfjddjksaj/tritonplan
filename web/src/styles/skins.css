@@ -1,6 +1,6 @@
 /* Seasonal skins: where the decoration layer (components/skins/SkinLayer.tsx) sits in each host, how its pieces
-   move, and the glass that course blocks turn to over it. The pixel art brings its own colours. Loaded after
-   app.css. */
+   move, the creature on the course cards (components/skins/SkinCritter.tsx), and the glass that course blocks turn
+   to over a scene. The pixel art brings its own colours. Loaded after app.css. */
 
 /* ================================================================= the layer */
 /* Fills its host and takes no press, its landmark aside. The scene stands on the layer's bottom edge, against the
@@ -18,7 +18,8 @@
   pointer-events: none;
 }
 /* One art pixel is two on screen, with hard edges. */
-.skinlayer canvas {
+.skinlayer canvas,
+.skincritter canvas {
   display: block;
   image-rendering: pixelated;
 }
@@ -70,7 +71,8 @@
 /* A forced palette is for reading: no decoration at all, and nothing to preview. */
 @media (forced-colors: active) {
   .skinlayer,
-  .skinpreview {
+  .skinpreview,
+  .skincritter {
     display: none;
   }
 }
@@ -312,14 +314,41 @@
 
 /* The global rule in app.css only cuts an animation short, which would leave every loop on its last frame. Here
    each piece stands in its rest pose instead: a dropped piece on the ground, a puff part of the way up, the first
-   drawing of a loop, every speck where it was scattered. */
+   drawing of a loop, every speck where it was scattered. The creature on the course cards is simply there, with no
+   fading in; SkinCritter.tsx keeps it from walking. */
 @media (prefers-reduced-motion: reduce) {
   .skinlayer__pics,
   .skinlayer__field,
   .skinlayer__field *,
-  .skinlayer__strip * {
+  .skinlayer__strip *,
+  .skincritter canvas {
     animation: none !important;
   }
+}
+
+/* =============================================================== the creature */
+/* A layer over the course cards, laid on them by their own list (.rail__cards, which is its containing block). Last
+   in that list and with no z-index of its own, it lies over the cards and under everything that has one: dialogs,
+   menus, tooltips, a card in the hand. It takes no press: every button, link and grip under it keeps its own. The
+   creature is placed from the layer's top left corner, and SkinCritter.tsx moves it; the picture inside takes the
+   bob of its walk. */
+.skincritter {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.skincritter__body {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+/* Each time it turns up, here or on another card. */
+.skincritter canvas {
+  animation: skin-in 0.4s ease;
+}
+/* Not while a card is in the hand: the list is folding and unfolding under it. */
+.rail__cards[data-dragging] > .skincritter {
+  visibility: hidden;
 }
 
 /* ================================================================== the hosts */

@@ -19,7 +19,7 @@ import { SkinBoundary } from './SkinBoundary';
 import { useSkin } from './SkinProvider';
 
 /** How long the layer's size must hold still before the scene is drawn again for it. */
-const SETTLE_MS = 150;
+export const SETTLE_MS = 150;
 
 /** What it takes to draw a skin: its art, and the way its particles are scattered. */
 interface Kit {
@@ -34,17 +34,18 @@ async function loadKit(skin: SkinId): Promise<Kit | null> {
 }
 
 /**
- * The skin's kit once it has arrived, asked for only while `wanted`. A chunk that cannot be fetched (offline, or
- * replaced by a deploy under an open page) leaves null, and is asked for again each time the page is shown.
+ * What `load` brings for the skin once it has arrived, asked for only while `wanted`. A chunk that cannot be fetched
+ * (offline, or replaced by a deploy under an open page) leaves null, and is asked for again each time the page is
+ * shown. `load` is one function for as long as the component lives.
  */
-function useKit(skin: SkinId, wanted: boolean): Kit | null {
-  const [kit, setKit] = useState<Kit | null>(null);
-  const missing = wanted && !kit;
+export function useLoaded<T>(load: (skin: SkinId) => Promise<T | null>, skin: SkinId, wanted: boolean): T | null {
+  const [loaded, setLoaded] = useState<T | null>(null);
+  const missing = wanted && !loaded;
   useEffect(() => {
     if (!missing) return;
     let live = true;
     const ask = () => {
-      loadKit(skin).then((loaded) => { if (live) setKit((had) => had ?? loaded); }, () => {});
+      load(skin).then((arrived) => { if (live) setLoaded((had) => had ?? arrived); }, () => {});
     };
     const onShown = () => { if (document.visibilityState === 'visible') ask(); };
     ask();
@@ -53,8 +54,8 @@ function useKit(skin: SkinId, wanted: boolean): Kit | null {
       live = false;
       document.removeEventListener('visibilitychange', onShown);
     };
-  }, [skin, missing]);
-  return kit;
+  }, [load, skin, missing]);
+  return loaded;
 }
 
 interface Size { w: number; h: number }
@@ -64,7 +65,7 @@ interface Size { w: number; h: number }
  * another only after SETTLE_MS without a further change, so dragging a window's edge redraws the scene once.
  * Null where nothing measures (no ResizeObserver) and until the element has a box.
  */
-function useSettledSize(ref: RefObject<HTMLElement | null>): Size | null {
+export function useSettledSize(ref: RefObject<HTMLElement | null>): Size | null {
   const [size, setSize] = useState<Size | null>(null);
   useEffect(() => {
     const el = ref.current;
@@ -93,7 +94,7 @@ function useSettledSize(ref: RefObject<HTMLElement | null>): Size | null {
 }
 
 /** One drawing on a canvas of its own, each art pixel ART_SCALE CSS px across. */
-function Pic({ px, style, ...rest }: { px: Px } & CanvasHTMLAttributes<HTMLCanvasElement>) {
+export function Pic({ px, style, ...rest }: { px: Px } & CanvasHTMLAttributes<HTMLCanvasElement>) {
   const ref = useRef<HTMLCanvasElement>(null);
   useLayoutEffect(() => {
     if (typeof ImageData === 'undefined') return; // nothing to draw with
@@ -200,7 +201,7 @@ const Layer = memo(function Layer({ skin, seed, pressable }: { skin: SkinId; see
   const root = useRef<HTMLDivElement>(null);
   const size = useSettledSize(root);
   const artW = size && artWidth(size.w); // the width to compose at, in art px; null: no room for a scene
-  const kit = useKit(skin, artW !== null);
+  const kit = useLoaded(loadKit, skin, artW !== null);
   // The scene is a function of (skin, seed, width) alone; the particles also of the height they cover.
   const scene = useMemo(
     () => (kit && artW !== null ? { strip: kit.art.strip(artW, seed), back: kit.art.backdrop(artW, seed) } : null),

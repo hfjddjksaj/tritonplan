@@ -12,6 +12,7 @@ import { useCardReorder } from '../hooks/useCardReorder';
 import { CourseCard } from './CourseCard';
 import { Search, Plus, Cap, X, External } from './icons';
 import { tip } from './Tooltip';
+import { SkinCritter } from './skins/SkinCritter';
 
 interface Props {
   ctl: PlanController;
@@ -127,6 +128,8 @@ export function CoursePanel({ ctl, focus, hidden = false }: Props) {
               />
             );
           })}
+          {/* The skin's creature, on a layer over the cards. Last, so that it lies on top of them. */}
+          <SkinCritter />
           </div>
         ) : (
           <div className="rail__empty">
