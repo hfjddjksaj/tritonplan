@@ -11,7 +11,7 @@ export interface SkinState {
   /** What is drawn now; null: nothing. */
   skin: SkinId | null;
   appearance: Appearance;
-  /** Course blocks are see-through when `on`: there is a picture behind them and `fill` is under 1. */
+  /** `on`: a skin is chosen and `fill` is under 1. Course blocks are see-through then, once its scene is drawn. */
   glass: { on: boolean; fill: number; blur: number; ink: { text: number; tag: number } };
   seed: number;
   canEdit: boolean;
