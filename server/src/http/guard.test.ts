@@ -34,6 +34,42 @@ test('sameOriginJson blocks cross-site and non-JSON writes, lets GET through', a
   }
 });
 
+test('sameOriginJson lets a raw body through for a gallery upload only, and only from our origin', async () => {
+  const deps = testDeps();
+  const app = new Hono();
+  app.use('/api/*', sameOriginJson(deps.config));
+  app.all('/api/*', (c) => c.json({ ok: true }));
+  const id = '1b4e28ba-2fa1-41d2-883f-0016d3cca427';
+  const upload = `/api/gallery/uploads/${id}/file`;
+  const status = async (path: string, over: { method?: string; origin?: string | null; type?: string } = {}) => {
+    const { method = 'PUT', origin = ORIGIN, type = 'application/octet-stream' } = over;
+    return (await app.request(path, { method, headers: { 'Content-Type': type, ...(origin && { Origin: origin }) }, body: 'x' })).status;
+  };
+
+  expect(await status(upload)).toBe(200);
+  expect(await status(`${upload}?x=1`)).toBe(200);
+  expect(await status(upload, { type: 'application/json' })).toBe(200);
+  for (const origin of [null, 'null', 'https://evil.com', `${ORIGIN}.evil.com`]) {
+    expect(await status(upload, { origin }), String(origin)).toBe(403);
+  }
+  for (const type of ['', 'text/plain', 'application/octet-stream-x', 'multipart/form-data']) {
+    expect(await status(upload, { type }), type).toBe(403);
+  }
+  for (const method of ['POST', 'PATCH', 'DELETE']) expect(await status(upload, { method }), method).toBe(403);
+  for (const path of [
+    '/api/sync',
+    '/api/gallery/uploads',
+    `/api/gallery/uploads/${id}`,
+    `${upload}/`,
+    `${upload}/more`,
+    `/api/x${upload}`,
+    '/api/gallery/uploads/not-a-uuid/file',
+    `/api/gallery/uploads/${id}x/file`,
+  ]) {
+    expect(await status(path), path).toBe(403);
+  }
+});
+
 test('createApp guards every /api write, even to routes that do not exist', async () => {
   const app = createApp(testDeps());
   const res = await post(app, { 'Content-Type': 'application/json' }, '/api/nope');

@@ -23,6 +23,7 @@ export function testDeps(over: Partial<Deps> = {}): TestDeps {
     mailer: createMemoryMailer(),
     now: () => new Date('2026-01-15T12:00:00.000Z'),
     fetch: () => Promise.reject(new Error('fetch not stubbed in this test')),
+    freeBytes: () => 40e9,
     ...over,
   } as TestDeps;
 }

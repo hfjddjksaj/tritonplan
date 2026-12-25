@@ -6,6 +6,12 @@ const EXTENSIONS = ['pdf', 'doc', 'docx', 'ppt', 'pptx'];
 
 export const isFileId = (id: string): boolean => ID_RE.test(id);
 
+/** What kind of document a file name says it is, or null when it is none we take. Nothing else of a name is used. */
+export function extensionOf(fileName: string): string | null {
+  const ext = fileName.slice(fileName.lastIndexOf('.') + 1).toLowerCase();
+  return fileName.includes('.') && EXTENSIONS.includes(ext) ? ext : null;
+}
+
 /** Where each gallery file lives. Every path is built from a checked id; nothing from a request reaches a path. */
 export function galleryFiles(filesDir: string) {
   const dir = (id: string) => {

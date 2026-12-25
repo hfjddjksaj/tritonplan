@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import type { GalleryPlacement } from '@triton/shared';
 import { createUser } from '../auth/users';
 import { testDeps } from '../test-helpers';
-import { getFile, insertFile, listCourse, listCourses, setPlacement, setState } from './store';
+import { addInstructors, getFile, insertFile, listCourse, listCourses, setPlacement, setState } from './store';
 
 const at = (day: string) => new Date(`${day}T12:00:00.000Z`);
 
@@ -44,6 +44,25 @@ describe('a file row', () => {
     const { db, add } = setup();
     const id = add({ instructors: ['Jane Doe', 'Jane Q. Doe'] });
     expect(getFile(db, id)!.instructors).toEqual([{ key: 'jane doe', name: 'Jane Doe' }]);
+  });
+
+  test('a file without an instructor is refused, and nothing of it is written', () => {
+    const { db, add } = setup();
+    expect(() => add({ instructors: [] })).toThrow('instructor');
+    expect(db.prepare('SELECT COUNT(*) AS n FROM gallery_files').get()).toEqual({ n: 0 });
+    const id = add();
+    const before = getFile(db, id);
+    expect(() => setPlacement(db, id, { course: 'CSE 12', quarter: 'FA25', kind: 'slides', instructors: [], title: 'x' }, at('2026-02-01'))).toThrow('instructor');
+    expect(getFile(db, id)).toEqual(before);
+  });
+
+  test('addInstructors appends whoever is new, up to four', () => {
+    const { db, add } = setup();
+    const id = add({ instructors: ['Jane Doe', 'Zed Young'] });
+    addInstructors(db, id, [{ key: 'jane doe', name: 'JANE DOE' }, { key: 'amy adams', name: 'Amy Adams' }]);
+    addInstructors(db, id, []);
+    addInstructors(db, id, [{ key: 'amy adams', name: 'Amy Adams' }, { key: 'leo porter', name: 'Leo Porter' }, { key: 'too many', name: 'Too Many' }]);
+    expect(getFile(db, id)!.instructors.map((i) => i.name)).toEqual(['Jane Doe', 'Zed Young', 'Amy Adams', 'Leo Porter']);
   });
 
   test('setState moves only from the states given, and writes what it was handed', () => {

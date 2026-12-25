@@ -3,20 +3,29 @@ import { getCookie } from 'hono/cookie';
 import type { Deps } from '../app';
 import { readSession, SESSION_COOKIE, sessionCookie } from '../auth/sessions';
 import type { Config } from '../config';
+import { isFileId } from '../gallery/files';
 import type { RateLimiter } from './rate-limit';
 
 export type AppEnv = { Variables: { userId: string; sessionToken: string } };
 
+/** The one request whose body is a file: large, slow to arrive and not JSON. */
+export function isFileUpload(method: string, path: string): boolean {
+  const id = /^\/api\/gallery\/uploads\/([^/]+)\/file$/.exec(path)?.[1];
+  return method === 'PUT' && id !== undefined && isFileId(id);
+}
+
 /**
  * CSRF defence without tokens: SameSite=Lax cookies plus an exact Origin match and a JSON content type
  * (a cross-site form cannot send application/json without a CORS preflight, and we serve no CORS).
+ * A file upload is application/octet-stream instead, which a form cannot send either.
  */
 export function sameOriginJson(cfg: Config): MiddlewareHandler {
   return async (c, next) => {
     const method = c.req.method;
     if (method === 'GET' || method === 'HEAD') return next();
     const type = (c.req.header('content-type') ?? '').toLowerCase();
-    if (c.req.header('origin') !== cfg.origin || !type.startsWith('application/json')) {
+    const allowed = type.startsWith('application/json') || (type === 'application/octet-stream' && isFileUpload(method, c.req.path));
+    if (c.req.header('origin') !== cfg.origin || !allowed) {
       return c.json({ error: 'forbidden' }, 403);
     }
     return next();

@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { galleryFiles } from './files';
+import { extensionOf, galleryFiles } from './files';
 
 const ID = '1b4e28ba-2fa1-41d2-883f-0016d3cca427';
 let dir: string;
@@ -58,4 +58,18 @@ describe('galleryFiles', () => {
     expect(() => files.drop(ID, 'original')).not.toThrow();
     expect(() => files.drop(ID, 'all')).not.toThrow();
   });
+});
+
+test.each([
+  ['Syllabus.pdf', 'pdf'],
+  ['CHEM 114A week 1.PPTX', 'pptx'],
+  ['a.b.doc', 'doc'],
+  ['notes.key', null],
+  ['macros.pptm', null],
+  ['pdf', null],
+  ['x.pdf.exe', null],
+  ['x.pdf/', null],
+  ['', null],
+])('the extension of %j is %j', (name, ext) => {
+  expect(extensionOf(name)).toBe(ext);
 });

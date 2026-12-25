@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { instructorKey, quarterOrder, type GalleryKind, type GalleryPlacement } from '@triton/shared';
+import { GALLERY_LIMITS, instructorKey, quarterOrder, type GalleryKind, type GalleryPlacement } from '@triton/shared';
 import { tx, type Db } from '../db/db';
 
 export type GalleryState =
@@ -45,6 +45,8 @@ const natural = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
 const newestQuarterFirst = (a: string, b: string) => quarterOrder(b) - quarterOrder(a);
 
 function writeInstructors(db: Db, id: string, names: string[]): void {
+  // listCourses would count such a file and listCourse would not show it.
+  if (!names.length) throw new Error('A gallery file needs an instructor');
   // Two spellings of one person fold to one key; the first stands.
   const add = db.prepare('INSERT OR IGNORE INTO gallery_instructors (file_id, key, name, pos) VALUES (?, ?, ?, ?)');
   names.forEach((name, pos) => add.run(id, instructorKey(name), name, pos));
@@ -103,6 +105,15 @@ export function setPlacement(db: Db, id: string, p: GalleryPlacement, now: Date)
     db.prepare('DELETE FROM gallery_instructors WHERE file_id = ?').run(id);
     writeInstructors(db, id, p.instructors);
   });
+}
+
+/** Adds whoever is not on the file yet, while there is room. No transaction of its own, so a merge can hold it in one. */
+export function addInstructors(db: Db, id: string, more: { key: string; name: string }[]): void {
+  const add = db.prepare(
+    `INSERT OR IGNORE INTO gallery_instructors (file_id, key, name, pos)
+     SELECT file_id, ?, ?, MAX(pos) + 1 FROM gallery_instructors WHERE file_id = ? GROUP BY file_id HAVING COUNT(*) < ?`,
+  );
+  for (const { key, name } of more) add.run(key, name, id, GALLERY_LIMITS.maxInstructors);
 }
 
 export function listCourses(db: Db): { course: string; syllabi: number; slides: number; quarters: string[] }[] {

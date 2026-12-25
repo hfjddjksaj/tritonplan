@@ -8,6 +8,7 @@ import type { RateLimiter } from '../http/rate-limit';
 import { hasUcsdAccess, isOwner } from './access';
 import { galleryFiles, isFileId } from './files';
 import { getFile, listCourse, listCourses, type FileRow } from './store';
+import { uploadRoutes } from './upload-routes';
 
 const HOUR = 3_600_000;
 const QUARTER = 900_000;
@@ -55,6 +56,8 @@ export function galleryRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
     const userId = c.get('userId');
     return c.json({ access: mayOpen(userId), owner: isOwner(db, userId, config) });
   });
+
+  r.route('/uploads', uploadRoutes(deps, limiter, ucsdOnly));
 
   r.get('/files/:id', requireUser(deps, limiter), ucsdOnly, (c) => {
     const userId = c.get('userId');

@@ -1,5 +1,9 @@
 import { once } from 'node:events';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { start } from './start';
 
@@ -72,4 +76,40 @@ test('start(extra) mounts the routes its extra returns, ahead of the guard', asy
     await stopped(running);
   }
   expect(seen).toEqual(['http://localhost:5173']);
+});
+
+test('an upload has 30 minutes to arrive', async () => {
+  const running = start();
+  try {
+    await listening(running);
+    expect((running.server as Server).requestTimeout).toBe(30 * 60_000);
+  } finally {
+    await stopped(running);
+  }
+});
+
+test('the gallery directories are made when it is on, and free space is that of their disk; off, nothing touches the disk', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tp-start-'));
+  const files = join(dir, 'data', 'gallery');
+  const queue = join(dir, 'convert');
+  vi.stubEnv('TP_GALLERY_DIR', files);
+  vi.stubEnv('TP_GALLERY_QUEUE', queue);
+  let free = () => 0;
+  const run = async () => {
+    const running = start((deps) => void (free = deps.freeBytes));
+    await listening(running);
+    await stopped(running);
+  };
+  try {
+    await run();
+    expect([existsSync(files), existsSync(queue)]).toEqual([false, false]);
+    vi.stubEnv('TP_GALLERY', 'on');
+    await run();
+    expect([existsSync(files), existsSync(queue)]).toEqual([true, true]);
+    expect(free()).toBeGreaterThan(0);
+    expect(Number.isSafeInteger(free())).toBe(true);
+    await run(); // they are there already
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

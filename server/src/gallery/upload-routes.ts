@@ -1,0 +1,276 @@
+/// <reference lib="es2024.arraybuffer" /> for ArrayBuffer.transfer
+import { createHash } from 'node:crypto';
+import { on } from 'node:events';
+import { mkdir, open, rename } from 'node:fs/promises';
+import { dirname } from 'node:path';
+import { Readable } from 'node:stream';
+import type { ReadableStream as WebStream } from 'node:stream/web';
+import { setImmediate as nextTurn } from 'node:timers/promises';
+import type { HttpBindings } from '@hono/node-server';
+import { Hono, type Context, type MiddlewareHandler } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
+import { z } from 'zod';
+import {
+  cleanInstructor, GALLERY_LIMITS, instructorKey, isUploadQuarter, normalizeCourse,
+  type GalleryPlacement, type UploadStatus,
+} from '@triton/shared';
+import type { Deps } from '../app';
+import { tx, type Db } from '../db/db';
+import { requireUser, type AppEnv } from '../http/guard';
+import type { RateLimiter } from '../http/rate-limit';
+import { isBanned } from './access';
+import { extensionOf, galleryFiles, isFileId } from './files';
+import { enqueue } from './queue';
+import { addInstructors, getFile, insertFile, setState, type FileRow, type GalleryState } from './store';
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+
+const STATUS: Record<GalleryState, UploadStatus> = {
+  uploading: 'working', converting: 'working', checking: 'working',
+  held: 'review', asking: 'question',
+  shown: 'done', merged: 'done',
+  hidden: 'removed', blocked: 'removed',
+  refused: 'refused', failed: 'failed',
+};
+
+/** What the person who sent a file is told about it. */
+export const uploadStatus = (state: GalleryState): UploadStatus => STATUS[state];
+
+const createBody = z.object({
+  course: z.string(),
+  quarter: z.string(),
+  kind: z.enum(['syllabus', 'slides']),
+  instructors: z.array(z.string()),
+  title: z.string().nullish(),
+  fileName: z.string(),
+  bytes: z.number().int().positive(),
+  newCourse: z.boolean().optional(),
+});
+
+/** The labels in their stored form, or the code of the first one that will not do. */
+function readPlacement(b: z.infer<typeof createBody>, now: Date): GalleryPlacement | string {
+  const course = normalizeCourse(b.course);
+  if (!course) return 'bad_course';
+  if (!isUploadQuarter(b.quarter, now)) return 'bad_quarter';
+  const people = new Map<string, string>();
+  for (const raw of b.instructors) {
+    const name = cleanInstructor(raw);
+    if (!name) return 'bad_instructor';
+    const key = instructorKey(name);
+    if (!people.has(key)) people.set(key, name);
+  }
+  if (!people.size || people.size > GALLERY_LIMITS.maxInstructors) return 'bad_instructor';
+  // A course has one syllabus a quarter and many lectures, so only slides need telling apart.
+  const title = b.kind === 'slides' ? (b.title ?? '').trim().replace(/\s+/g, ' ') : null;
+  if (title === '') return 'title_required';
+  if (title && (title.length > GALLERY_LIMITS.titleMax || /\p{Cc}/u.test(title))) return 'bad_title';
+  return { course, quarter: b.quarter, kind: b.kind, instructors: [...people.values()], title };
+}
+
+const POOL_PAGE = 200;
+
+/** Every course in anybody's pool or on a shown file. In pages, because reading all pools at once would hold up every other request. */
+async function readKnownCourses(db: Db): Promise<Set<string>> {
+  const shown = db.prepare("SELECT DISTINCT course FROM gallery_files WHERE state = 'shown'").all() as { course: string }[];
+  const known = new Set(shown.map((row) => row.course));
+  // Clients write these documents. json_extract throws on one nested too deep, which json_valid finds out first; and
+  // node:sqlite throws on a number over 2^53, which as text is only a code that names no course.
+  const page = db.prepare(
+    `SELECT rowid AS at, CASE WHEN json_valid(data) THEN CAST(json_extract(data, '$.courseCode') AS TEXT) END AS code
+     FROM pool_courses WHERE rowid > ? ORDER BY rowid LIMIT ${POOL_PAGE}`,
+  );
+  for (let after = 0; ; await nextTurn()) {
+    const rows = page.all(after) as { at: number; code: string | null }[];
+    for (const { code } of rows) {
+      const course = code && normalizeCourse(code);
+      if (course) known.add(course);
+    }
+    if (rows.length < POOL_PAGE) return known;
+    after = rows.at(-1)!.at;
+  }
+}
+
+const HEAD_BYTES = 1024;
+
+/** Whether a file starts the way its extension says. `head` is its first HEAD_BYTES. */
+function looksLike(ext: string, head: Buffer): boolean {
+  // Readers accept a PDF with something in front of its header, and such files are about.
+  if (ext === 'pdf') return head.includes('%PDF-');
+  const magic = ext === 'docx' || ext === 'pptx' ? [0x50, 0x4b, 0x03, 0x04] : [0xd0, 0xcf, 0x11, 0xe0];
+  return head.subarray(0, 4).equals(Buffer.from(magic));
+}
+
+/**
+ * The body as a Node stream: the connection's own where there is one. Through the web stream every chunk would be
+ * copied once more, and what waits for the garbage collector doubles.
+ */
+function bodyOf(c: Context<AppEnv>): Readable {
+  const { incoming } = (c.env ?? {}) as Partial<HttpBindings>;
+  // First, and alone: asking for `raw.body` already starts to read the connection.
+  if (incoming) return incoming;
+  const web = c.req.raw.body as WebStream<Uint8Array> | null;
+  return web ? Readable.fromWeb(web) : Readable.from([]);
+}
+
+/** Streams a body to `path`, a chunk in memory at a time, and stops at the first sign that it is not the announced file. */
+async function receive(
+  body: Readable,
+  path: string,
+  { ext, bytes }: FileRow,
+): Promise<{ sha256: string } | { error: 'too_large' | 'incomplete' | 'bad_type' }> {
+  const hash = createHash('sha256');
+  let head = Buffer.alloc(0);
+  let size = 0;
+  await mkdir(dirname(path), { recursive: true });
+  const out = await open(path, 'w');
+  try {
+    if (body.destroyed) return { error: 'incomplete' }; // it would have no event left to wait for
+    // Not the stream's own iterator: that one joins waiting chunks into new ones, and leaving it early would cut the
+    // connection the answer still has to go out over.
+    const chunks = on(body, 'data', { close: ['end', 'close'], highWaterMark: 1, lowWaterMark: 1 });
+    for await (const [chunk] of chunks as AsyncIterable<[Uint8Array<ArrayBuffer>]>) {
+      size += chunk.length;
+      if (size > bytes) return { error: 'too_large' };
+      if (head.length < HEAD_BYTES) {
+        head = Buffer.concat([head, chunk.subarray(0, HEAD_BYTES - head.length)]);
+        if (head.length === HEAD_BYTES && !looksLike(ext, head)) return { error: 'bad_type' };
+      }
+      hash.update(chunk);
+      await out.appendFile(chunk);
+      // Gives the memory back now: left to the garbage collector, some 40 MB of written chunks pile up first.
+      if (chunk.length === chunk.buffer.byteLength) chunk.buffer.transfer(0);
+    }
+  } catch (e) {
+    if (!body.destroyed) throw e; // the disk, not the connection
+    return { error: 'incomplete' };
+  } finally {
+    await out.close();
+  }
+  if (size < bytes) return { error: 'incomplete' };
+  return looksLike(ext, head) ? { sha256: hash.digest('hex') } : { error: 'bad_type' };
+}
+
+/** Decides where a file that has arrived goes: refused, merged into its twin, or on to the converter. Null when it was given up meanwhile. */
+function settle(db: Db, file: FileRow, sha256: string, now: Date): GalleryState | null {
+  return tx(db, () => {
+    const same = db
+      .prepare("SELECT f.id FROM gallery_prints p JOIN gallery_files f ON f.id = p.file_id WHERE p.sha256 = ? AND f.state IN ('blocked', 'shown')")
+      .all(sha256)
+      .map((row) => getFile(db, (row as { id: string }).id)!);
+    const blocked = same.some((other) => other.state === 'blocked');
+    const keys = new Set(file.instructors.map((i) => i.key));
+    const twin = same.find(
+      (other) =>
+        other.course === file.course && other.quarter === file.quarter && other.kind === file.kind &&
+        other.instructors.some((i) => keys.has(i.key)),
+    );
+    const state = blocked ? 'refused' : twin ? 'merged' : 'converting';
+    const set = blocked ? { reason: 'taken_down' } : twin ? { merged_into: twin.id } : {};
+    if (!setState(db, file.id, ['uploading'], state, set, now)) return null;
+    db.prepare('INSERT INTO gallery_prints (file_id, sha256) VALUES (?, ?)').run(file.id, sha256);
+    if (state === 'merged') addInstructors(db, twin!.id, file.instructors);
+    return state;
+  });
+}
+
+/** Mounted inside galleryRoutes, behind its switch. */
+export function uploadRoutes(deps: Deps, limiter: RateLimiter, ucsdOnly: MiddlewareHandler<AppEnv>): Hono<AppEnv> {
+  const r = new Hono<AppEnv>();
+  const { db, config } = deps;
+  const files = galleryFiles(config.gallery.filesDir);
+  const auth = requireUser(deps, limiter);
+  const diskFull = () => deps.freeBytes() < GALLERY_LIMITS.minFreeBytes;
+
+  let known: { courses: Set<string>; readAt: number } | undefined;
+  const isKnown = async (course: string) => {
+    const now = deps.now().getTime();
+    if (!known || now - known.readAt >= HOUR) known = { courses: await readKnownCourses(db), readAt: now };
+    return known.courses.has(course);
+  };
+
+  const notBanned: MiddlewareHandler<AppEnv> = async (c, next) =>
+    isBanned(db, c.get('userId')) ? c.json({ error: 'uploads_off' }, 403) : next();
+
+  const smallBody = bodyLimit({ maxSize: 16 * 1024, onError: (c) => c.json({ error: 'too_large' }, 413) });
+
+  r.post('/', auth, ucsdOnly, notBanned, smallBody, async (c) => {
+    const parsed = createBody.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
+    const { fileName, bytes, newCourse } = parsed.data;
+    const placement = readPlacement(parsed.data, deps.now());
+    if (typeof placement === 'string') return c.json({ error: placement }, 400);
+    const ext = extensionOf(fileName);
+    if (!ext) return c.json({ error: 'bad_type' }, 400);
+    if (bytes > GALLERY_LIMITS.maxFileBytes) return c.json({ error: 'too_large' }, 413);
+    if (!newCourse && !(await isKnown(placement.course))) return c.json({ error: 'unknown_course' }, 409);
+
+    // Nothing below waits, so two requests at once cannot both take the last place.
+    const uploaderId = c.get('userId');
+    const now = deps.now();
+    const today = db
+      .prepare('SELECT COUNT(*) AS files, COALESCE(SUM(bytes), 0) AS bytes FROM gallery_files WHERE uploader_id = ? AND created_at > ?')
+      .get(uploaderId, new Date(now.getTime() - DAY).toISOString()) as { files: number; bytes: number };
+    if (today.files + 1 > GALLERY_LIMITS.perDayFiles || today.bytes + bytes > GALLERY_LIMITS.perDayBytes) {
+      return c.json({ error: 'daily_limit' }, 429);
+    }
+    if (diskFull()) return c.json({ error: 'full' }, 503);
+    return c.json({ id: insertFile(db, { ...placement, ext, bytes, uploaderId }, now) });
+  });
+
+  /** The caller's own file. Somebody else's is answered like one that does not exist. */
+  const ownFile = (c: Context<AppEnv>): FileRow | null => {
+    const id = c.req.param('id')!;
+    const file = isFileId(id) ? getFile(db, id) : null;
+    return file?.uploader_id === c.get('userId') ? file : null;
+  };
+
+  // The files arriving now. In memory is enough: a restart ends their connections too.
+  const arriving = new Map<string, Readable>();
+
+  r.put('/:id/file', auth, async (c) => {
+    const file = ownFile(c);
+    if (!file) return c.json({ error: 'not_found' }, 404);
+    const { id, ext, bytes } = file;
+    if (file.state !== 'uploading') return c.json({ error: 'already_uploaded' }, 409);
+    if (arriving.has(id)) return c.json({ error: 'already_uploading' }, 409);
+    if (Number(c.req.header('content-length') ?? 0) > bytes) return c.json({ error: 'too_large' }, 413);
+    if (diskFull()) return c.json({ error: 'full' }, 503);
+
+    const body = bodyOf(c);
+    const original = files.original(id, ext);
+    const part = `${original}.part`;
+    let kept = false;
+    arriving.set(id, body);
+    try {
+      const got = await receive(body, part, file);
+      if ('error' in got) return c.json({ error: got.error }, got.error === 'too_large' ? 413 : 400);
+      await rename(part, original);
+      const state = settle(db, file, got.sha256, deps.now());
+      if (!state) return c.json({ error: 'not_found' }, 404);
+      kept = state === 'converting';
+      if (kept) {
+        // The row says converting and the original is there, so a file that is not queued now can be queued later.
+        await enqueue(config.gallery.queueDir, id, ext, original).catch((e: NodeJS.ErrnoException) => {
+          console.error(`Gallery file ${id} was not queued: ${e.code ?? 'unknown error'}`);
+        });
+      }
+      return c.json({ status: uploadStatus(state) });
+    } finally {
+      arriving.delete(id);
+      if (!kept) files.drop(id, 'all');
+    }
+  });
+
+  r.delete('/:id', auth, (c) => {
+    const file = ownFile(c);
+    if (!file) return c.json({ error: 'not_found' }, 404);
+    if (file.state !== 'uploading') return c.json({ error: 'already_uploaded' }, 409);
+    db.prepare('DELETE FROM gallery_files WHERE id = ?').run(file.id);
+    // Ends the PUT, which then clears up after itself. Left alone it could fill the disk with files no limit counts.
+    arriving.get(file.id)?.destroy();
+    return c.json({ ok: true });
+  });
+
+  return r;
+}

@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'vitest';
+import { sha256Hex } from '../auth/tokens';
 import { createUser } from '../auth/users';
 import type { Db } from '../db/db';
 import { testDeps } from '../test-helpers';
-import { hasUcsdAccess, isOwner } from './access';
+import { hasUcsdAccess, identityHashes, isBanned, isOwner } from './access';
 
 const now = new Date('2026-01-15T12:00:00.000Z');
 
@@ -116,5 +117,28 @@ describe('isOwner', () => {
   test('nobody is the owner when no address is configured', () => {
     const { db, config, id } = account('owner@ucsd.edu');
     expect(isOwner(db, id, { ...config, gallery: { ...config.gallery, ownerEmail: '' } })).toBe(false);
+  });
+});
+
+describe('identityHashes', () => {
+  test('one hash for the address and one for each Google identity the account has', () => {
+    const { db, id } = account('Someone@Gmail.com');
+    const address = sha256Hex('email:someone@gmail.com');
+    expect(identityHashes(db, id)).toEqual([address]);
+    db.prepare("UPDATE users SET google_sub = '11', ucsd_sub = '22' WHERE id = ?").run(id);
+    expect(identityHashes(db, id)).toEqual([address, sha256Hex('google:11'), sha256Hex('google:22')]);
+    expect(identityHashes(db, 'nobody')).toEqual([]);
+  });
+
+  test('an account is banned when any one of them is on the list', () => {
+    const { db, id } = account();
+    db.prepare("UPDATE users SET google_sub = '11', ucsd_sub = '22' WHERE id = ?").run(id);
+    expect(isBanned(db, id)).toBe(false);
+    for (const who of ['email:someone@gmail.com', 'google:11', 'google:22']) {
+      db.prepare('DELETE FROM gallery_banned').run();
+      db.prepare('INSERT INTO gallery_banned (who_sha256, created_at) VALUES (?, ?)').run(sha256Hex(who), now.toISOString());
+      expect(isBanned(db, id), who).toBe(true);
+    }
+    expect(isBanned(db, 'nobody')).toBe(false);
   });
 });

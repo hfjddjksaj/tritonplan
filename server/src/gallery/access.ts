@@ -1,15 +1,18 @@
+import { sha256Hex } from '../auth/tokens';
+import { normalizeEmail } from '../auth/users';
 import type { Config } from '../config';
 import type { Db } from '../db/db';
 
 interface Account {
   email: string;
   email_verified: 0 | 1;
+  google_sub: string | null;
   ucsd_ok_at: string | null;
   ucsd_sub: string | null;
 }
 
 const account = (db: Db, userId: string) =>
-  db.prepare('SELECT email, email_verified, ucsd_ok_at, ucsd_sub FROM users WHERE id = ?').get(userId) as Account | undefined;
+  db.prepare('SELECT email, email_verified, google_sub, ucsd_ok_at, ucsd_sub FROM users WHERE id = ?').get(userId) as Account | undefined;
 
 const nonEmptyArray = (v: unknown) => Array.isArray(v) && v.length > 0;
 
@@ -50,4 +53,18 @@ export function isOwner(db: Db, userId: string, cfg: Config): boolean {
   const user = account(db, userId);
   // Verified only: anyone can sign up with the owner's address before confirming it.
   return !!owner && !!user?.email_verified && user.email.toLowerCase() === owner;
+}
+
+/** What a ban is kept under. Hashes of who the person is, not of the account, so a new account does not lift it. */
+export function identityHashes(db: Db, userId: string): string[] {
+  const user = account(db, userId);
+  if (!user) return [];
+  const email = normalizeEmail(user.email);
+  const subs = [user.google_sub, user.ucsd_sub].filter((sub) => sub !== null);
+  return [...(email ? [`email:${email}`] : []), ...subs.map((sub) => `google:${sub}`)].map(sha256Hex);
+}
+
+export function isBanned(db: Db, userId: string): boolean {
+  const banned = db.prepare('SELECT 1 FROM gallery_banned WHERE who_sha256 = ?');
+  return identityHashes(db, userId).some((hash) => banned.get(hash) !== undefined);
 }

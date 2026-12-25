@@ -1,0 +1,701 @@
+import { fork } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { once } from 'node:events';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { Agent, request, type IncomingMessage, type Server } from 'node:http';
+import { connect, type AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { serve } from '@hono/node-server';
+import { GALLERY_LIMITS } from '@triton/shared';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { createApp, type Deps } from '../app';
+import { createSession } from '../auth/sessions';
+import { sha256Hex } from '../auth/tokens';
+import { createUser } from '../auth/users';
+import { openDb } from '../db/db';
+import { testDeps } from '../test-helpers';
+import { galleryFiles } from './files';
+import { getFile, setState, type GalleryState } from './store';
+import { uploadStatus } from './upload-routes';
+
+const ORIGIN = 'https://tritonplan.cn';
+const start = new Date('2026-01-15T12:00:00.000Z');
+const HOUR = 3_600_000;
+
+let dir: string;
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'tp-upload-'));
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+const MAGIC = { pdf: '%PDF-1.7\n', docx: 'PK\x03\x04', pptx: 'PK\x03\x04', doc: '\xD0\xCF\x11\xE0', ppt: '\xD0\xCF\x11\xE0' };
+/** A file of `bytes` bytes that starts the way its kind does. */
+const fileOf = (ext: keyof typeof MAGIC, bytes = 5000, fill = 'a') => {
+  const file = Buffer.alloc(bytes, fill);
+  file.write(MAGIC[ext], 'latin1');
+  return file;
+};
+
+function setup(over: Partial<Deps> = {}) {
+  const clock = { t: start };
+  const base = testDeps();
+  const queueDir = join(dir, 'queue');
+  const filesDir = join(dir, 'files');
+  const deps = testDeps({
+    now: () => clock.t,
+    config: { ...base.config, gallery: { ...base.config.gallery, filesDir, queueDir } },
+    ...over,
+  });
+  const app = createApp(deps);
+  const signIn = (email: string) => {
+    const { id } = createUser(deps.db, { email, verified: true }, clock.t);
+    return { id, email, cookie: `tp_session=${createSession(deps.db, id, clock.t)}` };
+  };
+  const me = signIn('me@ucsd.edu');
+  const form = {
+    course: 'math-020d', quarter: 'WI26', kind: 'syllabus', instructors: ['Doe, Jane'], title: null,
+    fileName: 'My name - Syllabus.PDF', bytes: 5000, newCourse: true,
+  };
+  const create = (fields: object | string = {}, who: { cookie: string } | null = me) =>
+    app.request('/api/gallery/uploads', {
+      method: 'POST',
+      headers: { Origin: ORIGIN, 'Content-Type': 'application/json', ...(who && { Cookie: who.cookie }) },
+      body: typeof fields === 'string' ? fields : JSON.stringify({ ...form, ...fields }),
+    });
+  const created = async (fields: object = {}, who = me) => {
+    const res = await create(fields, who);
+    expect(res.status).toBe(200);
+    return ((await res.json()) as { id: string }).id;
+  };
+  const put = (id: string, body: Buffer | ReadableStream | null, who = me, headers: Record<string, string> = {}) =>
+    app.request(`/api/gallery/uploads/${id}/file`, {
+      method: 'PUT',
+      headers: { Origin: ORIGIN, 'Content-Type': 'application/octet-stream', Cookie: who.cookie, ...headers },
+      body,
+      duplex: 'half',
+    } as RequestInit);
+  const remove = (id: string, who = me) =>
+    app.request(`/api/gallery/uploads/${id}`, {
+      method: 'DELETE',
+      headers: { Origin: ORIGIN, 'Content-Type': 'application/json', Cookie: who.cookie },
+    });
+  /** Uploads a file and puts it straight into `state`, as the pipeline would later. */
+  const stored = async (state: GalleryState, body: Buffer, fields: object = {}) => {
+    const id = await created({ bytes: body.length, ...fields });
+    expect((await put(id, body)).status).toBe(200);
+    expect(setState(deps.db, id, ['converting'], state, { pages: 1 }, clock.t)).toBe(true);
+    return id;
+  };
+  const row = (id: string) => getFile(deps.db, id);
+  const onDisk = (id: string) => (existsSync(join(filesDir, id)) ? readdirSync(join(filesDir, id)) : []);
+  const queued = () => (existsSync(join(queueDir, 'in')) ? readdirSync(join(queueDir, 'in')) : []);
+  const print = (id: string) => (deps.db.prepare('SELECT sha256 FROM gallery_prints WHERE file_id = ?').get(id) as { sha256: string } | undefined)?.sha256;
+  return { deps, app, clock, signIn, me, create, created, put, remove, stored, row, onDisk, queued, print, files: galleryFiles(filesDir), queueDir };
+}
+
+const answer = async (res: Response | Promise<Response>) => [(await res).status, await (await res).json()];
+
+/** A request body handed over by hand, a piece at a time. */
+function byHand() {
+  let controller!: ReadableStreamDefaultController<Uint8Array>;
+  const body = new ReadableStream<Uint8Array>({ start: (c) => void (controller = c) });
+  return {
+    body,
+    push: (piece: Buffer) => controller.enqueue(piece),
+    end: () => controller.close(),
+    fail: () => controller.error(new Error('connection lost')),
+  };
+}
+
+function pool(db: Deps['db'], userId: string, courseId: string, data: string) {
+  db.prepare('INSERT INTO pool_courses (user_id, course_id, data, updated_at) VALUES (?, ?, ?, ?)').run(userId, courseId, data, start.toISOString());
+}
+
+describe('announcing an upload', () => {
+  test('stores the cleaned labels and answers with the id alone', async () => {
+    const { create, row, me } = setup();
+    const res = await create({ kind: 'slides', title: '  Week 1 \t Intro ', fileName: 'x.pptx', instructors: ['Doe, Jane', 'Jane Q. Doe', 'Leo Porter'] });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { id: string };
+    expect(Object.keys(body)).toEqual(['id']);
+    expect(row(body.id)).toMatchObject({
+      course: 'MATH 20D', quarter: 'WI26', kind: 'slides', title: 'Week 1 Intro', state: 'uploading', ext: 'pptx', bytes: 5000,
+      uploader_id: me.id, instructors: [{ key: 'jane doe', name: 'Jane Doe' }, { key: 'leo porter', name: 'Leo Porter' }],
+    });
+  });
+
+  test('the file name is not kept anywhere', async () => {
+    const { deps, created } = setup();
+    await created();
+    expect(JSON.stringify(deps.db.prepare('SELECT * FROM gallery_files').all())).not.toContain('My name');
+  });
+
+  test('needs a session, then UCSD access; the owner needs no more than being the owner', async () => {
+    const { deps, create, signIn } = setup();
+    expect(await answer(create({}, null))).toEqual([401, { error: 'unauthorized' }]);
+    const gmail = signIn('someone@gmail.com');
+    expect(await answer(create({}, gmail))).toEqual([403, { error: 'ucsd_only' }]);
+    deps.config.gallery.ownerEmail = gmail.email;
+    expect((await create({}, gmail)).status).toBe(200);
+  });
+
+  test.each(['email:me@ucsd.edu', 'google:11', 'google:22'])('%s on the banned list turns uploads off, also for the account made again', async (who) => {
+    const { deps, create, signIn, me } = setup();
+    const link = (id: string) => deps.db.prepare("UPDATE users SET google_sub = '11', ucsd_sub = '22' WHERE id = ?").run(id);
+    link(me.id);
+    expect((await create()).status).toBe(200);
+    deps.db.prepare('INSERT INTO gallery_banned (who_sha256, created_at) VALUES (?, ?)').run(sha256Hex(who), start.toISOString());
+    // Before the body is looked at.
+    expect(await answer(create('not json'))).toEqual([403, { error: 'uploads_off' }]);
+    deps.db.prepare('DELETE FROM users WHERE id = ?').run(me.id);
+    const again = signIn('me@ucsd.edu');
+    link(again.id);
+    expect(await answer(create({}, again))).toEqual([403, { error: 'uploads_off' }]);
+    expect((await create({}, signIn('other@ucsd.edu'))).status).toBe(200);
+  });
+
+  test.each<[string, object | string, number, string]>([
+    ['a course that is none', { course: 'nonsense' }, 400, 'bad_course'],
+    ['a quarter that is none', { quarter: 'WI2026' }, 400, 'bad_quarter'],
+    ['a quarter too far ahead', { quarter: 'WI28' }, 400, 'bad_quarter'],
+    ['no instructor', { instructors: [] }, 400, 'bad_instructor'],
+    ['five instructors', { instructors: ['A Aa', 'B Bb', 'C Cc', 'D Dd', 'E Ee'] }, 400, 'bad_instructor'],
+    ['an instructor that is no name', { instructors: ['Jane Doe', 'http://x'] }, 400, 'bad_instructor'],
+    ['slides without a title', { kind: 'slides' }, 400, 'title_required'],
+    ['slides with a blank title', { kind: 'slides', title: ' \t ' }, 400, 'title_required'],
+    ['a title over 80 characters', { kind: 'slides', title: 'x'.repeat(81) }, 400, 'bad_title'],
+    ['a title with a control character', { kind: 'slides', title: 'Week\u00001' }, 400, 'bad_title'],
+    ['a Keynote file', { fileName: 'x.key' }, 400, 'bad_type'],
+    ['a deck with macros', { fileName: 'x.pptm' }, 400, 'bad_type'],
+    ['a name without an extension', { fileName: 'syllabus' }, 400, 'bad_type'],
+    ['a file over the cap', { bytes: 300_000_001 }, 413, 'too_large'],
+    ['an unknown course', { newCourse: false }, 409, 'unknown_course'],
+    ['no course field', { course: undefined }, 400, 'invalid_request'],
+    ['a kind that does not exist', { kind: 'exam' }, 400, 'invalid_request'],
+    ['instructors that are no list', { instructors: 'Jane Doe' }, 400, 'invalid_request'],
+    ['an empty file', { bytes: 0 }, 400, 'invalid_request'],
+    ['half a byte', { bytes: 1.5 }, 400, 'invalid_request'],
+    ['a body that is no object', '[]', 400, 'invalid_request'],
+    ['a body that is no JSON', '{', 400, 'invalid_request'],
+    ['a body over 16 KB', { pad: 'x'.repeat(16 * 1024) }, 413, 'too_large'],
+  ])('refuses %s', async (_, fields, status, error) => {
+    const { deps, create } = setup();
+    expect(await answer(create(fields))).toEqual([status, { error }]);
+    expect(deps.db.prepare('SELECT COUNT(*) AS n FROM gallery_files').get()).toEqual({ n: 0 });
+  });
+
+  test('says the first thing that is wrong, in the order of the form', async () => {
+    const { create } = setup({ freeBytes: () => 0 });
+    const wrong: [string, object][] = [
+      ['bad_course', { course: '' }],
+      ['bad_quarter', { quarter: '' }],
+      ['bad_instructor', { instructors: [''] }],
+      ['title_required', { kind: 'slides', title: '' }],
+      ['bad_type', { fileName: '' }],
+      ['too_large', { bytes: 1e9 }],
+      ['unknown_course', { newCourse: false }],
+      ['full', {}],
+    ];
+    for (let i = 0; i < wrong.length; i++) {
+      const fields = Object.assign({}, ...wrong.slice(i).map(([, f]) => f));
+      expect(await (await create(fields)).json()).toEqual({ error: wrong[i]![0] });
+    }
+  });
+
+  test('five spellings of four people are four people', async () => {
+    const { created, row } = setup();
+    const id = await created({ instructors: ['Jane Doe', 'Amy Adams', 'DOE, JANE', 'Leo Porter', 'Zed Young'] });
+    expect(row(id)!.instructors.map((i) => i.name)).toEqual(['Jane Doe', 'Amy Adams', 'Leo Porter', 'Zed Young']);
+  });
+
+  test('a syllabus never has a title, whatever was sent', async () => {
+    const { created, row } = setup();
+    for (const title of ['My title', 'x'.repeat(500), undefined]) expect(row(await created({ title }))!.title).toBeNull();
+  });
+
+  test('takes 60 files in 24 hours from one account', async () => {
+    const { clock, create, created, signIn } = setup();
+    for (let i = 0; i < 60; i++) await created();
+    expect(await answer(create())).toEqual([429, { error: 'daily_limit' }]);
+    expect((await create({}, signIn('other@ucsd.edu'))).status).toBe(200);
+    clock.t = new Date(start.getTime() + 24 * HOUR - 1);
+    expect((await create()).status).toBe(429);
+    clock.t = new Date(start.getTime() + 24 * HOUR);
+    expect((await create()).status).toBe(200);
+  });
+
+  test('takes 6 GB in 24 hours from one account, and says so before saying the disk is full', async () => {
+    const free = { bytes: 40e9 };
+    const { create, created } = setup({ freeBytes: () => free.bytes });
+    for (let i = 0; i < 20; i++) await created({ bytes: 299_999_999 });
+    expect((await create({ bytes: 21 })).status).toBe(429);
+    await created({ bytes: 20 });
+    free.bytes = 0;
+    expect(await answer(create({ bytes: 1 }))).toEqual([429, { error: 'daily_limit' }]);
+  });
+
+  test('takes nothing when the disk has less than the minimum free', async () => {
+    const free = { bytes: GALLERY_LIMITS.minFreeBytes - 1 };
+    const { create } = setup({ freeBytes: () => free.bytes });
+    expect(await answer(create())).toEqual([503, { error: 'full' }]);
+    free.bytes += 1;
+    expect((await create()).status).toBe(200);
+  });
+});
+
+describe('which courses are known', () => {
+  const asked = { newCourse: undefined };
+
+  test("a course in anybody's pool is, however its code is written", async () => {
+    const { deps, create, signIn } = setup();
+    pool(deps.db, signIn('other@ucsd.edu').id, 'a', JSON.stringify({ courseCode: 'MATH-020D' }));
+    expect((await create(asked)).status).toBe(200);
+    expect(await answer(create({ ...asked, course: 'MATH 20E' }))).toEqual([409, { error: 'unknown_course' }]);
+    expect((await create({ course: 'MATH 20E', newCourse: true })).status).toBe(200);
+  });
+
+  test('the course of a shown file is, that of any other file is not', async () => {
+    const { create, stored } = setup();
+    await stored('held', fileOf('pdf'), { course: 'CSE 12' });
+    await stored('shown', fileOf('pdf', 5001), { course: 'CSE 15L' });
+    expect((await create({ ...asked, course: 'CSE 12' })).status).toBe(409);
+    expect((await create({ ...asked, course: 'CSE 15L' })).status).toBe(200);
+  });
+
+  test('a document no JSON function can read does not hide the others', async () => {
+    const { deps, create, signIn } = setup();
+    const other = signIn('other@ucsd.edu').id;
+    const hostile = [
+      `{"courseCode":"MATH 1","x":${'['.repeat(100_000)}${']'.repeat(100_000)}}`, 'not json', '', 'null', '[]', '"MATH 1"',
+      '{"courseCode":5}', '{"courseCode":9007199254740992}', '{"courseCode":{"a":1}}', '{"courseCode":null}', `{"courseCode":"${'x'.repeat(100_000)}"}`,
+    ];
+    hostile.forEach((data, i) => pool(deps.db, other, `a${i}`, data));
+    // More than one page of documents, with the one that counts at the end.
+    for (let i = 0; i < 500; i++) pool(deps.db, other, `b${i}`, JSON.stringify({ courseCode: `CSE-${i + 1}` }));
+    pool(deps.db, other, 'z', JSON.stringify({ courseCode: 'MATH-020D' }));
+    expect((await create(asked)).status).toBe(200);
+    expect((await create({ ...asked, course: 'CSE 500' })).status).toBe(200);
+    expect((await create({ ...asked, course: 'CSE 501' })).status).toBe(409);
+  });
+
+  test('the list is read once an hour', async () => {
+    const { deps, clock, create, me } = setup();
+    expect((await create(asked)).status).toBe(409);
+    pool(deps.db, me.id, 'a', JSON.stringify({ courseCode: 'MATH-020D' }));
+    clock.t = new Date(start.getTime() + HOUR - 1);
+    expect((await create(asked)).status).toBe(409);
+    clock.t = new Date(start.getTime() + HOUR);
+    expect((await create(asked)).status).toBe(200);
+  });
+});
+
+describe('sending the file', () => {
+  test.each(['pdf', 'doc', 'docx', 'ppt', 'pptx'] as const)('a .%s is stored, printed and handed to the converter', async (ext) => {
+    const { created, put, row, onDisk, queued, print, files, queueDir } = setup();
+    const file = fileOf(ext, 200_000);
+    const id = await created({ fileName: `x.${ext}`, bytes: file.length });
+    expect(await answer(put(id, file))).toEqual([200, { status: 'working' }]);
+    expect(row(id)).toMatchObject({ state: 'converting', ext, bytes: file.length });
+    expect(onDisk(id)).toEqual([`original.${ext}`]);
+    expect(readFileSync(files.original(id, ext)).equals(file)).toBe(true);
+    expect(print(id)).toBe(createHash('sha256').update(file).digest('hex'));
+    expect(queued()).toEqual([`${id}.${ext}`]);
+    expect(readFileSync(join(queueDir, 'in', `${id}.${ext}`)).equals(file)).toBe(true);
+  });
+
+  test('to an id of another account, or to none, is 404', async () => {
+    const { created, put, remove, signIn, row } = setup();
+    const id = await created();
+    const other = signIn('other@ucsd.edu');
+    expect(await answer(put(id, fileOf('pdf'), other))).toEqual([404, { error: 'not_found' }]);
+    expect(await answer(remove(id, other))).toEqual([404, { error: 'not_found' }]);
+    expect(await answer(put('1b4e28ba-2fa1-41d2-883f-0016d3cca427', fileOf('pdf')))).toEqual([404, { error: 'not_found' }]);
+    expect(await answer(remove('nonsense'))).toEqual([404, { error: 'not_found' }]);
+    expect(row(id)!.state).toBe('uploading');
+  });
+
+  test('a body longer than announced is 413 at the byte too many, one shorter is 400; both leave nothing and may be sent again', async () => {
+    const { created, put, row, onDisk } = setup();
+    const id = await created();
+    const long = byHand();
+    const refused = put(id, long.body);
+    long.push(fileOf('pdf', 5000));
+    long.push(Buffer.from('x')); // and never ends
+    expect(await answer(refused)).toEqual([413, { error: 'too_large' }]);
+    expect(onDisk(id)).toEqual([]);
+    // Said before a byte is read when the length is known.
+    expect(await answer(put(id, byHand().body, undefined, { 'Content-Length': '5001' }))).toEqual([413, { error: 'too_large' }]);
+    for (const body of [fileOf('pdf', 4999), Buffer.alloc(0), null]) {
+      expect(await answer(put(id, body))).toEqual([400, { error: 'incomplete' }]);
+      expect(onDisk(id)).toEqual([]);
+    }
+    expect(row(id)!.state).toBe('uploading');
+    expect((await put(id, fileOf('pdf', 5000))).status).toBe(200);
+  });
+
+  test('a connection that breaks leaves nothing and the file may be sent again', async () => {
+    const { created, put, row, onDisk } = setup();
+    const id = await created();
+    const sending = byHand();
+    const res = put(id, sending.body);
+    sending.push(fileOf('pdf', 4000));
+    await vi.waitFor(() => expect(onDisk(id)).toEqual(['original.pdf.part']));
+    sending.fail();
+    expect(await answer(res)).toEqual([400, { error: 'incomplete' }]);
+    expect([onDisk(id), row(id)!.state]).toEqual([[], 'uploading']);
+    expect((await put(id, fileOf('pdf'))).status).toBe(200);
+  });
+
+  test('content that is not what the extension says is 400', async () => {
+    const { created, put, onDisk, row } = setup();
+    for (const [ext, body] of [
+      ['pdf', fileOf('docx')], ['pdf', Buffer.alloc(5000, 'x')], ['docx', fileOf('pdf')], ['pptx', fileOf('ppt')],
+      ['doc', fileOf('docx')], ['ppt', fileOf('pdf')], ['docx', Buffer.concat([Buffer.from(' '), fileOf('docx', 4999)])], ['pdf', Buffer.from('tiny')],
+    ] as const) {
+      const id = await created({ fileName: `x.${ext}`, bytes: body.length });
+      expect(await answer(put(id, body)), ext).toEqual([400, { error: 'bad_type' }]);
+      expect([onDisk(id), row(id)!.state]).toEqual([[], 'uploading']);
+    }
+  });
+
+  test('a PDF may start anywhere in the first 1024 bytes, also when they come one at a time', async () => {
+    const { created, put } = setup();
+    const at = (n: number) => {
+      const file = Buffer.alloc(5000, 'x');
+      file.write('%PDF-', n);
+      return file;
+    };
+    expect((await put(await created(), at(1019))).status).toBe(200);
+    expect((await put(await created(), at(1020))).status).toBe(400);
+    const bytewise = byHand();
+    const res = put(await created(), bytewise.body);
+    for (const byte of at(1019)) bytewise.push(Buffer.from([byte]));
+    bytewise.end();
+    expect((await res).status).toBe(200);
+  });
+
+  test('wrong content is refused on its first bytes, not at the end', async () => {
+    const { created, put } = setup();
+    const sending = byHand();
+    const res = put(await created({ bytes: 300_000_000 }), sending.body);
+    sending.push(Buffer.alloc(1024, 'x')); // and never ends
+    expect((await res).status).toBe(400);
+  });
+
+  test('one file is received once: 409 while it arrives and after', async () => {
+    const { created, put, row } = setup();
+    const id = await created();
+    const sending = byHand();
+    const first = put(id, sending.body);
+    expect(await answer(put(id, fileOf('pdf')))).toEqual([409, { error: 'already_uploading' }]);
+    sending.push(fileOf('pdf'));
+    sending.end();
+    expect((await first).status).toBe(200);
+    expect(await answer(put(id, fileOf('pdf')))).toEqual([409, { error: 'already_uploaded' }]);
+    expect(row(id)!.state).toBe('converting');
+  });
+
+  test('free space is looked at again', async () => {
+    const free = { bytes: 40e9 };
+    const { created, put, row } = setup({ freeBytes: () => free.bytes });
+    const id = await created();
+    free.bytes = GALLERY_LIMITS.minFreeBytes - 1;
+    expect(await answer(put(id, fileOf('pdf')))).toEqual([503, { error: 'full' }]);
+    expect(row(id)!.state).toBe('uploading');
+  });
+
+  test('an account deleted meanwhile does not stop its file', async () => {
+    const { deps, created, put, me, row, queued } = setup();
+    const id = await created();
+    const sending = byHand();
+    const res = put(id, sending.body);
+    sending.push(fileOf('pdf', 4000));
+    deps.db.prepare('DELETE FROM users WHERE id = ?').run(me.id);
+    sending.push(Buffer.alloc(1000));
+    sending.end();
+    expect(await answer(res)).toEqual([200, { status: 'working' }]);
+    expect(row(id)).toMatchObject({ state: 'converting', uploader_id: null });
+    expect(queued()).toEqual([`${id}.pdf`]);
+  });
+
+  test('a queue that cannot take the file is logged by id, and the upload stands', async () => {
+    const { created, put, row, onDisk, queueDir, me } = setup();
+    writeFileSync(queueDir, 'a file where the directory should be');
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const id = await created();
+    expect(await answer(put(id, fileOf('pdf')))).toEqual([200, { status: 'working' }]);
+    expect(row(id)!.state).toBe('converting');
+    expect(onDisk(id)).toEqual(['original.pdf']);
+    expect(log).toHaveBeenCalledTimes(1);
+    const line = String(log.mock.calls[0]);
+    expect(line).toContain(id);
+    for (const secret of [me.id, me.email, 'My name', dir]) expect(line).not.toContain(secret);
+    log.mockRestore();
+  });
+});
+
+describe('a file whose bytes are already here', () => {
+  test('in the same place: merged at once, the shown one gains the new instructor', async () => {
+    const { created, put, stored, row, onDisk, queued, print } = setup();
+    const file = fileOf('pdf');
+    const shown = await stored('shown', file, { instructors: ['Jane Doe'] });
+    const queuedBefore = queued();
+    const id = await created({ instructors: ['Leo Porter', 'Jane Q. Doe'] });
+    expect(await answer(put(id, file))).toEqual([200, { status: 'done' }]);
+    expect(row(id)).toMatchObject({ state: 'merged', merged_into: shown, reason: null });
+    expect(row(shown)!.instructors.map((i) => i.name)).toEqual(['Jane Doe', 'Leo Porter']);
+    expect(onDisk(id)).toEqual([]);
+    expect(print(id)).toBe(print(shown));
+    expect(queued()).toEqual(queuedBefore);
+    expect(onDisk(shown)).toEqual(['original.pdf']);
+  });
+
+  test.each<[string, GalleryState, object]>([
+    ['another quarter', 'shown', { quarter: 'FA25' }],
+    ['another course', 'shown', { course: 'CSE 12' }],
+    ['another kind', 'shown', { kind: 'slides', title: 'Week 1' }],
+    ['nobody in common', 'shown', { instructors: ['Leo Porter'] }],
+    ['a file that is not shown', 'held', {}],
+  ])('%s: a file of its own', async (_, state, fields) => {
+    const { created, put, stored, row } = setup();
+    const file = fileOf('pdf');
+    const first = await stored(state, file);
+    const id = await created(fields);
+    expect(await answer(put(id, file))).toEqual([200, { status: 'working' }]);
+    expect(row(id)).toMatchObject({ state: 'converting', merged_into: null });
+    expect(row(first)!.instructors).toHaveLength(1);
+  });
+
+  test('taken down anywhere: refused, even when it is also shown in this place', async () => {
+    const { created, put, stored, row, onDisk, print } = setup();
+    const file = fileOf('pdf');
+    const shown = await stored('shown', file);
+    await stored('blocked', file, { course: 'CSE 12', instructors: ['Leo Porter'] });
+    const id = await created({ instructors: ['Jane Doe', 'Amy Adams'] });
+    expect(await answer(put(id, file))).toEqual([200, { status: 'refused' }]);
+    expect(row(id)).toMatchObject({ state: 'refused', reason: 'taken_down', merged_into: null });
+    expect(onDisk(id)).toEqual([]);
+    expect(print(id)).toBe(print(shown));
+    expect(row(shown)!.instructors).toHaveLength(1);
+  });
+});
+
+describe('giving an upload up', () => {
+  test('removes a file that has not arrived, and only such a one', async () => {
+    const { created, put, remove, row, onDisk } = setup();
+    const id = await created();
+    expect(await answer(remove(id))).toEqual([200, { ok: true }]);
+    expect(row(id)).toBeNull();
+    expect((await put(id, fileOf('pdf'))).status).toBe(404);
+    const sent = await created();
+    await put(sent, fileOf('pdf'));
+    expect(await answer(remove(sent))).toEqual([409, { error: 'already_uploaded' }]);
+    expect(onDisk(sent)).toEqual(['original.pdf']);
+  });
+
+  test('stops the file that is arriving', async () => {
+    const { created, put, remove, row, onDisk, queued } = setup();
+    const id = await created();
+    const sending = byHand();
+    const res = put(id, sending.body);
+    sending.push(fileOf('pdf', 4000)); // and then stalls
+    await vi.waitFor(() => expect(onDisk(id)).toEqual(['original.pdf.part']));
+    expect((await remove(id)).status).toBe(200);
+    expect((await res).status).toBe(400);
+    expect([row(id), onDisk(id), queued()]).toEqual([null, [], []]);
+  });
+});
+
+test('with the gallery off there is nothing to upload to', async () => {
+  const { deps, create, created, put, remove } = setup();
+  const id = await created();
+  deps.config.gallery.enabled = false;
+  for (const res of [create(), put(id, fileOf('pdf')), remove(id)]) expect(await answer(res)).toEqual([404, { error: 'not_found' }]);
+});
+
+test('uploadStatus names every state the uploader can meet', () => {
+  const states: GalleryState[] = ['uploading', 'converting', 'checking', 'held', 'asking', 'shown', 'merged', 'hidden', 'blocked', 'refused', 'failed'];
+  expect(states.map(uploadStatus)).toEqual([
+    'working', 'working', 'working', 'review', 'question', 'done', 'done', 'removed', 'removed', 'refused', 'failed',
+  ]);
+});
+
+describe('over a real connection', () => {
+  let server: Server | undefined;
+  afterEach(() => {
+    server?.closeAllConnections();
+    server?.close();
+  });
+
+  async function listening(over?: Partial<Deps>) {
+    const s = setup(over);
+    server = serve({ fetch: s.app.fetch, port: 0, hostname: '127.0.0.1' }) as Server;
+    await once(server, 'listening');
+    const port = (server.address() as AddressInfo).port;
+    const open = (id: string, headers: Record<string, string | number> = {}, agent?: Agent) =>
+      request({
+        port, method: 'PUT', path: `/api/gallery/uploads/${id}/file`, agent: agent ?? false,
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/octet-stream', Cookie: s.me.cookie, ...headers },
+      });
+    return { ...s, open, port };
+  }
+
+  async function read(res: IncomingMessage): Promise<unknown> {
+    let text = '';
+    for await (const d of res) text += d;
+    return JSON.parse(text);
+  }
+
+  test('a refusal reaches a client that is still sending, and the connection ends', async () => {
+    const { created, me, port } = await listening();
+    const chunked = (piece: Buffer) => Buffer.concat([Buffer.from(`${piece.length.toString(16)}\r\n`), piece, Buffer.from('\r\n')]);
+    const cases: [string, string, { cookie?: string; origin?: string; length?: number; first?: Buffer }][] = [
+      ['413 Payload Too Large', 'too_large', {}], // found out on the way
+      ['413 Payload Too Large', 'too_large', { length: 100_000_000 }],
+      ['400 Bad Request', 'bad_type', { first: Buffer.alloc(64_000, 'x') }],
+      ['403 Forbidden', 'forbidden', { origin: 'https://evil.com' }],
+      ['401 Unauthorized', 'unauthorized', { cookie: 'x=1' }],
+    ];
+    await Promise.all(cases.map(async ([status, error, { cookie = me.cookie, origin = ORIGIN, length, first = fileOf('pdf', 64_000) }]) => {
+      const id = await created({ bytes: 100_000 });
+      // A bare socket, which goes on sending whatever it is told.
+      const socket = connect(port, '127.0.0.1');
+      let answered = '';
+      let sentAfter = 0;
+      socket.on('error', () => {}).on('data', (d) => (answered += d));
+      const closed = new Promise((done) => socket.on('close', done));
+      const frame = length ? (piece: Buffer) => piece : chunked;
+      socket.write(
+        `PUT /api/gallery/uploads/${id}/file HTTP/1.1\r\nHost: x\r\nOrigin: ${origin}\r\nCookie: ${cookie}\r\n` +
+          `Content-Type: application/octet-stream\r\n${length ? `Content-Length: ${length}` : 'Transfer-Encoding: chunked'}\r\n\r\n`,
+      );
+      socket.write(frame(first));
+      const sending = setInterval(() => {
+        if (answered) sentAfter++;
+        socket.write(frame(Buffer.alloc(64_000)));
+      }, 10);
+      await closed;
+      clearInterval(sending);
+      expect(answered, error).toMatch(new RegExp(`^HTTP/1.1 ${status}\r\n`));
+      expect(answered.endsWith(`{"error":"${error}"}`), error).toBe(true);
+      expect(sentAfter, error).toBeGreaterThan(0);
+    }));
+  });
+
+  test('after a small refused file the same connection takes the next request', async () => {
+    const { created, open } = await listening();
+    const agent = new Agent({ keepAlive: true, maxSockets: 1 });
+    const send = async (id: string, body: Buffer) => {
+      const req = open(id, { 'Content-Length': body.length }, agent);
+      req.end(body);
+      const [res] = (await once(req, 'response')) as [IncomingMessage];
+      return [res.statusCode, await read(res), req.reusedSocket];
+    };
+    const size = 500_000;
+    const id = await created({ bytes: size });
+    expect(await send(id, Buffer.alloc(size, 'x'))).toEqual([400, { error: 'bad_type' }, false]);
+    expect(await send(id, fileOf('pdf', size))).toEqual([200, { status: 'working' }, true]);
+    agent.destroy();
+  });
+
+  test('a body that ends early is incomplete, and giving the upload up ends the one still arriving', async () => {
+    const { created, open, remove, onDisk, row } = await listening();
+    const id = await created();
+    const short = open(id);
+    short.end(fileOf('pdf', 4999));
+    const [res] = (await once(short, 'response')) as [IncomingMessage];
+    expect([res.statusCode, await read(res)]).toEqual([400, { error: 'incomplete' }]);
+
+    const stalled = open(id);
+    const ended = new Promise((done) => stalled.on('error', () => {}).on('close', done));
+    stalled.write(fileOf('pdf', 4000));
+    await vi.waitFor(() => expect(onDisk(id)).toEqual(['original.pdf.part']));
+    expect((await remove(id)).status).toBe(200);
+    await ended;
+    await vi.waitFor(() => expect(onDisk(id)).toEqual([]));
+    expect(row(id)).toBeNull();
+  });
+
+  test('a connection that is gone before the first byte is read does not keep the file taken', async () => {
+    let incoming: IncomingMessage | undefined;
+    // The last thing asked before the body: the connection goes while the partial file is being opened.
+    const { created, open, put } = await listening({
+      freeBytes: () => {
+        queueMicrotask(() => incoming?.destroy());
+        return 40e9;
+      },
+    });
+    const id = await created();
+    server!.on('request', (req) => void (incoming = req));
+    const req = open(id);
+    const ended = new Promise((done) => req.on('error', () => {}).on('close', done));
+    req.write(fileOf('pdf', 4000));
+    await ended;
+    await vi.waitFor(async () => expect((await put(id, fileOf('pdf'))).status).toBe(200));
+  });
+
+  test('a client that hangs up leaves nothing, and may send the file again', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { created, open, put, onDisk, row } = await listening();
+    const id = await created();
+    const req = open(id, { 'Content-Length': 5000 });
+    req.on('error', () => {});
+    req.write(fileOf('pdf', 4000));
+    await vi.waitFor(() => expect(onDisk(id)).toEqual(['original.pdf.part']));
+    req.destroy();
+    await vi.waitFor(() => expect(onDisk(id)).toEqual([]));
+    expect(row(id)!.state).toBe('uploading');
+    expect((await put(id, fileOf('pdf'))).status).toBe(200);
+    expect(log).not.toHaveBeenCalled();
+    log.mockRestore();
+  });
+});
+
+test('50 MB pass through the server in under 30 MB of memory', async () => {
+  // In a process of its own: the memory of the one running the tests moves by more than that by itself.
+  const dbPath = join(dir, 'test.db');
+  const db = openDb(dbPath);
+  const now = new Date();
+  const { id: userId } = createUser(db, { email: 'me@ucsd.edu', verified: true }, now);
+  const cookie = `tp_session=${createSession(db, userId, now)}`;
+  db.close();
+  const child = fork(join(import.meta.dirname, 'upload-memory.fixture.ts'), {
+    cwd: join(import.meta.dirname, '../..'),
+    execArgv: ['--import', 'tsx'],
+    stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
+    env: {
+      ...process.env, TP_ORIGIN: ORIGIN, TP_DB_PATH: dbPath, TP_MAIL_TRANSPORT: 'memory', TP_RMP_REFRESH: 'off', TP_PORT: '0',
+      TP_GALLERY: 'on', TP_GALLERY_DIR: join(dir, 'files'), TP_GALLERY_QUEUE: join(dir, 'queue'),
+    },
+  });
+  try {
+    const [{ port }] = (await once(child, 'message')) as [{ port: number }];
+    const base = `http://127.0.0.1:${port}/api/gallery/uploads`;
+    const headers = { Origin: ORIGIN, Cookie: cookie };
+    const bytes = 50_000_000;
+    const res = await fetch(base, {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ course: 'MATH 20D', quarter: 'WI26', kind: 'syllabus', instructors: ['Jane Doe'], fileName: 'x.pdf', bytes, newCourse: true }),
+    });
+    const { id } = (await res.json()) as { id: string };
+
+    child.send('watch');
+    const req = request({ port, method: 'PUT', path: `/api/gallery/uploads/${id}/file`, headers: { ...headers, 'Content-Type': 'application/octet-stream' } });
+    const response = once(req, 'response') as Promise<[IncomingMessage]>;
+    for (let sent = 0; sent < bytes; sent += 100_000) {
+      if (!req.write(sent ? Buffer.alloc(100_000) : fileOf('pdf', 100_000))) await once(req, 'drain');
+    }
+    req.end();
+    const [answered] = await response;
+    expect(answered.statusCode).toBe(200);
+    answered.resume();
+    child.send('report');
+    const [{ grownBy }] = (await once(child, 'message')) as [{ grownBy: number }];
+    expect(grownBy).toBeLessThan(30_000_000);
+  } finally {
+    child.kill();
+    await once(child, 'exit');
+  }
+}, 30_000);

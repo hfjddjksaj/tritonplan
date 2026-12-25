@@ -20,6 +20,8 @@ export interface Deps {
   mailer: Mailer;
   now: () => Date;
   fetch: typeof fetch;
+  /** Free space on the disk that holds the gallery's files. */
+  freeBytes: () => number;
 }
 
 /** Registers routes of its own on the app. */

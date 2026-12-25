@@ -1,12 +1,17 @@
+import { mkdirSync, statfsSync } from 'node:fs';
+import type { Server } from 'node:http';
 import { serve, type ServerType } from '@hono/node-server';
 import { createApp, type Deps, type Mount } from './app';
 import { assertArgon2Available } from './auth/passwords';
 import { loadConfig } from './config';
 import { openDb } from './db/db';
+import { limitRequestTime } from './http/request-time';
 import { createConsoleMailer, createMemoryMailer, type Mailer } from './mail/mailer';
 import { createResendMailer } from './mail/resend';
 import { startRmpRefresh } from './rmp/refresh';
 import { startSharedSweep } from './share/routes';
+
+const MINUTE = 60_000;
 
 export interface Running {
   server: ServerType;
@@ -34,13 +39,22 @@ export function start(extra?: (deps: Deps) => Mount | undefined): Running {
     }
   }
 
-  const deps: Deps = { db, config, mailer: buildMailer(), now: () => new Date(), fetch };
+  const { enabled, filesDir, queueDir } = config.gallery;
+  if (enabled) for (const dir of [filesDir, queueDir]) mkdirSync(dir, { recursive: true });
+  const freeBytes = () => {
+    const disk = statfsSync(filesDir);
+    return disk.bavail * disk.bsize;
+  };
+
+  const deps: Deps = { db, config, mailer: buildMailer(), now: () => new Date(), fetch, freeBytes };
   const app = createApp(deps, extra?.(deps));
   const stopRmp = config.rmpRefresh ? startRmpRefresh(deps) : () => {};
   const stopSweep = startSharedSweep(deps);
   const server = serve({ fetch: app.fetch, port: config.port, hostname: config.host }, (info) => {
     console.log(`TritonPlan API listening on ${info.address}:${info.port}`);
   });
+  // Five minutes is Node's own default. A 300 MB file from a dorm or a phone needs longer.
+  limitRequestTime(server as Server, { requestMs: 5 * MINUTE, uploadMs: 30 * MINUTE });
 
   // systemd sends SIGTERM on stop/restart: drain the listener, then close SQLite so WAL checkpoints cleanly.
   // The handler stays on until that is done, so a second signal mid-drain joins the shutdown under way instead
