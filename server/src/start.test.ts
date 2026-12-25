@@ -1,10 +1,16 @@
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { request, type IncomingMessage, type Server } from 'node:http';
+import { connect, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import type { Deps, Mount } from './app';
+import { createSession } from './auth/sessions';
+import { createUser } from './auth/users';
+import { openDb } from './db/db';
+import { getFile } from './gallery/store';
 import { start } from './start';
 
 let log: ReturnType<typeof vi.spyOn>;
@@ -112,4 +118,137 @@ test('the gallery directories are made when it is on, and free space is that of 
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+describe('stopping while requests are under way', () => {
+  const ORIGIN = 'http://localhost:5173';
+  let dir: string;
+  let error: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'tp-stop-'));
+    vi.stubEnv('TP_DB_PATH', join(dir, 'test.db'));
+    vi.stubEnv('TP_GALLERY', 'on');
+    vi.stubEnv('TP_GALLERY_DIR', join(dir, 'files'));
+    vi.stubEnv('TP_GALLERY_QUEUE', join(dir, 'queue'));
+    error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    // A write to the closed database would end up here.
+    expect(error).not.toHaveBeenCalled();
+    error.mockRestore();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  /** The server, and one announced upload of 5000 bytes. */
+  async function withUpload(mount?: Mount) {
+    let deps!: Deps;
+    const running = start((d) => {
+      deps = d;
+      d.freeBytes = () => 40e9;
+      return mount;
+    });
+    const base = await listening(running);
+    const { id: userId } = createUser(deps.db, { email: 'me@ucsd.edu', verified: true }, new Date());
+    const headers = { Origin: ORIGIN, Cookie: `tp_session=${createSession(deps.db, userId, new Date())}` };
+    const res = await fetch(`${base}/api/gallery/uploads`, {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ course: 'MATH 20D', quarter: 'WI26', kind: 'syllabus', instructors: ['Jane Doe'], fileName: 'x.pdf', bytes: 5000, newCourse: true }),
+    });
+    const { id } = (await res.json()) as { id: string };
+    const port = Number(new URL(base).port);
+    const path = `/api/gallery/uploads/${id}/file`;
+    return {
+      running, deps, port, path, headers: { ...headers, 'Content-Type': 'application/octet-stream', 'Content-Length': 5000 },
+      original: join(dir, 'files', id, 'original.pdf'),
+      /** The state in the database the server left behind. */
+      stateAfter: () => {
+        const db = openDb(join(dir, 'test.db'));
+        const state = getFile(db, id)!.state;
+        db.close();
+        return state;
+      },
+    };
+  }
+  const half = `%PDF-1.7${'x'.repeat(2992)}`;
+  /** Fails the test instead of hanging it when the server goes on waiting. */
+  const stopsSoon = async (running: ReturnType<typeof start>) => {
+    const outcome = await Promise.race([stopped(running).then(() => 'stopped'), sleep(1000, 'still waiting')]);
+    if (outcome !== 'stopped') (running.server as Server).closeAllConnections();
+    expect(outcome).toBe('stopped');
+  };
+
+  test('an upload still arriving is ended at once and may be sent again later', async () => {
+    const { running, port, path, headers, original, stateAfter } = await withUpload();
+    const req = request({ port, method: 'PUT', path, headers });
+    const closed = new Promise((done) => req.on('error', () => {}).on('close', done));
+    req.write(half);
+    await vi.waitFor(() => expect(existsSync(`${original}.part`)).toBe(true));
+    await stopsSoon(running);
+    // Gone by the time the shutdown is over, because the process ends then.
+    expect(existsSync(join(original, '..'))).toBe(false);
+    expect(stateAfter()).toBe('uploading');
+    await closed;
+  });
+
+  test('an upload that begins during the shutdown is ended too; the ordinary request before it is answered', async () => {
+    const { running, port, path, headers, stateAfter } = await withUpload((app) => {
+      app.get('/api/hooks/slow', async (c) => {
+        await sleep(100);
+        return c.text('done');
+      });
+    });
+    const socket = connect(port, '127.0.0.1');
+    let answered = '';
+    socket.on('error', () => {}).on('data', (d) => {
+      answered += d;
+      // On the connection the server has kept open for the answer.
+      const lines = Object.entries(headers).map(([name, value]) => `${name}: ${value}\r\n`).join('');
+      socket.write(`PUT ${path} HTTP/1.1\r\nHost: x\r\n${lines}\r\n${half}`);
+    });
+    socket.write('GET /api/hooks/slow HTTP/1.1\r\nHost: x\r\n\r\n');
+    await sleep(30);
+    await stopsSoon(running);
+    expect(answered).toMatch(/^HTTP\/1.1 200 OK\r\n[^]*done$/);
+    expect(stateAfter()).toBe('uploading');
+  });
+
+  test('an upload that has arrived whole is recorded, queued and answered', async () => {
+    const { running, deps, port, path, headers, original, stateAfter } = await withUpload();
+    let stopping: Promise<void> | undefined;
+    // Asked for the time between the file's arrival and its record.
+    deps.now = () => {
+      if (existsSync(original)) stopping ??= stopped(running);
+      return new Date();
+    };
+    const req = request({ port, method: 'PUT', path, headers, agent: false });
+    req.end(half.padEnd(5000));
+    const [res] = (await once(req, 'response')) as [IncomingMessage];
+    res.resume();
+    expect(res.statusCode).toBe(200);
+    expect(stopping).toBeDefined();
+    await stopping;
+    expect(stateAfter()).toBe('converting');
+    expect(existsSync(original)).toBe(true);
+    expect(readdirSync(join(dir, 'queue', 'in'))).toHaveLength(1);
+  });
+
+  test('the database stays open for a request whose client has hung up', async () => {
+    const wrote = vi.fn();
+    const { running, deps, port } = await withUpload((app) => {
+      app.get('/api/hooks/slow', async (c) => {
+        await sleep(200);
+        deps.db.prepare('SELECT 1').get();
+        wrote();
+        return c.text('done');
+      });
+    });
+    const req = request({ port, path: '/api/hooks/slow' });
+    req.on('error', () => {});
+    req.end();
+    await sleep(50);
+    req.destroy();
+    await stopsSoon(running);
+    expect(wrote).toHaveBeenCalled();
+  });
 });

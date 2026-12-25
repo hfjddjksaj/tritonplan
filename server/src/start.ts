@@ -5,7 +5,7 @@ import { createApp, type Deps, type Mount } from './app';
 import { assertArgon2Available } from './auth/passwords';
 import { loadConfig } from './config';
 import { openDb } from './db/db';
-import { limitRequestTime } from './http/request-time';
+import { limitRequestTime, trackUploads } from './http/request-time';
 import { createConsoleMailer, createMemoryMailer, type Mailer } from './mail/mailer';
 import { createResendMailer } from './mail/resend';
 import { startRmpRefresh } from './rmp/refresh';
@@ -15,7 +15,7 @@ const MINUTE = 60_000;
 
 export interface Running {
   server: ServerType;
-  /** Drains the listener, then closes the database; `done` is called once both are shut. */
+  /** Ends uploads still arriving, drains the listener, then closes the database; `done` is called once both are shut. */
   stop(done?: () => void): void;
 }
 
@@ -50,13 +50,26 @@ export function start(extra?: (deps: Deps) => Mount | undefined): Running {
   const app = createApp(deps, extra?.(deps));
   const stopRmp = config.rmpRefresh ? startRmpRefresh(deps) : () => {};
   const stopSweep = startSharedSweep(deps);
-  const server = serve({ fetch: app.fetch, port: config.port, hostname: config.host }, (info) => {
+  // A client that hangs up ends its connection but not the work begun for it, so the shutdown waits for these too.
+  const answering = new Set<Promise<Response>>();
+  const answer = (...request: Parameters<typeof app.fetch>) => {
+    const res = app.fetch(...request);
+    if (res instanceof Promise) {
+      const done = () => answering.delete(res);
+      answering.add(res);
+      res.then(done, done);
+    }
+    return res;
+  };
+  const server = serve({ fetch: answer, port: config.port, hostname: config.host }, (info) => {
     console.log(`TritonPlan API listening on ${info.address}:${info.port}`);
   });
   // Five minutes is Node's own default. A 300 MB file from a dorm or a phone needs longer.
   limitRequestTime(server as Server, { requestMs: 5 * MINUTE, uploadMs: 30 * MINUTE });
+  const endUploads = trackUploads(server as Server);
 
   // systemd sends SIGTERM on stop/restart: drain the listener, then close SQLite so WAL checkpoints cleanly.
+  // Uploads are not waited for. They can take half an hour, and nobody else is served meanwhile.
   // The handler stays on until that is done, so a second signal mid-drain joins the shutdown under way instead
   // of ending the process before the database is closed.
   const onTerm = () => stop(() => process.exit(0));
@@ -65,7 +78,9 @@ export function start(extra?: (deps: Deps) => Mount | undefined): Running {
     shutdown ??= new Promise<void>((finished) => {
       stopRmp();
       stopSweep();
-      server.close(() => {
+      endUploads();
+      server.close(async () => {
+        await Promise.allSettled(answering);
         db.close();
         process.off('SIGTERM', onTerm);
         finished();
