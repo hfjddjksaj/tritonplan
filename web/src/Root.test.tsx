@@ -16,6 +16,7 @@ import { encodePlan, planToMirrorHash } from './lib/share';
 import { OLD_SITE_ORIGIN } from './lib/site';
 import { TSS_HOME_URL } from './lib/tss';
 import { loadPendingMigration, savePendingMigration, type MigrationPayload } from './lib/migration';
+import { readLocalPrefs } from './lib/skins/local';
 import type { TermsState } from './lib/terms-state';
 import { makeTestBoot, snapshotOf, TEST_ME } from './test/boot';
 
@@ -33,12 +34,17 @@ vi.mock('./lib/cloud/boot', async (importOriginal) => {
   };
 });
 
-/** A stopped engine takes edits but never has anything to send; a stopped prefs store takes no change at all. */
-function disposed(boot: CloudBoot): boolean {
+/** A stopped engine takes edits but never has anything to send. */
+function engineStopped(boot: CloudBoot): boolean {
   boot.engine.setPool([...boot.pool, makeCourse('PROBE|2026|2')]);
+  return !boot.engine.hasPending();
+}
+
+/** The page has left the account: its prefs store takes no change any more either. (A remount hands the store on.) */
+function disposed(boot: CloudBoot): boolean {
   const prefs = boot.prefs.get();
   boot.prefs.set({ glassBlur: (prefs.glassBlur ?? 0) + 1 });
-  return !boot.engine.hasPending() && boot.prefs.get() === prefs;
+  return engineStopped(boot) && boot.prefs.get() === prefs;
 }
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -817,7 +823,7 @@ describe('Root: a save from a shared plan in another tab', () => {
     await saveElsewhere();
     await accountChanged();
     expect(boots).toHaveLength(2);
-    expect(disposed(boots[0]!)).toBe(true);
+    expect(engineStopped(boots[0]!)).toBe(true);
     expect(container.querySelector('.app')).not.toBe(app);
     expect(planNames(boots[1]!)).toEqual(['Mine', 'Fall draft']);
     expect(container.querySelector('.planswitch__name')?.textContent).toBe('Mine');
@@ -984,7 +990,8 @@ describe('Root: coming back to the tab', () => {
     expect(container.querySelector('.planswitch__name')?.textContent).toBe('Renamed on phone');
     // One live engine: the new App's. The old one can no longer save over the newer state.
     expect(boots).toHaveLength(2);
-    expect(disposed(boots[0]!)).toBe(true);
+    expect(engineStopped(boots[0]!)).toBe(true);
+    expect(boots[1]!.prefs).toBe(boots[0]!.prefs); // one store per account on this page, so one save at a time
     await letSyncRun();
     expect(srv.state.plans['plan-1']!.data).toMatchObject({ name: 'Renamed on phone' });
   });
@@ -1011,42 +1018,72 @@ describe('Root: coming back to the tab', () => {
       };
     }
     const puts = () => callsTo('PUT', '/api/prefs').map((c) => c.body);
+    /** PUT /api/prefs waits until the test answers it. */
+    function holdPuts(): (status: number) => Promise<void> {
+      let reply!: (r: Response) => void;
+      srv.auth['PUT /api/prefs'] = () => new Promise<Response>((r) => {
+        reply = r;
+      });
+      return async (status) => {
+        reply(json(status, status === 200 ? { ok: true } : { error: 'server' }));
+        await settle();
+      };
+    }
     function expectRemounted() {
       expect(boots).toHaveLength(2);
       expect(container.querySelector('.planswitch__name')?.textContent).toBe('Renamed on phone');
+      expect(engineStopped(boots[0]!)).toBe(true);
     }
 
-    it('the new planner starts from the setting, and it is sent', async () => {
+    it('the new planner has the setting, and it is saved once', async () => {
       srv.auth['PUT /api/prefs'] = () => json(200, { ok: true });
       const answer = await refreshOut();
       boots[0]!.prefs.set({ skin: 'off' }); // still inside the 400 ms when the planner is replaced
       await answer();
       expectRemounted();
       expect(boots[1]!.prefs.get()).toEqual({ skin: 'off' });
-      expect(puts()).toEqual([{ skin: 'off' }]);
-      expect(disposed(boots[0]!)).toBe(true);
+      expect(readLocalPrefs()).toEqual({ skin: 'off' }); // not the refresh's older value
       await advance(1000);
       expect(puts()).toEqual([{ skin: 'off' }]);
     });
 
-    it('one waiting behind a request that is still out is sent as well', async () => {
-      let accept!: () => void;
-      srv.auth['PUT /api/prefs'] = () => new Promise<Response>((r) => {
-        accept = () => r(json(200, { ok: true }));
-      });
+    it('a later pick in the new planner waits its turn, so an older one never lands after it', async () => {
+      const reply = holdPuts();
       const answer = await refreshOut();
-      boots[0]!.prefs.set({ skin: 'off' });
+      boots[0]!.prefs.set({ glassBlur: 5 });
       await advance(400); // out, and not answered yet
       boots[0]!.prefs.set({ glassBlur: 9 });
       await answer();
       expectRemounted();
-      expect(boots[1]!.prefs.get()).toEqual({ skin: 'off', glassBlur: 9 });
-      accept();
-      await settle();
-      expect(puts()).toEqual([{ skin: 'off' }, { glassBlur: 9 }]);
-      accept();
-      await settle();
-      expect(disposed(boots[0]!)).toBe(true);
+      boots[1]!.prefs.set({ glassBlur: 12 });
+      await advance(1000);
+      expect(puts()).toEqual([{ glassBlur: 5 }]);
+      await reply(200);
+      expect(puts()).toEqual([{ glassBlur: 5 }, { glassBlur: 12 }]);
+      await reply(200);
+      expect(boots[1]!.prefs.get()).toEqual({ skin: 'winter', glassBlur: 12 });
+      expect(boots[1]!.prefs.hasPending()).toBe(false);
+      await advance(1000);
+      expect(puts()).toHaveLength(2);
+    });
+
+    it('a save that fails after the remount says so in the new planner, and trying again works', async () => {
+      const reply = holdPuts();
+      const answer = await refreshOut();
+      boots[0]!.prefs.set({ glassBlur: 12 });
+      await advance(400);
+      await answer();
+      expectRemounted();
+      await reply(500);
+      expect(container.querySelector('.toast')?.textContent).toContain("Couldn't save your appearance settings. Try again.");
+      expect(boots[1]!.prefs.get()).toEqual({ skin: 'winter' });
+      expect(readLocalPrefs()).toEqual({ skin: 'winter' });
+      boots[1]!.prefs.set({ glassBlur: 12 });
+      await advance(400);
+      await reply(200);
+      expect(puts()).toEqual([{ glassBlur: 12 }, { glassBlur: 12 }]);
+      expect(boots[1]!.prefs.get()).toEqual({ skin: 'winter', glassBlur: 12 });
+      expect(readLocalPrefs()).toEqual({ skin: 'winter', glassBlur: 12 });
     });
   });
 

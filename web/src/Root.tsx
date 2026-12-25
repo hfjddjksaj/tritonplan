@@ -259,7 +259,7 @@ function SignInGate({ notice }: { notice?: string }) {
         saved = true;
       });
       const prefsBefore = prefs.get();
-      const stop = () => {
+      const leaveAccount = () => {
         engine.dispose();
         prefs.dispose();
       };
@@ -271,7 +271,7 @@ function SignInGate({ notice }: { notice?: string }) {
           if (me === null) throw new UnauthorizedError();
         } catch (err) {
           if (err instanceof UnauthorizedError && alive.current && current.current === s) {
-            stop();
+            leaveAccount();
             dropAddressHash();
             show({ kind: 'signed-out' });
           }
@@ -281,25 +281,16 @@ function SignInGate({ notice }: { notice?: string }) {
         if (!alive.current || current.current !== s) return;
         if (me.email !== s.boot.me?.email) {
           // Another tab signed in as someone else: this page's state, unsaved edits included, is not theirs to keep.
-          stop();
+          leaveAccount();
           nav.reload();
           return;
         }
         // Appearance needs no remount. One changed here while the GET was out is newer than the answer.
-        const prefsChanged = prefs.get() !== prefsBefore;
-        if (!prefsChanged) prefs.adopt(fresh.prefs ?? null);
+        if (prefs.get() === prefsBefore) prefs.adopt(fresh.prefs ?? null);
         if (saved || engine.hasPending() || engine.matchesServer(fresh)) return;
-        if (prefsChanged) {
-          // The new planner starts from that change, so it still has to reach the server: the old store
-          // stops once it has sent everything, including what waits behind a request already out.
-          engine.dispose();
-          void prefs.flush().then(prefs.dispose);
-        } else {
-          stop();
-        }
+        engine.dispose();
         dropAddressHash();
-        const start = prefsChanged ? { ...fresh, prefs: prefs.get() } : fresh;
-        show({ kind: 'planner', boot: makeBoot(me, start), nonce: nonce.current++ });
+        show({ kind: 'planner', boot: makeBoot(me, fresh, undefined, undefined, prefs), nonce: nonce.current++ });
       } finally {
         off();
         busy.current = false;

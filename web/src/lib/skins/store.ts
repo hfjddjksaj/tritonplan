@@ -74,13 +74,16 @@ export function createPrefsStore(o: {
 
   const hasPending = () => !disposed && (running !== null || !isEmpty(pending));
 
+  // Goes out at once; async, so that a throw is a failed request like any other, heard only once `running` is set.
+  const send = async (patch: PrefsPatch) => o.send(patch);
+
   /** One request at a time; whatever changed meanwhile goes out as soon as it returns. */
   async function save(): Promise<void> {
     let ok = true;
     while (ok && !isEmpty(pending)) {
       const patch = pending;
       pending = {};
-      try { ok = await o.send(patch); } catch { ok = false; }
+      try { ok = await send(patch); } catch { ok = false; }
       if (disposed) return;
       if (ok) acked = patched(acked, patch);
     }

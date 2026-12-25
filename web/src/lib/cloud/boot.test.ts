@@ -4,8 +4,9 @@ import type { NamedPlan } from '../plans';
 import type { TermsState } from '../terms-state';
 import {
   forgetLocalAppearance, LOCAL_PREFS_KEY, readLocalPrefs, resetLocalAppearanceForTests, seedOf, SKIN_SEED_KEY,
+  writeLocalPrefs,
 } from '../skins/local';
-import type { PrefsPatch } from '../skins/store';
+import { createPrefsStore, type PrefsPatch } from '../skins/store';
 import {
   clearPendingShare,
   makeBoot,
@@ -109,6 +110,16 @@ describe('appearance preferences on a boot', () => {
     const boot = makeBoot(me, { ...snap(null), prefs });
     expect(boot.prefs.get()).toEqual({});
     expect(readLocalPrefs()).toEqual({});
+  });
+
+  it('given the store of the boot it replaces, uses that one and leaves the local copy to it', () => {
+    const kept = createPrefsStore({ initial: { skin: 'winter' }, send: async () => true, onChange: writeLocalPrefs });
+    kept.set({ skin: 'off' });
+    const boot = makeBoot(me, { ...snap(null), prefs: { skin: 'winter' } }, undefined, undefined, kept);
+    expect(boot.prefs).toBe(kept);
+    expect(boot.prefs.get()).toEqual({ skin: 'off' });
+    expect(readLocalPrefs()).toEqual({ skin: 'off' }); // the snapshot's value is older
+    kept.dispose();
   });
 
   it('a save that fails only after signing out does not put the preferences back in this browser', async () => {

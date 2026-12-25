@@ -110,6 +110,25 @@ describe('createPrefsStore', () => {
     expect(store.get()).toEqual({});
   });
 
+  it('one that throws before it even starts counts as failed too, and the next change is sent', async () => {
+    const failed = vi.fn();
+    const send = vi.fn(async (_patch: PrefsPatch) => true).mockImplementationOnce(() => { throw new Error('no fetch'); });
+    const store = createPrefsStore({ initial: { skin: 'winter' }, send });
+    store.onSaveFailed(failed);
+    store.set({ skin: 'off' });
+    await vi.advanceTimersByTimeAsync(400);
+    expect(failed).toHaveBeenCalledTimes(1);
+    expect(store.get()).toEqual({ skin: 'winter' });
+    expect(store.hasPending()).toBe(false);
+
+    store.set({ skin: 'spring' });
+    await vi.advanceTimersByTimeAsync(400);
+    expect(send).toHaveBeenLastCalledWith({ skin: 'spring' });
+    expect(store.get()).toEqual({ skin: 'spring' });
+    expect(store.hasPending()).toBe(false);
+    expect(failed).toHaveBeenCalledTimes(1);
+  });
+
   it('a change made on hearing of the failure is saved like any other', async () => {
     const { send, answer } = server();
     const store = createPrefsStore({ initial: null, send });
