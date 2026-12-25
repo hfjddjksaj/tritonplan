@@ -1,7 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
+import { open } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { GALLERY_LIMITS, type GalleryPlacement } from '@triton/shared';
 import { afterEach, beforeEach, describe, expect, test, vi, type MockInstance } from 'vitest';
@@ -400,12 +401,65 @@ describe('a result the converter would not write (Review Focus 3)', () => {
     expect(error.mock.calls[0]![0]).toContain(`${name}/`);
     expect(outcome(checking)).toEqual(['shown', null]);
     await sweep(deps);
+    for (let n = 0; n < 5; n++) {
+      clock.t = new Date(clock.t.getTime() + 11 * MINUTE);
+      await tick(deps, pass());
+    }
+    expect(error.mock.calls).toHaveLength(1);
+    clock.t = new Date(clock.t.getTime() + 5 * MINUTE); // an hour after the first line
+    await tick(deps, pass());
     expect(error.mock.calls).toHaveLength(2);
 
     expect([outcome(lost), outcome(finished)]).toEqual([['converting', null], ['converting', null]]);
     expect(readdirSync(elsewhere, { recursive: true }).sort()).toEqual(before);
     if (name !== 'in') expect(queue('in')).toEqual([]);
     if (name !== 'out') expect(queue('out')).toEqual([finished]);
+  });
+});
+
+describe('a queue that cannot be used', () => {
+  test('is looked at again after a minute, and what has finished is taken in then', async () => {
+    const { deps, clock, queueDir, arrive, converted, outcome } = setup();
+    const id = arrive();
+    const away = join(dir, 'away');
+    renameSync(join(queueDir, 'out'), away);
+    writeFileSync(join(queueDir, 'out'), 'in the way');
+    await tick(deps, pass());
+    rmSync(join(queueDir, 'out'));
+    renameSync(away, join(queueDir, 'out'));
+    converted(id);
+    clock.t = new Date(clock.t.getTime() + MINUTE - 1);
+    await tick(deps, pass());
+    expect(outcome(id)).toEqual(['converting', null]);
+    clock.t = new Date(clock.t.getTime() + 1);
+    await tick(deps, pass());
+    expect(outcome(id)).toEqual(['shown', null]);
+    expect(error).toHaveBeenCalledTimes(1);
+  });
+
+  posixOnly.each(['in', 'busy', 'out'])('because %s/ is closed to the server: one line an hour, and the reviews go on (POSIX modes)', async (name) => {
+    const { deps, clock, queueDir, add, arrive, converted, to, outcome } = setup();
+    const id = await add();
+    mkdirSync(join(dir, 'files', id, 'sheets'));
+    writeFileSync(join(dir, 'files', id, 'sheets', 's-001.jpg'), jpeg('sheet'));
+    writeFileSync(join(dir, 'files', id, 'text.txt'), TEXT);
+    to(id, 'checking');
+    const finished = arrive({ quarter: 'SP25' });
+    converted(finished);
+    chmodSync(join(queueDir, name), 0);
+    try {
+      for (let n = 0; n < 3; n++) {
+        await tick(deps, pass());
+        clock.t = new Date(clock.t.getTime() + 2 * MINUTE);
+      }
+      expect(outcome(id)).toEqual(['shown', null]);
+      expect(outcome(finished)).toEqual(['converting', null]);
+      expect(error.mock.calls).toEqual([[expect.stringMatching(new RegExp(`${name}/.*EACCES`))]]);
+    } finally {
+      chmodSync(join(queueDir, name), 0o700);
+    }
+    await tick(deps, pass());
+    expect(outcome(finished)).toEqual(['shown', null]);
   });
 });
 
@@ -1122,7 +1176,7 @@ describe('after a restart', () => {
 
 describe('when something goes wrong', () => {
   test('one file that cannot be imported is logged by its id, keeps its turn, and does not stop the others', async () => {
-    const { deps, filesDir, arrive, converted, outcome, queue } = setup();
+    const { deps, clock, filesDir, arrive, converted, outcome, queue } = setup();
     const [bad, good] = [arrive({ quarter: 'WI25' }), arrive()];
     // An error of ours, not of the converter: the file is not to blame.
     rmSync(join(filesDir, bad), { recursive: true });
@@ -1135,9 +1189,53 @@ describe('when something goes wrong', () => {
     expect(said).toContain(bad);
     expect(said).not.toMatch(new RegExp(`${good}|SECRET|MATH|Doe|${dir.replaceAll('\\', '.')}`));
 
+    // Trying it can mean to copy 200 MB of pages again, so not with every tick.
     rmSync(join(filesDir, bad));
+    clock.t = new Date(clock.t.getTime() + MINUTE - 1);
+    await tick(deps, pass());
+    expect(outcome(bad)).toEqual(['converting', null]);
+    clock.t = new Date(clock.t.getTime() + 1);
     await tick(deps, pass());
     expect(outcome(bad)).toEqual(['shown', null]);
+  });
+
+  test('one that goes on failing makes one line an hour', async () => {
+    const { deps, clock, filesDir, arrive, converted } = setup();
+    const id = arrive();
+    rmSync(join(filesDir, id), { recursive: true });
+    writeFileSync(join(filesDir, id), 'in the way');
+    converted(id);
+    let tries = 0;
+    watch.fs = (name, path) => void (name === 'rm' && path.includes(id) && tries++);
+    for (let n = 0; n <= 60 * 30; n++) {
+      await tick(deps, pass());
+      if (n === 60 * 30 - 1) expect([tries, error.mock.calls.length]).toEqual([60, 1]);
+      clock.t = new Date(clock.t.getTime() + 2000);
+    }
+    expect([tries, error.mock.calls.length]).toEqual([61, 2]);
+  });
+
+  test('the pages are on the disk itself before the original goes: a power cut could leave neither', async () => {
+    const { deps, files, arrive, converted, outcome, onDisk } = setup();
+    const id = arrive();
+    converted(id, { pages: 3 });
+    const handle = await open(files.original(id, 'pdf'));
+    const sync = vi.spyOn(Object.getPrototypeOf(handle) as typeof handle, 'sync');
+    await handle.close();
+    let opened = '';
+    const synced: string[] = [];
+    watch.fs = (name, path) => void (name === 'open' && (opened = path));
+    sync.mockImplementation(async () => void synced.push(basename(opened)));
+    try {
+      await tick(deps, async () => {
+        expect(synced).toEqual(['p-0001.jpg', 'p-0002.jpg', 'p-0003.jpg', ...(process.platform === 'win32' ? [] : ['pages'])]);
+        expect(onDisk(id)).toContain('original.pdf');
+        return { pass: true };
+      });
+    } finally {
+      sync.mockRestore();
+    }
+    expect([outcome(id), onDisk(id)]).toEqual([['shown', null], ['pages']]);
   });
 
   test('one whose review throws waits for the owner, so that it is not paid for again and again', async () => {
@@ -1190,6 +1288,25 @@ describe('the sweep', () => {
     expect([held, explicit, blocked, merged, shown].map((id) => outcome(id)[0])).toEqual(['held', 'held', 'blocked', 'merged', 'shown']);
     expect(existsSync(files.page(explicit, 1))).toBe(true);
     expect(deps.db.prepare('SELECT COUNT(*) AS n FROM gallery_prints').get()).toEqual({ n: 5 });
+  });
+
+  test('while one file is deleted others get their turn, and one that is decided on meanwhile stays', async () => {
+    const { deps, clock, add, to, outcome, row, onDisk } = setup();
+    const [first, second, third] = [await add(), await add({}, { quarter: 'SP25' }), await add({}, { quarter: 'FA25' })];
+    for (const id of [first, second, third]) to(id, 'held', 'unsure');
+    at(clock, 30 * DAY);
+    let approved = false;
+    watch.fs = (name, path) => {
+      if (name !== 'rm' || !path.includes(first)) return;
+      // Nobody can decide on this one any more.
+      expect(row(first)).toBeNull();
+      advance(deps, second, 'owner');
+      approved = true;
+    };
+    await sweep(deps);
+    expect(approved).toBe(true);
+    expect([outcome(second), onDisk(second)]).toEqual([['shown', null], ['pages']]);
+    expect([row(third), onDisk(first), onDisk(third)]).toEqual([null, null, null]);
   });
 
   test('a file hidden before it was ever shown keeps all it has for as long as it is hidden; restored, it has a month again', async () => {

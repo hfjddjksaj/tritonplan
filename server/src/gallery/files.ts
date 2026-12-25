@@ -1,4 +1,5 @@
 import { existsSync, readdirSync, rmSync, statfsSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -30,6 +31,12 @@ export function galleryFiles(filesDir: string) {
   };
   const pagesDir = (id: string) => join(dir(id), 'pages');
   const sheetsDir = (id: string) => join(dir(id), 'sheets');
+  /** Everything but the pages is only needed until a file is shown. */
+  const leftovers = (id: string, what: 'all' | 'all but pages'): string[] => {
+    const at = dir(id);
+    if (what === 'all') return [at];
+    return existsSync(at) ? readdirSync(at).filter((name) => name !== 'pages').map((name) => join(at, name)) : [];
+  };
   return {
     original,
     pagesDir,
@@ -37,11 +44,12 @@ export function galleryFiles(filesDir: string) {
     sheetsDir,
     sheet: (id: string, n: number) => join(sheetsDir(id), `s-${String(n).padStart(3, '0')}.jpg`),
     text: (id: string) => join(dir(id), 'text.txt'),
-    /** Everything but the pages is only needed until a file is shown. */
     drop(id: string, what: 'all' | 'all but pages'): void {
-      const at = dir(id);
-      const paths = what === 'all' ? [at] : existsSync(at) ? readdirSync(at).filter((name) => name !== 'pages').map((name) => join(at, name)) : [];
-      for (const path of paths) rmSync(path, { recursive: true, force: true });
+      for (const path of leftovers(id, what)) rmSync(path, { recursive: true, force: true });
+    },
+    /** Like drop, for many files one after the other: 400 pages and 500 MB of original take their time. */
+    async dropInTurns(id: string, what: 'all' | 'all but pages'): Promise<void> {
+      for (const path of leftovers(id, what)) await rm(path, { recursive: true, force: true });
     },
   };
 }

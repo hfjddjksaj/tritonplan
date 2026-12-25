@@ -57,7 +57,7 @@ test.each(['in', 'busy', 'out'])('with a link in the place of %s/ nothing is que
   const elsewhere = join(dir, 'elsewhere');
   mkdirSync(elsewhere);
   symlinkSync(elsewhere, join(queue, name), 'junction'); // which Windows lets anybody make
-  await expect(enqueue(queue, ID, 'pdf', from)).rejects.toThrow('no directory');
+  await expect(enqueue(queue, ID, 'pdf', from)).rejects.toThrow('cannot be used');
   expect(readdirSync(elsewhere)).toEqual([]);
   expect(name === 'in' || !existsSync(join(queue, 'in'))).toBe(true);
 });

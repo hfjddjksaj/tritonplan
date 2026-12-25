@@ -4,6 +4,7 @@
 import { constants, lstatSync } from 'node:fs';
 import { lstat, mkdir, open, opendir, rm, rmdir, unlink, writeFile, type FileHandle } from 'node:fs/promises';
 import { basename, join } from 'node:path';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import { z } from 'zod';
 import { GALLERY_LIMITS } from '@triton/shared';
 import type { Deps } from '../app';
@@ -15,6 +16,7 @@ import { findMismatch } from './mismatch';
 import { printOf } from './prints';
 import { enter, ignoreMissing, type Entered } from './queue';
 import { PAGES_PER_SHEET } from './review';
+import { mayTry, putOff } from './setbacks';
 import { getFile, setState } from './store';
 
 const HOUR = 3_600_000;
@@ -48,20 +50,20 @@ export function logFailure(what: string, e: unknown): void {
   console.error(`Gallery: ${what} failed: ${kind}`);
 }
 
-/** Takes in every conversion that has finished, the oldest file first. What fails has its turn again next time. */
+/** Takes in every conversion that has finished, the oldest file first. What fails has its turn again after a minute. */
 export const importFinished = (deps: Deps, stop?: AbortSignal): Promise<void> =>
   insideOut(deps, stop, async (out) => {
     // Asked for by name. What else the converter put there could be a million names, and is no concern of this.
     const waiting = deps.db.prepare("SELECT id FROM gallery_files WHERE state = 'converting' ORDER BY created_at, rowid").all() as { id: string }[];
     for (const { id } of waiting) {
       const from = join(out, id);
-      if (!lstatSync(from, { throwIfNoEntry: false })) continue;
+      if (!mayTry(deps, id) || !lstatSync(from, { throwIfNoEntry: false })) continue;
       if (deps.freeBytes() < GALLERY_LIMITS.minWorkingBytes) return;
       try {
         await importResult(deps, id, from, stop);
       } catch (e) {
         stop?.throwIfAborted();
-        logFailure(id, e);
+        putOff(deps, id, () => logFailure(id, e));
       }
       stop?.throwIfAborted();
     }
@@ -161,6 +163,7 @@ async function take(deps: Deps, id: string, from: string, stop?: AbortSignal): P
       if (copied > PAGES_BYTES) throw new NoPages('too_heavy'); // they have grown since they were weighed
       stop?.throwIfAborted();
     }
+    await syncToDisk(pages, files.pagesDir(id), stop);
     for (let n = 1; n <= Math.ceil(result.pages / PAGES_PER_SHEET); n++) {
       await copy(files.sheet(id, n), SHEET_BYTES); // one can be missing, which the review looks at
       stop?.throwIfAborted();
@@ -176,11 +179,13 @@ async function take(deps: Deps, id: string, from: string, stop?: AbortSignal): P
     stop?.throwIfAborted();
     const known = await knownCourses(deps, stop);
     stop?.throwIfAborted();
+    const { words, shingles } = printOf(text);
+    await nextTurn(); // the print and the question each read the whole text, and others wait meanwhile
+    stop?.throwIfAborted();
 
     // Nothing waits from here on, so the labels asked about are the ones stored.
     const file = getFile(db, id);
     if (!file) return;
-    const { words, shingles } = printOf(text);
     const subjects = new Set([...known].map((course) => course.split(' ')[0]!));
     const labels = { ...file, instructors: file.instructors.map((i) => i.name) };
     const question = file.confirmed ? null : findMismatch(text, labels, subjects);
@@ -209,6 +214,24 @@ async function readResult(path: string, stop?: AbortSignal): Promise<{ pages: nu
   if (!result?.ok) throw new NoPages(result?.reason ?? 'broken');
   const modified = new Date(result.modifiedAt ?? NaN);
   return { pages: result.pages, modifiedAt: Number.isNaN(modified.getTime()) ? null : modified.toISOString() };
+}
+
+/**
+ * Waits until the pages are on the disk itself. The original is deleted once they are shown, so after a power cut
+ * nothing could make them again. All of them after the last is written: most have got there by then.
+ */
+async function syncToDisk(pages: string[], pagesDir: string, stop?: AbortSignal): Promise<void> {
+  // The directory holds their names. Windows cannot open one.
+  for (const path of process.platform === 'win32' ? pages : [...pages, pagesDir]) {
+    const file = await open(path, path === pagesDir ? 'r' : 'r+');
+    try {
+      stop?.throwIfAborted();
+      await file.sync();
+    } finally {
+      await file.close();
+    }
+    stop?.throwIfAborted();
+  }
 }
 
 /** Copies from the open file, so that what was checked is what is stored. Returns how much it was. */

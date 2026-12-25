@@ -57,6 +57,15 @@ describe('galleryFiles', () => {
     expect(existsSync(join(dir, ID))).toBe(false);
   });
 
+  test.each(['all but pages', 'all'] as const)('drops as much while others get their turn: %s', async (what) => {
+    const files = galleryFiles(dir);
+    for (const path of [files.original(ID, 'docx'), files.sheet(ID, 1), files.text(ID), files.page(ID, 1)]) write(path);
+    await files.dropInTurns(ID, what);
+    expect(existsSync(join(dir, ID)) && readdirSync(join(dir, ID))).toEqual(what === 'all' ? false : ['pages']);
+    await files.dropInTurns(ID, what);
+    await expect(files.dropInTurns('..', what)).rejects.toThrow();
+  });
+
   test('dropping what is not there is quiet', () => {
     const files = galleryFiles(dir);
     expect(() => files.drop(ID, 'all but pages')).not.toThrow();

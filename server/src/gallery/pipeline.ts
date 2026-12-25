@@ -13,8 +13,9 @@ import { galleryFiles, isFileId } from './files';
 import { clearOut, importFinished, logFailure } from './import';
 import { sendDigest } from './owner-mail';
 import { betterOf, sameCopy, sameDocument, type Print } from './prints';
-import { enqueue, replacedInQueue } from './queue';
+import { enqueue, queueTrouble } from './queue';
 import { claudeReview, PAGES_PER_SHEET, SHEET_BYTES_LIMIT, type Review, type ReviewResult } from './review';
+import { mayTry, putOff } from './setbacks';
 import { addInstructors, getFile, JOIN_TAKEN_AWAY, NO_BLOCKED_COPY, setState, wasShown, type FileRow, type GalleryState } from './store';
 
 const MINUTE = 60_000;
@@ -26,8 +27,7 @@ const REVIEWS_PER_DAY = 300;
 /** One pass over everything that can move on. Two at once would do the same work twice. */
 export function tick(deps: Deps, review: Review, stop?: AbortSignal): Promise<void> {
   return untilStopped(stop, async () => {
-    let sound = isQueueSound(deps);
-    if (sound) {
+    if (isQueueSound(deps)) {
       await importFinished(deps, stop);
       stop?.throwIfAborted();
       await requeueLost(deps, stop);
@@ -42,8 +42,7 @@ export function tick(deps: Deps, review: Review, stop?: AbortSignal): Promise<vo
       await reviewOrHold(deps, next.id, review, stop);
       stop?.throwIfAborted();
       // A review can take two minutes, and there can be many of them.
-      sound &&= isQueueSound(deps);
-      if (sound) await importFinished(deps, stop);
+      if (isQueueSound(deps)) await importFinished(deps, stop);
     }
   });
 }
@@ -60,11 +59,17 @@ function advanceAnswered(deps: Deps): void {
   }
 }
 
-/** With a link in the place of one of its directories the queue is left alone altogether: the converter was taken over. */
-function isQueueSound({ config }: Deps): boolean {
-  const replaced = replacedInQueue(config.gallery.queueDir);
-  if (replaced) console.error(`Gallery: ${replaced}/ in the queue is no directory, so nothing is taken from the queue or put into it`);
-  return !replaced;
+/**
+ * With a link in the place of one of its directories the queue is left alone altogether: the converter was taken over.
+ * So it is with one that is closed to the server, and the next look at either is in a minute.
+ */
+function isQueueSound(deps: Deps): boolean {
+  if (!mayTry(deps, 'queue')) return false;
+  const trouble = queueTrouble(deps.config.gallery.queueDir);
+  if (!trouble) return true;
+  const { dir, code } = trouble;
+  putOff(deps, 'queue', () => console.error(`Gallery: ${dir}/ in the queue cannot be used (${code}), so nothing is taken from the queue or put into it`));
+  return false;
 }
 
 /** Rejects like `work`, except once it was told to stop: the database can be closed by then, and nothing is wrong. */
@@ -328,20 +333,22 @@ export function sweep(deps: Deps, stop?: AbortSignal): Promise<void> {
     // Questions whose uploaders have left since. The owner has a month from now.
     db.prepare("UPDATE gallery_files SET state = 'held', reason = 'unsure', updated_at = ? WHERE state = 'asking' AND uploader_id IS NULL").run(before(0));
     // Explicit files wait for the owner, who may have to report them.
-    const over = db
-      .prepare(
-        `SELECT id FROM gallery_files WHERE (state = 'uploading' AND created_at <= ?)
-         OR (state IN ('asking', 'held', 'failed', 'refused') AND updated_at <= ? AND (state <> 'held' OR reason IS NOT 'explicit'))`,
-      )
-      .all(before(2 * HOUR), before(30 * DAY)) as { id: string }[];
+    const isOver = `((state = 'uploading' AND created_at <= ?)
+      OR (state IN ('asking', 'held', 'failed', 'refused') AND updated_at <= ? AND (state <> 'held' OR reason IS NOT 'explicit')))`;
+    const since = [before(2 * HOUR), before(30 * DAY)] as const;
+    const over = db.prepare(`SELECT id FROM gallery_files WHERE ${isOver}`).all(...since) as { id: string }[];
+    // Asked again: others get their turn while files are deleted, and one can be answered or approved meanwhile.
+    const forget = db.prepare(`DELETE FROM gallery_files WHERE id = ? AND ${isOver}`);
     for (const { id } of over) {
       try {
-        // The files first: the row is what a crash in between is noticed by.
-        files.drop(id, 'all');
-        db.prepare('DELETE FROM gallery_files WHERE id = ?').run(id);
+        // The row first, so that nobody can decide on a file that is being deleted. Files without a row, which a crash in
+        // between leaves, are deleted below.
+        if (forget.run(id, ...since).changes) await files.dropInTurns(id, 'all');
       } catch (e) {
+        stop?.throwIfAborted();
         logFailure(id, e);
       }
+      stop?.throwIfAborted();
     }
     // A visitor may have typed an address into one, and the file it is about can stay for ever.
     db.prepare('DELETE FROM gallery_reports WHERE closed_at <= ?').run(before(30 * DAY));
@@ -352,11 +359,13 @@ export function sweep(deps: Deps, stop?: AbortSignal): Promise<void> {
       try {
         const file = getFile(db, id);
         // One hidden before it was shown keeps all it has: it may be evidence, and it can still be approved.
-        if (file?.state === 'shown' || (file?.state === 'hidden' && wasShown(file))) files.drop(id, 'all but pages');
-        else if (!file || ['merged', 'blocked', 'refused', 'failed'].includes(file.state)) files.drop(id, 'all');
+        if (file?.state === 'shown' || (file?.state === 'hidden' && wasShown(file))) await files.dropInTurns(id, 'all but pages');
+        else if (!file || ['merged', 'blocked', 'refused', 'failed'].includes(file.state)) await files.dropInTurns(id, 'all');
       } catch (e) {
+        stop?.throwIfAborted();
         logFailure(id, e);
       }
+      stop?.throwIfAborted();
       await nextTurn();
     }
     stop?.throwIfAborted();

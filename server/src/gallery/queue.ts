@@ -1,17 +1,30 @@
 // The way to the converter and back: queueDir/in, busy and out. The converter writes there too, and a stranger's file
 // may have taken it over, so the server follows no link in it: at the other end could be the gallery or the accounts.
 
-import { constants, lstatSync } from 'node:fs';
+import { accessSync, constants, lstatSync } from 'node:fs';
 import { chmod, lstat, mkdir, open, rename, unlink, type FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
 
 // Windows has neither O_DIRECTORY nor O_NOFOLLOW; there they are undefined, which counts as 0 here.
-const { O_CREAT, O_DIRECTORY, O_EXCL, O_NOFOLLOW, O_RDONLY, O_WRONLY } = constants;
+const { O_CREAT, O_DIRECTORY, O_EXCL, O_NOFOLLOW, O_RDONLY, O_WRONLY, R_OK, W_OK, X_OK } = constants;
 const CHUNK = 1_000_000;
 
-/** Which of in/, busy/ and out/ is something else than a directory. One that is not there is only not made yet. */
-export function replacedInQueue(queueDir: string): string | undefined {
-  return ['in', 'busy', 'out'].find((name) => lstatSync(join(queueDir, name), { throwIfNoEntry: false })?.isDirectory() === false);
+/**
+ * Which of in/, busy/ and out/ is something else than a directory, such as a link, or closed to the server. One that is
+ * not there is only not made yet.
+ */
+export function queueTrouble(queueDir: string): { dir: string; code: string } | undefined {
+  for (const dir of ['in', 'busy', 'out']) {
+    const path = join(queueDir, dir);
+    try {
+      const stat = lstatSync(path, { throwIfNoEntry: false });
+      if (!stat) continue;
+      if (!stat.isDirectory()) return { dir, code: 'ENOTDIR' };
+      accessSync(path, R_OK | W_OK | X_OK);
+    } catch (e) {
+      return { dir, code: (e as NodeJS.ErrnoException).code ?? 'unknown error' };
+    }
+  }
 }
 
 export interface Entered {
@@ -56,8 +69,8 @@ export async function enqueue(queueDir: string, id: string, ext: string, from: s
 }
 
 async function handOver(queueDir: string, name: string, from: string, stop?: AbortSignal): Promise<void> {
-  const replaced = replacedInQueue(queueDir);
-  if (replaced) throw Object.assign(new Error(`${replaced}/ in the queue is no directory`), { code: 'ENOTDIR' });
+  const trouble = queueTrouble(queueDir);
+  if (trouble) throw Object.assign(new Error(`${trouble.dir}/ in the queue cannot be used`), { code: trouble.code });
   const made = await mkdir(join(queueDir, 'in'), { recursive: true });
   stop?.throwIfAborted();
   const dir = await enter(join(queueDir, 'in'));
