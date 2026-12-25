@@ -123,6 +123,19 @@ describe('the steps', () => {
     expect(result()).toEqual({ ok: true, pages: 2, modifiedAt: '2026-09-20T17:05:00.000Z' });
   });
 
+  test('a picture lies on the disk once when the deck is packed, not beside the one it was shrunk to', async () => {
+    const standard = tools({ tree: { ...DECK, 'ppt/media/image1.jpeg': JPEG, 'ppt/media/image2.png': PNG } });
+    let beside: string[] = [];
+    const { run } = fake({
+      zip: (args, o) => {
+        beside = readdirSync(work(), { recursive: true }).map(String).filter((path) => !path.startsWith('tree'));
+        standard.zip(args, o);
+      },
+    }, standard);
+    await convert('pptx', run);
+    expect(beside).toEqual(['shrunk']); // the directory, which is empty by now
+  });
+
   test('a PDF goes to poppler as it came', async () => {
     const { run, calls, ran } = fake();
     await convert('pdf', run);

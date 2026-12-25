@@ -268,6 +268,7 @@ async function shrinkPictures(files: Buffer[], tree: string, work: string, tool:
       await rename(path, original);
       const { code } = await tool('mogrify', [...MAGICK_LIMITS, '-path', shrunk, '-resize', '1600x1600>', `${original}[0]`]); // the first frame
       await rename(code === 0 && existsSync(smaller) ? smaller : original, path);
+      await rm(original, { force: true }); // or a deck of pictures lies on the disk three times when it is packed
     }
   };
   // Both are waited for, also when one fails: the directory is removed next.
