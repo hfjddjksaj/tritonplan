@@ -1,4 +1,4 @@
-/** What makes a calendar's course blocks glass: a class and four custom properties for styles/skins.css. */
+/** What makes a calendar's course blocks glass: two classes and three custom properties for styles/skins.css. */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,6 +7,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import type { UserPrefs } from '@triton/shared';
 import type { MeetingInstance } from '../../lib/layout';
 import type { FinalItem } from '../../lib/plan';
+import { GLASS } from '../../lib/skins/look';
 import { fixedPrefsStore } from '../../lib/skins/store';
 import { CalendarGrid } from '../CalendarGrid';
 import { FinalsCalendar } from '../FinalsCalendar';
@@ -56,18 +57,21 @@ function host(ui: ReactNode): HTMLElement {
 }
 const glassVars = ({ style }: HTMLElement) =>
   Object.fromEntries(Array.from(style, (name) => [name, style.getPropertyValue(name)]).filter(([name]) => name.startsWith('--glass-')));
-const DEFAULT_GLASS = { '--glass-fill': '52%', '--glass-blur': '7px', '--glass-ink': '26.4%', '--glass-tag': '20.64%' };
+const DEFAULT_GLASS = { '--glass-fill': '52%', '--glass-ink': '26.4%', '--glass-tag': '20.64%' };
+/** The stylesheet without its comments, from disk: jsdom applies none, and Vitest hands an imported one over empty. */
+const sheet = readFileSync(join(import.meta.dirname, '../../styles/skins.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 
 describe('glass course blocks', () => {
-  it('marks a desktop calendar as glass with the four variables', () => {
+  it('marks a desktop calendar as glass with its blur and the three variables', () => {
     const el = host(under(null, week()));
-    expect(el.className).toBe('cal-wrap glass');
+    expect(el.className).toBe('cal-wrap glass glass--b7');
     expect(glassVars(el)).toEqual(DEFAULT_GLASS);
   });
 
   it("carries the student's own values", () => {
     const el = host(under({ glassFill: 0.3, glassBlur: 20 }, week()));
-    expect(glassVars(el)).toEqual({ '--glass-fill': '30%', '--glass-blur': '20px', '--glass-ink': '38.5%', '--glass-tag': '30.1%' });
+    expect(el.className).toBe('cal-wrap glass glass--b20');
+    expect(glassVars(el)).toEqual({ '--glass-fill': '30%', '--glass-ink': '38.5%', '--glass-tag': '30.1%' });
   });
 
   it.each(['fit', 'scroll'] as const)('never on the phone variant %s', (variant) => {
@@ -88,7 +92,7 @@ describe('glass course blocks', () => {
 
   it('the exam calendar follows the same rule', () => {
     const glass = host(under(null, exams()));
-    expect(glass.className).toBe('fincal glass');
+    expect(glass.className).toBe('fincal glass glass--b7');
     expect(glassVars(glass)).toEqual(DEFAULT_GLASS);
     for (const ui of [under({ glassFill: 1 }, exams()), under({ skin: 'off' }, exams()), exams()]) {
       const el = host(ui);
@@ -97,15 +101,25 @@ describe('glass course blocks', () => {
     }
   });
 
-  // Read from disk: jsdom applies no stylesheet, and Vitest hands an imported one over empty.
   it('is see-through only where it can also blur, and never on a full block', () => {
-    const sheet = readFileSync(join(import.meta.dirname, '../../styles/skins.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     const guard = '@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and (color: color-mix(in srgb, red, blue)) {';
     const [before, glass = ''] = sheet.split(guard);
     expect(before).not.toMatch(/\.glass|backdrop-filter|color-mix/);
-    const selectors = glass.match(/\.glass \.block[^{]*(?=\{)/g) ?? [];
+    const selectors = glass.match(/\.glass(?:--b\d+)? \.block[^{]*(?=\{)/g) ?? [];
     expect(selectors.length).toBeGreaterThan(0);
     for (const selector of selectors) expect(selector).toContain(':not(.block--full)');
+  });
+
+  it('has a blur of its own, in literal pixels, for every whole number the student can choose', () => {
+    const rules = [...sheet.matchAll(/\.glass--b(\d+) \.block:not\(\.block--full\)\s*\{([^}]*)\}/g)];
+    const written = rules.map(([, n, body]) => [Number(n), body.split(';').map((line) => line.trim()).filter(Boolean)]);
+    const wanted = Array.from({ length: GLASS.blurMax - GLASS.blurMin + 1 }, (_, i) => {
+      const n = GLASS.blurMin + i;
+      return [n, [`-webkit-backdrop-filter: blur(${n}px) saturate(1.2)`, `backdrop-filter: blur(${n}px) saturate(1.2)`]];
+    });
+    expect(written).toEqual(wanted);
+    // Some Safaris drop the blur when a variable is anywhere in the value, and leave the block see-through.
+    expect(sheet).not.toMatch(/backdrop-filter:[^;]*var\(/);
   });
 });
 

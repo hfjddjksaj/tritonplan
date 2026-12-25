@@ -16,16 +16,18 @@ export function glassSupported(): boolean {
   return blurs && mixes && !reduced;
 }
 
-/** The class and custom properties that make a calendar's course blocks glass; empty while they are solid. */
+/**
+ * The classes and custom properties that make a calendar's course blocks glass; empty while they are solid. The blur
+ * is a class, `glass--b7` for 7 px: some Safaris cannot take it from a custom property (skins.css says which).
+ */
 export function useGlass(desktop: boolean): { className: string; style: CSSProperties } {
   const glass = useSkin()?.glass;
   if (!desktop || !glass?.on) return { className: '', style: {} };
   const { fill, blur, ink } = glass;
   const style = {
     '--glass-fill': `${Math.round(fill * 100)}%`,
-    '--glass-blur': `${blur}px`,
     '--glass-ink': `${ink.text}%`,
     '--glass-tag': `${ink.tag}%`,
   };
-  return { className: 'glass', style: style as CSSProperties };
+  return { className: `glass glass--b${blur}`, style: style as CSSProperties };
 }
