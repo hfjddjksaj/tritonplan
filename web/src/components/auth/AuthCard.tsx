@@ -3,6 +3,9 @@ import { useId, type ReactNode } from 'react';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
 import { PRODUCT_NAME } from '../../lib/brand';
 import { Trident, X } from '../icons';
+import { SkinBoundary } from '../skins/SkinBoundary';
+import { SkinLayer } from '../skins/SkinLayer';
+import { LocalSkinProvider } from '../skins/SkinProvider';
 
 /** The card as a dialog over a page (the signed-out planner) instead of a page of its own. */
 export interface AuthDialog {
@@ -24,6 +27,13 @@ export function AuthCard({ heading, children, dialog }: { heading: string; child
   if (dialog) return <AuthCardDialog heading={heading} dialog={dialog}>{children}</AuthCardDialog>;
   return (
     <main className="auth">
+      {/* The seasonal scene, under the card. It stands apart from the card, in a boundary of its own, because this
+          is also the planner's error screen: nothing about the scene may keep the card from showing. */}
+      <SkinBoundary>
+        <LocalSkinProvider>
+          <SkinLayer />
+        </LocalSkinProvider>
+      </SkinBoundary>
       <div className="auth__card">
         <Brand />
         <h1 className="auth__title">{heading}</h1>

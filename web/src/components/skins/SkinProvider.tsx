@@ -3,8 +3,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AVAILABLE } from '../../lib/skins/art';
 import { resolveSkin, type SkinId } from '../../lib/skins/calendar';
+import { guestSeed, readLocalPrefs } from '../../lib/skins/local';
 import { glassInk, readAppearance, type Appearance } from '../../lib/skins/look';
-import type { PrefsPatch, PrefsStore } from '../../lib/skins/store';
+import { fixedPrefsStore, type PrefsPatch, type PrefsStore } from '../../lib/skins/store';
 
 export interface SkinState {
   /** What is drawn now; null: nothing. */
@@ -61,6 +62,12 @@ export function SkinProvider({ store, seed, now = wallClock, children }: {
   }, [skin, appearance, seed, store, setPrefs]);
 
   return <SkinContext.Provider value={state}>{children}</SkinContext.Provider>;
+}
+
+/** For a page with no account at hand: what this browser remembers, as it was when the page opened. */
+export function LocalSkinProvider({ children }: { children: ReactNode }) {
+  const [local] = useState(() => ({ store: fixedPrefsStore(readLocalPrefs()), seed: guestSeed() }));
+  return <SkinProvider store={local.store} seed={local.seed}>{children}</SkinProvider>;
 }
 
 export function useSkin(): SkinState | null {

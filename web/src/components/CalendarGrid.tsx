@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { formatDisplay } from '@triton/shared';
 import {
   DEFAULT_GRID,
@@ -16,6 +16,7 @@ import {
 import { shortHour, todayWeekday, weekdayLong } from '../lib/format';
 import { CourseBlock } from './CourseBlock';
 import { Calendar } from './icons';
+import { CalendarFoot } from './skins/CalendarFoot';
 import { SkinLayer } from './skins/SkinLayer';
 
 /** Current wall-clock time, refreshed once a minute (drives the now-line + today highlight). */
@@ -26,41 +27,6 @@ function useNow(): Date {
     return () => clearInterval(t);
   }, []);
   return now;
-}
-
-/**
- * How far under the day canvas the calendar goes on, written to `--cal-foot` on the scroller: to the end of the
- * scroll, which is the lower half of the last hour label, or to the card's bottom edge where the card is taller than
- * the grid (a tall window, a big phone). What has to stand on the calendar's bottom edge runs on by this much and
- * lengthens nothing. `shown`: the grid is on screen.
- */
-function useFoot(scroller: RefObject<HTMLElement | null>, shown: boolean): void {
-  useLayoutEffect(() => {
-    const el = scroller.current;
-    const canvas = el?.querySelector('.cal-canvas');
-    if (!el || !canvas || typeof ResizeObserver === 'undefined') return;
-    let said = '';
-    const measure = () => {
-      const canvasEnd = canvas.getBoundingClientRect().bottom;
-      // Where the scroller stops showing: its box, less a bottom border and a horizontal scrollbar.
-      const shownTo = el.getBoundingClientRect().bottom - (el.offsetHeight - el.clientHeight - el.clientTop);
-      // The card's empty room under the canvas, counted with the grid scrolled back to the top.
-      const room = shownTo - (canvasEnd + el.scrollTop);
-      // How far the last hour label hangs out under the canvas: where the scroll ends.
-      const lastHour = el.querySelector('.cal-gutter__hour:last-child');
-      const overhang = (lastHour?.getBoundingClientRect().bottom ?? canvasEnd) - canvasEnd;
-      // Down to a 16th of a px, never up: a hair too much would lengthen the scroll.
-      const foot = `${Math.floor(Math.max(0, room, overhang) * 16) / 16}px`;
-      if (foot === said) return;
-      said = foot;
-      el.style.setProperty('--cal-foot', foot);
-    };
-    measure(); // in the layout effect, before anything paints: what runs on by it is sized once, not twice
-    // The canvas moves when the header above it changes height, which no observer of the canvas would hear of.
-    const observer = new ResizeObserver(measure);
-    for (const watched of [el, canvas, el.querySelector('.cal-head')]) if (watched) observer.observe(watched);
-    return () => observer.disconnect();
-  }, [scroller, shown]);
 }
 
 interface Props {
@@ -114,11 +80,11 @@ export function CalendarGrid({
     const el = scrollRef.current?.querySelector('.cal-col--today');
     el?.scrollIntoView({ inline: 'start', block: 'nearest' });
   }, [variant, hasGrid]);
-  useFoot(scrollRef, hasGrid);
 
   if (instances.length === 0) {
     return (
       <div className="cal-wrap">
+        <SkinLayer landmark />
         <div className="empty">
           <Calendar size={40} className="empty__mark" strokeWidth={1.4} />
           <div className="empty__title">Your week is open</div>
@@ -227,6 +193,7 @@ export function CalendarGrid({
           </div>
         </div>
       </div>
+      <CalendarFoot scroller={scrollRef} />
     </div>
   );
 }

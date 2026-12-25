@@ -313,29 +313,57 @@
   }
 }
 
-/* ========================================================== the week calendar */
+/* ================================================================== the hosts */
+/* Phones: the tab bar lies over the foot of the week's card. How far up inside the card it reaches, for a scene that
+   has to stop at the bar's top edge. */
+@media (max-width: 760px) {
+  .cal-wrap {
+    --cal-covered: calc(var(--tabbar-h) + env(safe-area-inset-bottom) - var(--cal-inset));
+  }
+}
+
+/* -- the week calendar */
 /* The scene rides the bottom edge of what the calendar shows; the grid, and the particles with it, scroll past. */
 .cal-scroll .skinlayer__scene {
   position: sticky;
-  bottom: 0;
+  bottom: var(--cal-covered, 0px);
 }
 /* The calendar goes on a little under its day canvas: to the end of the scroll (the last hour label hangs out of
-   the grid) or, where the card is taller than the grid, to the card's bottom edge. CalendarGrid measures how far
+   the grid) or, where the card is taller than the grid, to the card's bottom edge. CalendarFoot measures how far
    (--cal-foot) and the layer runs on by exactly that: the scene stands on the card's inner edge at the end of the
    scroll and in a tall window alike, and the scroll is no longer than without a skin. */
 .cal-scroll .skinlayer {
   bottom: calc(-1 * var(--cal-foot, 0px));
 }
-/* Phones: the tab bar lies over the foot of the card, and the scene stops at the bar's top edge. app.css has a name
-   for neither measure: the bar is 55px tall plus the safe area, and the card's inner edge is 19px above the bottom
-   of the screen (its 18px margin and 1px border). */
-.cal--fit .cal-scroll .skinlayer__scene,
-.cal--scroll .cal-scroll .skinlayer__scene {
-  bottom: calc(55px - 19px + env(safe-area-inset-bottom));
+
+/* -- the empty week: the layer fills the card, under the message */
+.cal-wrap {
+  position: relative;
 }
-/* Days view: the day columns run wider than the canvas that holds them. The layer takes their width, so the scene
-   is composed for the whole week and slides sideways with it. */
-.cal--scroll .cal-scroll .skinlayer {
+.cal-wrap > .skinlayer {
+  bottom: var(--cal-covered, 0px);
+}
+.cal-wrap > .empty {
+  position: relative;
+}
+
+/* -- the exam calendars: the card scrolls with its page, so the scene simply stands at the card's bottom, over the
+      room its grid leaves under the day canvas */
+.fincal .skinlayer {
+  bottom: calc(-1 * var(--cal-grid-foot));
+}
+
+/* -- Days view, of the week and of the exams: the day columns may run wider than the canvas that holds them. The
+      layer takes the wider of the two, so the scene is composed for all of the days and slides sideways with them. */
+.cal--scroll .skinlayer {
   right: auto;
-  width: calc(var(--day-cols) * var(--day-col-w));
+  width: max(100%, calc(var(--day-cols) * var(--day-col-w)));
+}
+
+/* -- the full-page sign-in card: the layer fills the page behind it */
+.auth {
+  position: relative;
+}
+.auth > .auth__card {
+  position: relative;
 }

@@ -8,6 +8,7 @@ import { peekPendingShare, stashPendingShare } from '../../lib/cloud/boot';
 import { BRIDGE_SOURCE, DEFERRED_ADDS_KEY, installBridgeHub, resetBridgeHubForTests } from '../../lib/bridge';
 import { makeClashPlan, makeCourse, makePlan } from '../../lib/fixtures';
 import type { NamedPlan } from '../../lib/plans';
+import { LOCAL_PREFS_KEY } from '../../lib/skins/local';
 import type { TermsState } from '../../lib/terms-state';
 import { snapshotOf, TEST_ME } from '../../test/boot';
 import { TIP_DELAY } from '../Tooltip';
@@ -152,6 +153,21 @@ describe('SharedPlanPage', () => {
     await act(async () => { await new Promise((r) => setTimeout(r, TIP_DELAY + 50)); });
     expect(document.body.textContent).toContain('Seat counts are from when this course was last browsed in TSS');
     expect(document.body.textContent).not.toContain('to refresh them');
+  });
+
+  it('a shared plan uses what this browser remembers', async () => {
+    const layer = () => container.querySelector<HTMLElement>('.cal-canvas > .skinlayer');
+    await render(); // nothing remembered: the season's
+    expect(layer()).not.toBeNull();
+
+    for (const [skin, drawn] of [['off', undefined], ['spring', 'spring']]) {
+      act(() => root.unmount());
+      localStorage.setItem(LOCAL_PREFS_KEY, JSON.stringify({ skin }));
+      root = createRoot(container);
+      await render();
+      expect(container.querySelector('.cal-canvas')).not.toBeNull();
+      expect(layer()?.dataset.skin).toBe(drawn);
+    }
   });
 
   it("Copy link copies this page's address and says so", async () => {

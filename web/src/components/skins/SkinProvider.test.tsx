@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { UserPrefs } from '@triton/shared';
+import { LOCAL_PREFS_KEY, SKIN_SEED_KEY } from '../../lib/skins/local';
 import { createPrefsStore, fixedPrefsStore, type PrefsStore } from '../../lib/skins/store';
-import { SkinProvider, useSkin, type SkinState } from './SkinProvider';
+import { LocalSkinProvider, SkinProvider, useSkin, type SkinState } from './SkinProvider';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -101,5 +102,25 @@ describe('SkinProvider', () => {
     expect(store.get()).toEqual({ skin: 'autumn' });
     expect(seen!.skin).toBe('autumn');
     store.dispose();
+  });
+
+  it('without an account, what this browser remembers counts, as it was when the page opened', () => {
+    const remember = (skin: string, seed: number) => {
+      localStorage.setItem(LOCAL_PREFS_KEY, JSON.stringify({ skin }));
+      localStorage.setItem(SKIN_SEED_KEY, JSON.stringify(seed));
+    };
+    const local = () => act(() => root.render(<LocalSkinProvider><Probe /></LocalSkinProvider>));
+    localStorage.clear();
+    remember('spring', 77);
+    local();
+    expect([seen!.skin, seen!.seed, seen!.canEdit]).toEqual(['spring', 77, false]);
+    remember('autumn', 78);
+    local(); // rendered again, not opened again
+    expect([seen!.skin, seen!.seed]).toEqual(['spring', 77]);
+    act(() => root.unmount());
+    root = createRoot(document.createElement('div'));
+    local();
+    expect([seen!.skin, seen!.seed]).toEqual(['autumn', 78]);
+    localStorage.clear();
   });
 });
