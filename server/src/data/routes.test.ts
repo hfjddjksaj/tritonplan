@@ -84,7 +84,7 @@ test("users cannot see or touch each other's data", async () => {
   const a = user('a@ucsd.edu');
   const b = user('b@ucsd.edu');
   await sync({ ops: [{ op: 'putPlan', planId: 'p', termKey: 'FA26', baseVersion: 0, data: 'A' }, { op: 'putCourses', courses: [course('c')] }] }, a);
-  expect(await snap(b)).toEqual({ terms: {}, plans: {}, pool: [], appt: null });
+  expect(await snap(b)).toEqual({ terms: {}, plans: {}, pool: [], appt: null, prefs: null });
   expect((await sync({ ops: [{ op: 'putPlan', planId: 'p', termKey: 'FA26', baseVersion: 0, data: 'B' }] }, b)).status).toBe(200);
   await sync({ ops: [{ op: 'deletePlan', planId: 'p', baseVersion: 1 }, { op: 'deleteCourses', ids: ['c'] }] }, b);
   const snapA = await snap(a);
@@ -204,7 +204,7 @@ test('/api/state answers JSON, whatever the account holds', async () => {
   const t = user('a@ucsd.edu');
   const empty = await state(t);
   expect([empty.status, empty.headers.get('content-type')]).toEqual([200, 'application/json']);
-  expect(await empty.json()).toEqual({ terms: {}, plans: {}, pool: [], appt: null });
+  expect(await empty.json()).toEqual({ terms: {}, plans: {}, pool: [], appt: null, prefs: null });
   const odd = 'é"' + String.fromCharCode(92); // ends in a backslash
   await sync({ ops: [{ op: 'putTerm', termKey: 'FA26', baseVersion: 0, data: { a: odd } }, { op: 'putAppt', data: [] }] }, t);
   const full = await state(t);

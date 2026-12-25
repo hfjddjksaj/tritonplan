@@ -26,11 +26,17 @@ export interface SyncVersions { terms: Record<string, number>; plans: Record<str
 export type SyncResponse =
   | { ok: true; versions: SyncVersions }
   | { ok: false; error: 'conflict'; conflicts: { kind: 'term' | 'plan'; id: string }[] };
+/**
+ * Appearance choices kept with the account (PUT /api/prefs). A missing key means the default. The server checks
+ * only the shape, so whoever reads it decides what a value means.
+ */
+export interface UserPrefs { skin?: string; glassFill?: number; glassBlur?: number }
 export interface StateSnapshot<T = unknown, P = unknown> {
   terms: Record<string, { version: number; data: T }>;
   plans: Record<string, { version: number; termKey: string; data: P }>;
   pool: CourseOffering[];
   appt: ApptTimes[] | null;
+  prefs?: UserPrefs | null;
 }
 // maxAccountBytes is everything one account stores through /api/sync: each doc as stored JSON, plus its keys and
 // a fixed charge per row. GET /api/state answers with all of it in one piece, so it also bounds what a single
