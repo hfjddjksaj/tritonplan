@@ -7,6 +7,7 @@ import { clientIp, requireUser, type AppEnv } from '../http/guard';
 import type { RateLimiter } from '../http/rate-limit';
 import { hasUcsdAccess, isOwner } from './access';
 import { galleryFiles, isFileId } from './files';
+import { ownerRoutes, reportRoutes } from './owner-routes';
 import { getFile, listCourse, listCourses, type FileRow } from './store';
 import { suggestRoutes } from './suggest';
 import { uploadRoutes } from './upload-routes';
@@ -60,6 +61,8 @@ export function galleryRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
 
   r.route('/uploads', uploadRoutes(deps, limiter, ucsdOnly));
   r.route('/suggest', suggestRoutes(deps, limiter, ucsdOnly));
+  r.route('/files', reportRoutes(deps, limiter, publicBudget));
+  r.route('/owner', ownerRoutes(deps, limiter));
 
   r.get('/files/:id', requireUser(deps, limiter), ucsdOnly, (c) => {
     const userId = c.get('userId');

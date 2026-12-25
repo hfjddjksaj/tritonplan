@@ -1,3 +1,5 @@
+import { quarterLabel, type GalleryKind } from '@triton/shared';
+
 const IGNORE = "If you didn't ask for this, you can ignore this email.";
 
 export function verifyEmailMail(link: string): { subject: string; text: string } {
@@ -41,5 +43,44 @@ export function resetPasswordMail(link: string): { subject: string; text: string
   return {
     subject: 'Reset your TritonPlan password',
     text: `Use this link to choose a new TritonPlan password:\n\n${link}\n\n${IGNORE}\n`,
+  };
+}
+
+const REPORT_REASONS = {
+  instructor: 'an instructor asks for it to be taken down',
+  wrong: 'wrong or out of date',
+  exam: 'an exam or answers',
+  other: 'something else',
+};
+
+/** What a stranger typed, on one line, so that none of it can pass for a line of the mail itself. */
+const oneLine = (typed: string) => typed.replace(/[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]+/gu, ' ');
+
+/** To the owner of the gallery, when somebody reports a file. */
+export function galleryReportMail(report: {
+  course: string;
+  quarter: string;
+  kind: GalleryKind;
+  title: string | null;
+  reason: keyof typeof REPORT_REASONS;
+  message: string;
+  contact: string | null;
+  link: string;
+}): { subject: string; text: string } {
+  const { course, quarter, kind, title, reason, message, contact, link } = report;
+  return {
+    subject: 'A file in the TritonPlan gallery was reported',
+    text:
+      `${course}, ${quarterLabel(quarter)}, ${kind}${title === null ? '' : `: ${oneLine(title)}`}\n` +
+      `Reason given: ${REPORT_REASONS[reason]}\n\n${link}\n\n` +
+      `A visitor typed what follows. Nobody has checked it.\n\nMessage: ${oneLine(message)}\nContact: ${contact === null ? 'none' : oneLine(contact)}\n`,
+  };
+}
+
+/** To the owner of the gallery, once a day while files wait for their decision. */
+export function galleryDigestMail(held: number, reports: number, link: string): { subject: string; text: string } {
+  return {
+    subject: 'Files in the TritonPlan gallery wait for you',
+    text: `Files held for your decision: ${held}\nOpen reports: ${reports}\n\n${link}\n`,
   };
 }

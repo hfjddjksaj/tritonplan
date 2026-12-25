@@ -104,21 +104,24 @@ export function setState(
 
 /**
  * A person chose these labels, so they are confirmed and there is nothing left to ask. With `from`, only while the file
- * is still in that state.
+ * is still in that state. No transaction of its own, so a move can hold it in one.
  */
+export function writePlacement(db: Db, id: string, p: GalleryPlacement, now: Date, from?: GalleryState): boolean {
+  const { changes } = db
+    .prepare(
+      `UPDATE gallery_files SET course = ?, quarter = ?, kind = ?, title = ?, confirmed = 1, question = NULL, updated_at = ?
+       WHERE id = ? AND state = COALESCE(?, state)`,
+    )
+    .run(p.course, p.quarter, p.kind, p.title, now.toISOString(), id, from ?? null);
+  if (!changes) return false;
+  db.prepare('DELETE FROM gallery_instructors WHERE file_id = ?').run(id);
+  writeInstructors(db, id, p.instructors);
+  return true;
+}
+
+/** writePlacement in a transaction. */
 export function setPlacement(db: Db, id: string, p: GalleryPlacement, now: Date, from?: GalleryState): boolean {
-  return tx(db, () => {
-    const { changes } = db
-      .prepare(
-        `UPDATE gallery_files SET course = ?, quarter = ?, kind = ?, title = ?, confirmed = 1, question = NULL, updated_at = ?
-         WHERE id = ? AND state = COALESCE(?, state)`,
-      )
-      .run(p.course, p.quarter, p.kind, p.title, now.toISOString(), id, from ?? null);
-    if (!changes) return false;
-    db.prepare('DELETE FROM gallery_instructors WHERE file_id = ?').run(id);
-    writeInstructors(db, id, p.instructors);
-    return true;
-  });
+  return tx(db, () => writePlacement(db, id, p, now, from));
 }
 
 /** Adds whoever is not on the file yet, while there is room. No transaction of its own, so a merge can hold it in one. */

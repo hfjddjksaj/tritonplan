@@ -8,8 +8,10 @@ import { setImmediate as nextTurn } from 'node:timers/promises';
 import { GALLERY_LIMITS } from '@triton/shared';
 import type { Deps } from '../app';
 import { tx, type Db } from '../db/db';
+import { countToday, timesToday } from './daily';
 import { galleryFiles, isFileId } from './files';
 import { clearOut, importFinished, logFailure } from './import';
+import { sendDigest } from './owner-mail';
 import { betterOf, sameDocument, type Print } from './prints';
 import { enqueue, replacedInQueue } from './queue';
 import { claudeReview, PAGES_PER_SHEET, SHEET_BYTES_LIMIT, type Review, type ReviewResult } from './review';
@@ -51,7 +53,7 @@ function advanceAnswered(deps: Deps): void {
   const left = deps.db.prepare("SELECT id FROM gallery_files WHERE state = 'asking' AND confirmed = 1").all() as { id: string }[];
   for (const { id } of left) {
     try {
-      advance(deps, id);
+      decide(deps, (now) => advance(deps.db, id, now));
     } catch (e) {
       logFailure(id, e);
     }
@@ -111,7 +113,7 @@ async function reviewOrHold(deps: Deps, id: string, review: Review, stop?: Abort
   try {
     const result = await reviewFile(deps, id, review, stop);
     stop?.throwIfAborted();
-    if (result.pass) advance(deps, id);
+    if (result.pass) decide(deps, (at) => advance(db, id, at));
     else hold(result.reason);
   } catch (e) {
     stop?.throwIfAborted();
@@ -125,7 +127,7 @@ async function reviewOrHold(deps: Deps, id: string, review: Review, stop?: Abort
 async function reviewFile({ db, config, now }: Deps, id: string, review: Review, stop?: AbortSignal): Promise<ReviewResult> {
   const files = galleryFiles(config.gallery.filesDir);
   const { pages, course, kind } = getFile(db, id)!;
-  if (reviewsOf(db, today(now())) >= REVIEWS_PER_DAY) return { pass: false, reason: 'unavailable' };
+  if (timesToday(db, 'gallery_reviews', now()) >= REVIEWS_PER_DAY) return { pass: false, reason: 'unavailable' };
 
   const paths = Array.from({ length: Math.ceil(pages! / PAGES_PER_SHEET) }, (_, i) => files.sheet(id, i + 1));
   const sizes = paths.flatMap((path) => statSync(path, { throwIfNoEntry: false })?.size ?? []);
@@ -143,53 +145,38 @@ async function reviewFile({ db, config, now }: Deps, id: string, review: Review,
   stop?.throwIfAborted();
 
   // Before the call: one that is cut short can have cost something too.
-  const day = today(now());
-  db.prepare("INSERT INTO app_meta (key, value) VALUES ('gallery_reviews', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").run(
-    `${day} ${reviewsOf(db, day) + 1}`,
-  );
+  countToday(db, 'gallery_reviews', now());
   return review({ sheets, text, course, kind });
 }
 
-const today = (now: Date) => now.toISOString().slice(0, 10);
-
-/** How many reviews a day has had. Only the last day with one is kept. */
-function reviewsOf(db: Db, day: string): number {
-  const row = db.prepare("SELECT value FROM app_meta WHERE key = 'gallery_reviews'").get() as { value: string } | undefined;
-  const [last, count] = row?.value.split(' ') ?? [];
-  return last === day ? Number(count) : 0;
-}
-
 /** What is left to delete once a decision is stored. If a crash comes first, the sweep finds it. */
-type Leftovers = { id: string; what: 'all' | 'all but pages' }[];
+export type Leftovers = { id: string; what: 'all' | 'all but pages' }[];
 
 const UNDECIDED: GalleryState[] = ['checking', 'asking', 'held'];
 const PUBLISHABLE: GalleryState[] = [...UNDECIDED, 'hidden', 'shown'];
 
 /**
  * Takes a file on that has passed its review: to the question its document raises, else into the gallery. A question
- * whose uploader is gone is for the owner to decide.
+ * whose uploader is gone is for the owner to decide. For use inside `decide`, like `publish`.
  */
-export function advance(deps: Deps, id: string, by?: 'owner'): void {
-  decide(deps, (now) => {
-    const file = getFile(deps.db, id);
-    if (!file || !UNDECIDED.includes(file.state)) return [];
-    const open = file.question && !file.confirmed;
-    if (!open || (by === 'owner' && !file.uploader_id)) return place(deps.db, file, now, by);
-    const [to, reason] = file.uploader_id ? (['asking', null] as const) : (['held', 'unsure'] as const);
-    if (file.state !== to) setState(deps.db, id, [file.state], to, { reason }, now);
-    return [];
-  });
+export function advance(db: Db, id: string, now: Date, by?: 'owner'): Leftovers {
+  const file = getFile(db, id);
+  if (!file || !UNDECIDED.includes(file.state)) return [];
+  const open = file.question && !file.confirmed;
+  if (!open || (by === 'owner' && !file.uploader_id)) return place(db, file, now, by);
+  const [to, reason] = file.uploader_id ? (['asking', null] as const) : (['held', 'unsure'] as const);
+  if (file.state !== to) setState(db, id, [file.state], to, { reason }, now);
+  return [];
 }
 
 /** Shows a file, unless it is a near-copy of one that was taken away or of a better one. Also for one restored or moved. */
-export function publish(deps: Deps, id: string, by?: 'owner'): void {
-  decide(deps, (now) => {
-    const file = getFile(deps.db, id);
-    return file && PUBLISHABLE.includes(file.state) ? place(deps.db, file, now, by) : [];
-  });
+export function publish(db: Db, id: string, now: Date, by?: 'owner'): Leftovers {
+  const file = getFile(db, id);
+  return file && PUBLISHABLE.includes(file.state) ? place(db, file, now, by) : [];
 }
 
-function decide({ db, config, now }: Deps, decision: (now: Date) => Leftovers): void {
+/** Stores a decision, all of it or nothing, and only then deletes the files it leaves over. */
+export function decide({ db, config, now }: Deps, decision: (now: Date) => Leftovers): void {
   for (const { id, what } of tx(db, () => decision(now()))) {
     try {
       galleryFiles(config.gallery.filesDir).drop(id, what);
@@ -226,6 +213,7 @@ function place(db: Db, file: FileRow, now: Date, by?: 'owner'): Leftovers {
     .flatMap((other) => {
       addInstructors(db, best.id, getFile(db, other.id)!.instructors);
       db.prepare('UPDATE gallery_files SET merged_into = ? WHERE merged_into = ?').run(best.id, other.id);
+      db.prepare('UPDATE gallery_reports SET file_id = ? WHERE file_id = ?').run(best.id, other.id);
       return move(other.id, 'merged', { merged_into: best.id, reason: null, question: null }, 'all');
     });
   // The title people know it by.
@@ -345,6 +333,7 @@ export function startGallery(deps: Deps): () => void {
   const timers = [
     every(TICK_MS, 'tick', () => tick(deps, review, stop.signal)),
     every(HOUR, 'sweep', () => sweep(deps, stop.signal)),
+    every(HOUR, 'digest', () => sendDigest(deps)),
   ];
   return () => {
     stop.abort();

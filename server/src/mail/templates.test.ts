@@ -1,5 +1,7 @@
 import { expect, test } from 'vitest';
-import { addPasswordMail, finishSignupMail, googleSignupMail, resetPasswordMail, verifyEmailMail } from './templates';
+import {
+  addPasswordMail, finishSignupMail, galleryDigestMail, galleryReportMail, googleSignupMail, resetPasswordMail, verifyEmailMail,
+} from './templates';
 
 test('mail templates carry subject, link and the ignore line', () => {
   const v = verifyEmailMail('https://tritonplan.cn/#/verify?token=abc');
@@ -40,4 +42,34 @@ test("googleSignupMail says the address already signs in with Google", () => {
   );
   expect(m.text).toContain("https://x/verify#token=t");
   expect(m.text).toContain("If you didn't ask for this, you can ignore this email.");
+});
+
+const reported = {
+  course: 'MATH 20D', quarter: 'WI26', kind: 'syllabus' as const, title: null, reason: 'instructor' as const,
+  message: 'These are mine.', contact: null, link: 'https://x/gallery/f/1',
+};
+
+test('galleryReportMail says what was reported and which part of it a visitor typed', () => {
+  expect(galleryReportMail(reported)).toEqual({
+    subject: 'A file in the TritonPlan gallery was reported',
+    text:
+      'MATH 20D, Winter 2026, syllabus\nReason given: an instructor asks for it to be taken down\n\nhttps://x/gallery/f/1\n\n' +
+      'A visitor typed what follows. Nobody has checked it.\n\nMessage: These are mine.\nContact: none\n',
+  });
+});
+
+test('nothing typed can begin a line of its own in galleryReportMail or turn its direction', () => {
+  const typed = 'a\r\nb\u0000c\u0085d\u2028e\u2029f\u202eg\u2066h\u001b[1mi';
+  const { subject, text } = galleryReportMail({ ...reported, kind: 'slides', title: typed, message: typed, contact: typed });
+  const plain = 'a b c d e f g h [1mi';
+  expect(subject).toBe('A file in the TritonPlan gallery was reported');
+  expect(text).toContain(`slides: ${plain}\n`);
+  expect(text).toContain(`\nMessage: ${plain}\nContact: ${plain}\n`);
+});
+
+test('galleryDigestMail gives the counts and the link', () => {
+  expect(galleryDigestMail(3, 1, 'https://x/gallery/review')).toEqual({
+    subject: 'Files in the TritonPlan gallery wait for you',
+    text: 'Files held for your decision: 3\nOpen reports: 1\n\nhttps://x/gallery/review\n',
+  });
 });

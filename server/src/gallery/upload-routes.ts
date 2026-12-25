@@ -22,7 +22,7 @@ import { extensionOf, galleryFiles, isFileId } from './files';
 import { knownCourses } from './known-courses';
 import type { Question } from './mismatch';
 import { enqueue } from './queue';
-import { advance } from './pipeline';
+import { advance, decide } from './pipeline';
 import { addInstructors, getFile, insertFile, JOIN_TAKEN_AWAY, setPlacement, setState, type FileRow, type GalleryState } from './store';
 
 const HOUR = 3_600_000;
@@ -40,7 +40,7 @@ const STATUS: Record<GalleryState, UploadStatus> = {
 /** What the person who sent a file is told about it. */
 export const uploadStatus = (state: GalleryState): UploadStatus => STATUS[state];
 
-const labels = z.object({
+export const labels = z.object({
   course: z.string(),
   quarter: z.string(),
   kind: z.enum(['syllabus', 'slides']),
@@ -51,7 +51,7 @@ const labels = z.object({
 const createBody = labels.extend({ fileName: z.string(), bytes: z.number().int().positive() });
 
 /** The labels in their stored form, or the code of the first one that will not do. */
-function readPlacement(b: z.infer<typeof labels>, now: Date): GalleryPlacement | string {
+export function readPlacement(b: z.infer<typeof labels>, now: Date): GalleryPlacement | string {
   const course = normalizeCourse(b.course);
   if (!course) return 'bad_course';
   if (!isUploadQuarter(b.quarter, now)) return 'bad_quarter';
@@ -69,6 +69,9 @@ function readPlacement(b: z.infer<typeof labels>, now: Date): GalleryPlacement |
   if (title && (title.length > GALLERY_LIMITS.titleMax || /\p{Cc}/u.test(title))) return 'bad_title';
   return { course, quarter: b.quarter, kind: b.kind, instructors: [...people.values()], title };
 }
+
+/** For requests that are a form. */
+export const smallBody = bodyLimit({ maxSize: 16 * 1024, onError: (c) => c.json({ error: 'too_large' }, 413) });
 
 const HEAD_BYTES = 1024;
 
@@ -179,8 +182,6 @@ export function uploadRoutes(deps: Deps, limiter: RateLimiter, ucsdOnly: Middlew
   const notBanned: MiddlewareHandler<AppEnv> = async (c, next) =>
     isBanned(db, identityHashes(db, c.get('userId'))) ? c.json({ error: 'uploads_off' }, 403) : next();
 
-  const smallBody = bodyLimit({ maxSize: 16 * 1024, onError: (c) => c.json({ error: 'too_large' }, 413) });
-
   r.post('/', auth, ucsdOnly, notBanned, smallBody, async (c) => {
     const parsed = createBody.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
@@ -248,7 +249,7 @@ export function uploadRoutes(deps: Deps, limiter: RateLimiter, ucsdOnly: Middlew
     if (!parsed.data.newCourse && !(await knownCourses(deps)).has(placement.course)) return c.json({ error: 'unknown_course' }, 409);
     // Asked again in the writing: another answer can have arrived while this one was read.
     if (!setPlacement(db, file.id, placement, deps.now(), 'asking')) return notAsking();
-    advance(deps, file.id);
+    decide(deps, (now) => advance(db, file.id, now));
     return c.json({ status: uploadStatus(getFile(db, file.id)!.state) });
   });
 

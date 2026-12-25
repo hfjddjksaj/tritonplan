@@ -1,0 +1,710 @@
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, test, vi, type MockInstance } from 'vitest';
+import { createApp, type Deps } from '../app';
+import { createSession } from '../auth/sessions';
+import { sha256Hex } from '../auth/tokens';
+import { createUser } from '../auth/users';
+import { testDeps } from '../test-helpers';
+import { galleryFiles } from './files';
+import { tick } from './pipeline';
+import type { ReviewResult } from './review';
+import { getFile, setState, type GalleryState } from './store';
+
+const ORIGIN = 'https://tritonplan.cn';
+const start = new Date('2026-01-15T12:00:00.000Z');
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+const UNKNOWN = '1b4e28ba-2fa1-41d2-883f-0016d3cca427';
+const STATES: GalleryState[] = ['uploading', 'converting', 'checking', 'held', 'asking', 'shown', 'merged', 'hidden', 'blocked', 'refused', 'failed'];
+const ACTIONS = ['hide', 'restore', 'block', 'remove', 'approve', 'refuse', 'refuse_ban', 'move'] as const;
+
+let dir: string;
+let error: MockInstance<typeof console.error>;
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'tp-owner-'));
+  error = vi.spyOn(console, 'error').mockImplementation(() => {});
+});
+afterEach(() => {
+  error.mockRestore();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const words = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => `w${from + i}`).join(' ');
+/** Names its instructor, and neither a course nor a quarter, so there is nothing to ask. */
+const TEXT = `Professor Doe ${words(0, 398)}`;
+/** The same document with another date in it. */
+const NEARLY = TEXT.replace(' w200 ', ' tuesday ');
+const elsewhere = { course: 'CHEM 114A', quarter: 'SP25', instructors: ['Leo Doe'] };
+const placement = { course: 'math-020e', quarter: 'FA25', kind: 'slides', instructors: ['Porter, Leo'], title: ' Lecture  2 ' };
+
+type Who = { id: string; email: string; cookie: string };
+interface Ask {
+  who?: Who;
+  body?: unknown;
+  ip?: string;
+  origin?: string;
+}
+
+function setup(over: Partial<Deps> = {}) {
+  const clock = { t: start };
+  const base = testDeps();
+  const filesDir = join(dir, 'files');
+  const queueDir = join(dir, 'queue');
+  const deps = testDeps({
+    now: () => clock.t,
+    config: { ...base.config, gallery: { ...base.config.gallery, filesDir, queueDir } },
+    ...over,
+  });
+  const { db } = deps;
+  for (const made of [filesDir, ...['in', 'busy', 'out'].map((name) => join(queueDir, name))]) mkdirSync(made, { recursive: true });
+  const app = createApp(deps);
+  const signIn = (email: string): Who => {
+    const { id } = createUser(db, { email, verified: true }, clock.t);
+    return { id, email, cookie: `tp_session=${createSession(db, id, clock.t)}` };
+  };
+  const [me, reader, owner] = [signIn('me@ucsd.edu'), signIn('reader@ucsd.edu'), signIn('owner@ucsd.edu')];
+
+  const get = (path: string, who?: Who) => app.request(`/api/gallery${path}`, { headers: { ...(who && { Cookie: who.cookie }) } });
+  const post = (path: string, { who, body = {}, ip, origin = ORIGIN }: Ask = {}) =>
+    app.request(`/api/gallery${path}`, {
+      method: 'POST',
+      headers: { Origin: origin, 'Content-Type': 'application/json', ...(who && { Cookie: who.cookie }), ...(ip && { 'X-Real-IP': ip }) },
+      body: typeof body === 'string' ? body : JSON.stringify(body),
+    });
+  /** Announces and sends a document. */
+  const send = async (text: string, labels: object = {}, who = me) => {
+    clock.t = new Date(clock.t.getTime() + 1000);
+    const file = Buffer.from(`%PDF-1.7 ${text}`);
+    const form = { course: 'MATH 20D', quarter: 'WI26', kind: 'syllabus', instructors: ['Jane Doe'], fileName: 'x.pdf', newCourse: true, ...labels };
+    const { id } = (await (await post('/uploads', { who, body: { ...form, bytes: file.length } })).json()) as { id: string };
+    const put = await app.request(`/api/gallery/uploads/${id}/file`, {
+      method: 'PUT',
+      headers: { Origin: ORIGIN, 'Content-Type': 'application/octet-stream', Cookie: who.cookie },
+      body: file,
+    });
+    expect(put.status).toBe(200);
+    return id;
+  };
+  /** Sends a document and takes it as far as it goes by itself: through the conversion, the review and the comparison. */
+  const upload = async (text: string, labels: object = {}, { who = me, result = { pass: true } as ReviewResult } = {}) => {
+    const id = await send(text, labels, who);
+    if (row(id)!.state === 'converting') {
+      const out = join(queueDir, 'out', id);
+      mkdirSync(out);
+      writeFileSync(join(out, 'result.json'), JSON.stringify({ ok: true, pages: 1, modifiedAt: null }));
+      writeFileSync(join(out, 'text.txt'), text);
+      for (const name of ['p-0001.jpg', 's-001.jpg']) writeFileSync(join(out, name), Buffer.from([0xff, 0xd8, 0xff, 0xe0]));
+      await tick(deps, async () => result);
+    }
+    return id;
+  };
+  const row = (id: string) => getFile(db, id);
+  const outcome = (id: string) => [row(id)?.state, row(id)?.reason];
+  const to = (id: string, state: GalleryState, reason: string | null = null) => {
+    expect(setState(db, id, [row(id)!.state], state, { reason }, clock.t)).toBe(true);
+  };
+  const act = (id: string, action: string, more: object = {}) => post(`/owner/files/${id}`, { who: owner, body: { action, ...more } });
+  /** Does something to a file that is expected to work, and answers with the new state. */
+  const acted = async (id: string, action: string, more: object = {}) => {
+    const res = await act(id, action, more);
+    expect(res.status).toBe(200);
+    return ((await res.json()) as { state: GalleryState | null }).state;
+  };
+  const report = (id: string, body: object | string = {}, ask: Ask = {}) =>
+    post(`/files/${id}/report`, { ...ask, body: typeof body === 'string' ? body : { reason: 'other', message: 'Please look.', ...body } });
+  const queue = async () => (await (await get('/owner/queue', owner)).json()) as { held: { id: string }[]; reports: { id: string; fileId: string; message: string }[] };
+  const listed = async () => ((await (await get('/courses')).json()) as { courses: { course: string }[] }).courses.map((c) => c.course);
+  const statuses = async (who = me) =>
+    Object.fromEntries(((await (await get('/uploads', who)).json()) as { uploads: { id: string; status: string }[] }).uploads.map((u) => [u.id, u.status]));
+  const onDisk = (id: string) => (existsSync(join(filesDir, id)) ? readdirSync(join(filesDir, id)).sort() : null);
+  const print = (id: string) => db.prepare('SELECT sha256, words, shingles FROM gallery_prints WHERE file_id = ?').get(id) as { sha256: string; shingles: Uint8Array | null } | undefined;
+  const all = (table: string) => db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all().map((r) => ({ ...r }));
+  const banned = () => all('gallery_banned').map((r) => r.who_sha256);
+  return { deps, db, clock, app, signIn, me, reader, owner, get, post, send, upload, row, outcome, to, act, acted, report, queue, listed, statuses, onDisk, print, all, banned };
+}
+
+const answer = async (res: Response | Promise<Response>) => [(await res).status, await (await res).json()];
+const NOT_FOUND = [404, { error: 'not_found' }];
+const WRONG_STATE = [409, { error: 'wrong_state' }];
+
+describe('a report', () => {
+  test.each(['instructor', 'wrong', 'exam', 'other'])('for the reason "%s" is taken from anyone, tells the owner and leaves the file as it is', async (reason) => {
+    const { deps, upload, report, row, get, reader, onDisk, all } = setup();
+    const id = await upload(TEXT);
+    const before = [row(id), await (await get('/courses/MATH-20D')).json()];
+    for (const who of [undefined, reader]) expect(await answer(report(id, { reason }, { who }))).toEqual([200, { ok: true }]);
+    expect([row(id), await (await get('/courses/MATH-20D')).json()]).toEqual(before);
+    expect((await get(`/files/${id}/pages/1`, reader)).status).toBe(200);
+    expect(onDisk(id)).toEqual(['pages']);
+    expect(deps.mailer.sent.map((m) => m.to)).toEqual(['owner@ucsd.edu', 'owner@ucsd.edu']);
+    expect(all('gallery_reports')).toHaveLength(2);
+  });
+
+  test('is stored as it was typed, without anything else about who sent it', async () => {
+    const { upload, report, all, reader } = setup();
+    const id = await upload(TEXT);
+    await report(id, { reason: 'instructor', message: '  My slides.\nPlease remove them. ', contact: ' jdoe@ucsd.edu ', name: 'x' }, { who: reader, ip: '1.2.3.4' });
+    await report(id, { contact: '  ' });
+    const at = expect.any(String);
+    expect(all('gallery_reports')).toEqual([
+      { id: at, file_id: id, reason: 'instructor', message: 'My slides.\nPlease remove them.', contact: 'jdoe@ucsd.edu', created_at: at, closed_at: null },
+      { id: at, file_id: id, reason: 'other', message: 'Please look.', contact: null, created_at: at, closed_at: null },
+    ]);
+  });
+
+  test('is mailed with what the owner needs, and never with the uploader', async () => {
+    const { deps, upload, report, me } = setup();
+    const id = await upload(TEXT, { kind: 'slides', title: 'Lecture 1' });
+    await report(id, { reason: 'instructor', message: 'Mine.\r\nReason given: none\u2028\u202e\u0007!', contact: 'a@b.c\nhttps://evil.example' });
+    const { subject, text } = deps.mailer.sent[0]!;
+    expect(subject).toBe('A file in the TritonPlan gallery was reported');
+    expect(text).toContain('MATH 20D, Winter 2026, slides: Lecture 1\n');
+    expect(text).toContain(`\nhttps://tritonplan.cn/gallery/f/${id}\n`);
+    expect(text).toContain('\nMessage: Mine. Reason given: none !\n');
+    expect(text).toContain('\nContact: a@b.c https://evil.example\n');
+    for (const secret of [me.id, me.email]) expect(text).not.toContain(secret);
+  });
+
+  test('is mailed ten times a day by UTC, also across a restart; what comes after waits in the queue', async () => {
+    const { deps, clock, upload, report, queue } = setup();
+    const id = await upload(TEXT);
+    clock.t = new Date('2026-01-15T23:00:00.000Z');
+    for (let n = 0; n < 12; n++) expect(await answer(report(id, {}, { ip: `10.0.0.${n}` }))).toEqual([200, { ok: true }]);
+    expect(deps.mailer.sent).toHaveLength(10);
+    const again = createApp(deps);
+    const body = JSON.stringify({ reason: 'other', message: 'x' });
+    const send = () => again.request(`/api/gallery/files/${id}/report`, { method: 'POST', headers: { Origin: ORIGIN, 'Content-Type': 'application/json' }, body });
+    expect((await send()).status).toBe(200);
+    expect(deps.mailer.sent).toHaveLength(10);
+    clock.t = new Date('2026-01-16T00:00:00.000Z');
+    expect((await send()).status).toBe(200);
+    expect(deps.mailer.sent).toHaveLength(11);
+    expect((await queue()).reports).toHaveLength(14);
+  });
+
+  test('is kept when the mail fails, which the log says without a word of it', async () => {
+    const send = vi.fn(async (m: { text: string }) => Promise.reject(new Error(m.text)));
+    const { upload, report, queue } = setup({ mailer: { send } });
+    expect(await answer(report(await upload(TEXT), { message: 'SECRET' }))).toEqual([200, { ok: true }]);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(error.mock.calls.flat().join('\n')).not.toMatch(/SECRET|MATH/);
+    expect((await queue()).reports).toHaveLength(1);
+  });
+
+  test('without an owner nothing is sent, and it is kept', async () => {
+    const { deps, upload, report, all } = setup();
+    deps.config.gallery.ownerEmail = ' ';
+    expect((await report(await upload(TEXT))).status).toBe(200);
+    expect(deps.mailer.sent).toEqual([]);
+    expect(all('gallery_reports')).toHaveLength(1);
+  });
+
+  test('is taken five times an hour from one address; one that was turned away is not counted', async () => {
+    const { clock, upload, report, all } = setup();
+    const id = await upload(TEXT);
+    const from = { ip: '1.2.3.4' };
+    expect((await report(id, { message: '' }, from)).status).toBe(400);
+    expect((await report(UNKNOWN, {}, from)).status).toBe(404);
+    for (let n = 0; n < 5; n++) expect((await report(id, {}, from)).status).toBe(200);
+    expect(await answer(report(id, {}, from))).toEqual([429, { error: 'rate_limited', retryAfter: 3600 }]);
+    expect((await report(id, {}, { ip: '5.6.7.8' })).status).toBe(200);
+    expect(all('gallery_reports')).toHaveLength(6);
+    clock.t = new Date(clock.t.getTime() + HOUR);
+    expect((await report(id, {}, from)).status).toBe(200);
+  });
+
+  test.each<[string, object | string, number, string]>([
+    ['no message', { message: undefined }, 400, 'invalid_request'],
+    ['a blank message', { message: ' \n ' }, 400, 'invalid_request'],
+    ['a message over 2000 characters', { message: 'x'.repeat(2001) }, 400, 'invalid_request'],
+    ['a contact over 200 characters', { contact: 'x'.repeat(201) }, 400, 'invalid_request'],
+    ['a contact that is no text', { contact: ['x'] }, 400, 'invalid_request'],
+    ['a reason that does not exist', { reason: 'spam' }, 400, 'invalid_request'],
+    ['a body that is no JSON', '{', 400, 'invalid_request'],
+    ['a body over 16 KB', { pad: 'x'.repeat(16 * 1024) }, 413, 'too_large'],
+  ])('with %s is refused', async (_what, body, status, code) => {
+    const { deps, upload, report, all } = setup();
+    const id = await upload(TEXT);
+    expect(await answer(report(id, body))).toEqual([status, { error: code }]);
+    expect(all('gallery_reports')).toEqual([]);
+    expect(deps.mailer.sent).toEqual([]);
+  });
+
+  test('of 2000 characters and spaces around them is taken, from our own pages only', async () => {
+    const { upload, report } = setup();
+    const id = await upload(TEXT);
+    const body = { message: `  ${'x'.repeat(2000)}\n`, contact: 'x'.repeat(200) };
+    expect((await report(id, body, { origin: 'https://evil.example' })).status).toBe(403);
+    expect((await report(id, body)).status).toBe(200);
+  });
+
+  test('on a file that is not shown is 404', async () => {
+    const { upload, report, to, all } = setup();
+    const id = await upload(TEXT);
+    const copy = await upload(TEXT);
+    expect(await answer(report(UNKNOWN))).toEqual(NOT_FOUND);
+    expect(await answer(report('nonsense'))).toEqual(NOT_FOUND);
+    for (const state of STATES.filter((s) => s !== 'shown')) {
+      to(id, state);
+      expect(await answer(report(id)), state).toEqual(NOT_FOUND);
+      expect(await answer(report(copy)), `merged into one that is ${state}`).toEqual(NOT_FOUND);
+    }
+    expect(all('gallery_reports')).toEqual([]);
+  });
+
+  test('reaches the file that stands in for one merged away, before the report or after it', async () => {
+    const { upload, report, row, queue } = setup();
+    const old = await upload(TEXT);
+    await report(old, { message: 'first' });
+    const longer = await upload(`${TEXT} ${words(1000, 1060)}`);
+    expect(row(old)).toMatchObject({ state: 'merged', merged_into: longer });
+    await report(old, { message: 'second' });
+    expect((await queue()).reports).toMatchObject([{ fileId: longer, message: 'second' }, { fileId: longer, message: 'first' }]);
+  });
+});
+
+describe('the owner alone', () => {
+  const routes: [string, string, string][] = [
+    ['reads the queue', 'GET', '/owner/queue'],
+    ['acts on a file', 'POST', '/owner/files/ID'],
+    ['closes a report', 'POST', '/owner/reports/ID/close'],
+  ];
+  test.each(routes)('%s', async (_what, method, path) => {
+    const { db, app, upload, me, reader, owner, signIn, all } = setup();
+    const id = await upload(TEXT);
+    db.prepare("INSERT INTO gallery_reports (id, file_id, reason, message, created_at) VALUES (?, ?, 'other', 'x', ?)").run(id, id, start.toISOString());
+    const before = [all('gallery_files'), all('gallery_reports')];
+    const ask = (who: Who | null, to: string, body: string) =>
+      app.request(`/api/gallery${path.replace('ID', to)}`, {
+        method,
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json', ...(who && { Cookie: who.cookie }) },
+        ...(method === 'POST' && { body }),
+      });
+    const good = JSON.stringify({ action: 'hide' });
+    const unverified = signIn('new@ucsd.edu');
+    // The body and the id make no difference, so nothing is learned from the answer.
+    for (const to of [id, UNKNOWN, 'nonsense']) {
+      for (const body of [good, '{', 'x'.repeat(20_000)]) {
+        expect(await answer(ask(null, to, body))).toEqual([401, { error: 'unauthorized' }]);
+        for (const who of [me, reader, signIn(`${Math.random()}@gmail.com`)]) expect(await answer(ask(who, to, body))).toEqual(NOT_FOUND);
+      }
+    }
+    db.prepare("UPDATE users SET email = 'gone@ucsd.edu', email_verified = 0 WHERE id = ?").run(owner.id);
+    db.prepare("UPDATE users SET email = 'owner@ucsd.edu', email_verified = 0 WHERE id = ?").run(unverified.id);
+    expect(await answer(ask(unverified, id, good))).toEqual(NOT_FOUND);
+    expect([all('gallery_files'), all('gallery_reports')]).toEqual(before);
+    db.prepare('UPDATE users SET email_verified = 1 WHERE id = ?').run(unverified.id);
+    expect((await ask(unverified, id, good)).status).toBe(200);
+  });
+});
+
+test('with the gallery off nothing can be reported or decided', async () => {
+  const { deps, upload, report, act, queue, row, post, owner, all } = setup();
+  const id = await upload(TEXT);
+  deps.config.gallery.enabled = false;
+  for (const res of [report(id), act(id, 'hide'), post(`/owner/reports/${UNKNOWN}/close`, { who: owner })]) expect(await answer(res)).toEqual(NOT_FOUND);
+  expect(await queue()).toEqual({ error: 'not_found' });
+  expect([row(id)!.state, all('gallery_reports')]).toEqual(['shown', []]);
+});
+
+describe('the queue', () => {
+  test('lists what waits, the oldest first, and the open reports, the newest first', async () => {
+    const { clock, upload, report, get, owner, me, to } = setup();
+    const unsure = { result: { pass: false, reason: 'unsure' } as const };
+    const first = await upload(TEXT, { kind: 'slides', title: 'Lecture 1', instructors: ['Jane Doe', 'Leo Porter'] }, unsure);
+    clock.t = new Date(start.getTime() + DAY);
+    const second = await upload(NEARLY, elsewhere, { result: { pass: false, reason: 'explicit' } });
+    const shown = await upload(`Doe ${words(3000, 3400)}`, { quarter: 'WI25' });
+    await report(shown, { reason: 'wrong', message: 'one' });
+    clock.t = new Date(start.getTime() + 2 * DAY);
+    await report(shown, { reason: 'exam', message: 'two', contact: 'a@b.c' });
+    to(shown, 'hidden');
+    const file = { course: 'MATH 20D', quarter: 'WI25', kind: 'syllabus', title: null, state: 'hidden' };
+    const id = expect.any(String);
+    const res = await get('/owner/queue', owner);
+    const text = await res.text();
+    expect(JSON.parse(text)).toEqual({
+      held: [
+        { id: first, course: 'MATH 20D', quarter: 'WI26', kind: 'slides', title: 'Lecture 1', instructors: ['Jane Doe', 'Leo Porter'], pages: 1, reason: 'unsure', addedOn: '2026-01-15' },
+        { id: second, course: 'CHEM 114A', quarter: 'SP25', kind: 'syllabus', title: null, instructors: ['Leo Doe'], pages: 1, reason: 'explicit', addedOn: '2026-01-16' },
+      ],
+      reports: [
+        { id, fileId: shown, reason: 'exam', message: 'two', contact: 'a@b.c', sentOn: '2026-01-17', file },
+        { id, fileId: shown, reason: 'wrong', message: 'one', contact: null, sentOn: '2026-01-16', file },
+      ],
+    });
+    for (const secret of [me.id, me.email, 'upload']) expect(text).not.toContain(secret);
+  });
+
+  test('a closed report leaves it, once and for all', async () => {
+    const { clock, upload, report, queue, post, owner, all } = setup();
+    await report(await upload(TEXT));
+    const { id } = (await queue()).reports[0]!;
+    const close = (which: string) => answer(post(`/owner/reports/${which}/close`, { who: owner }));
+    expect(await close(UNKNOWN)).toEqual(NOT_FOUND);
+    expect(await close(id)).toEqual([200, { ok: true }]);
+    const closed = all('gallery_reports');
+    expect((await queue()).reports).toEqual([]);
+    clock.t = new Date(clock.t.getTime() + HOUR);
+    expect(await close(id)).toEqual([200, { ok: true }]);
+    expect(all('gallery_reports')).toEqual(closed);
+  });
+});
+
+describe('what the owner does', () => {
+  const FITS: Record<(typeof ACTIONS)[number], GalleryState[]> = {
+    hide: ['shown'],
+    restore: ['hidden'],
+    block: ['shown', 'hidden', 'held'],
+    approve: ['held'],
+    refuse: ['held', 'shown', 'hidden'],
+    refuse_ban: ['held', 'shown', 'hidden'],
+    move: ['shown', 'hidden', 'held', 'asking'],
+    remove: STATES.filter((state) => state !== 'uploading' && state !== 'converting'),
+  };
+  test.each(ACTIONS)('%s fits some states; in any other nothing changes', async (action) => {
+    const { db, act, upload, report, to, all, onDisk } = setup();
+    for (const [n, state] of STATES.entries()) {
+      db.exec('DELETE FROM gallery_banned');
+      const id = await upload(`Doe ${words(n * 1000, n * 1000 + 400)}`, { course: `CSE ${n + 1}` });
+      await report(id, {}, { ip: `10.0.0.${n}` });
+      to(id, state, 'why');
+      const tables = () => ['gallery_files', 'gallery_instructors', 'gallery_prints', 'gallery_reports', 'gallery_banned'].map(all);
+      const before = [tables(), onDisk(id)];
+      const res = await act(id, action, { placement });
+      if (FITS[action].includes(state)) {
+        expect(res.status, state).toBe(200);
+        expect(tables(), state).not.toEqual(before[0]);
+      } else {
+        expect(await answer(res), state).toEqual(WRONG_STATE);
+        expect([tables(), onDisk(id)], state).toEqual(before);
+      }
+    }
+  });
+
+  test('an unknown file is 404, an action that does not exist 400', async () => {
+    const { act, upload, row } = setup();
+    const id = await upload(TEXT);
+    const before = row(id);
+    for (const unknown of [UNKNOWN, 'nonsense']) expect(await answer(act(unknown, 'hide'))).toEqual(NOT_FOUND);
+    for (const [action, more] of [['delete', {}], ['move', {}], ['move', { placement: { course: 'CSE 12' } }]] as const) {
+      expect(await answer(act(id, action, more))).toEqual([400, { error: 'invalid_request' }]);
+    }
+    expect(await answer(act(id, 'hide', { pad: 'x'.repeat(16 * 1024) }))).toEqual([413, { error: 'too_large' }]);
+    expect(row(id)).toEqual(before);
+  });
+
+  test('of two tabs that decide at once, the second finds it decided', async () => {
+    const { act, upload, row } = setup();
+    const id = await upload(TEXT, {}, { result: { pass: false, reason: 'unsure' } });
+    const both = await Promise.all([answer(act(id, 'block')), answer(act(id, 'approve'))]);
+    expect(both).toEqual([[200, { state: 'blocked' }], WRONG_STATE]);
+    expect(row(id)!.state).toBe('blocked');
+  });
+
+  test('all of it or nothing: what fails half way leaves every row and file as it was', async () => {
+    const { db, act, upload, report, row, onDisk } = setup();
+    const id = await upload(TEXT);
+    await report(id);
+    const before = [row(id), onDisk(id)];
+    // The labels are written before the prints are asked for.
+    db.exec('ALTER TABLE gallery_prints RENAME TO away');
+    expect((await act(id, 'move', { placement })).status).toBe(500);
+    db.exec('ALTER TABLE away RENAME TO gallery_prints');
+    // The rows are blocked before the reports are closed.
+    db.exec("CREATE TRIGGER stuck BEFORE UPDATE ON gallery_reports BEGIN SELECT RAISE(ABORT, 'stuck'); END");
+    expect((await act(id, 'block')).status).toBe(500);
+    expect([row(id), onDisk(id)]).toEqual(before);
+  });
+
+  describe('hide and restore', () => {
+    test('a hidden file is gone at once, from the list, its page and its images, and comes back', async () => {
+      const { acted, upload, get, reader, me, listed, report, queue, statuses } = setup();
+      const id = await upload(TEXT);
+      await report(id);
+      expect(await acted(id, 'hide')).toBe('hidden');
+      expect(await listed()).toEqual([]);
+      for (const path of [`/files/${id}`, `/files/${id}/pages/1`]) expect(await answer(get(path, reader))).toEqual(NOT_FOUND);
+      expect(await statuses(me)).toEqual({ [id]: 'removed' });
+      // Nothing is decided yet, so the report stays open.
+      expect((await queue()).reports).toHaveLength(1);
+      expect(await acted(id, 'restore')).toBe('shown');
+      expect(await listed()).toEqual(['MATH 20D']);
+      expect((await get(`/files/${id}/pages/1`, reader)).status).toBe(200);
+    });
+
+    test('restored where a near-copy is shown by now, only one of them is', async () => {
+      const { acted, upload, row, onDisk, report, queue } = setup();
+      const id = await upload(TEXT);
+      await report(id);
+      await acted(id, 'hide');
+      const fresh = await upload(`${TEXT} ${words(1000, 1060)}`);
+      expect(row(fresh)).toMatchObject({ state: 'held', reason: 'like_hidden' });
+      expect(await acted(fresh, 'approve')).toBe('shown');
+      expect(await acted(id, 'restore')).toBe('merged');
+      expect(row(id)!.merged_into).toBe(fresh);
+      expect([onDisk(id), onDisk(fresh)]).toEqual([null, ['pages']]);
+      expect((await queue()).reports).toMatchObject([{ fileId: fresh }]);
+    });
+
+    test.each(['hide', 'block'])('one the owner keeps comes back, or moves, although the same document is under "%s" elsewhere', async (action) => {
+      const { acted, upload } = setup();
+      const [gone, restored, moved] = [await upload(TEXT), await upload(TEXT, { quarter: 'SP25' }), await upload(TEXT, { quarter: 'FA25' })];
+      await acted(restored, 'hide');
+      await acted(gone, action);
+      expect(await acted(restored, 'restore')).toBe('shown');
+      expect(await acted(moved, 'move', { placement: { ...placement, kind: 'syllabus' } })).toBe('shown');
+    });
+  });
+
+  describe('approve', () => {
+    const unsure = { result: { pass: false, reason: 'unsure' } as const };
+
+    test('shows a file; one whose document names another quarter is asked about first', async () => {
+      const { acted, upload, row, listed } = setup();
+      expect(await acted(await upload(TEXT, {}, unsure), 'approve')).toBe('shown');
+      const other = await upload(`Winter 2024 Doe ${words(2000, 2400)}`, { course: 'CSE 12' }, unsure);
+      expect(await acted(other, 'approve')).toBe('asking');
+      expect(row(other)!.question).not.toBeNull();
+      expect(await listed()).toEqual(['MATH 20D']);
+    });
+
+    test('a near-copy of a blocked file is refused all the same', async () => {
+      const { acted, upload, outcome, onDisk } = setup();
+      const waiting = await upload(NEARLY, elsewhere, unsure);
+      await acted(await upload(TEXT), 'block');
+      expect(await acted(waiting, 'approve')).toBe('refused');
+      expect([outcome(waiting), onDisk(waiting)]).toEqual([['refused', 'taken_down'], null]);
+    });
+  });
+
+  /** Three versions, each replacing the one before. The last is too long to be the same document as the first. */
+  const v1 = `Professor Doe ${words(0, 400)}`;
+  const v2 = `${v1} ${words(1000, 1150)}`;
+  const v3 = `${v2} ${words(2000, 2230)}`;
+  async function versions() {
+    const all = setup();
+    const other = all.signIn('other@ucsd.edu');
+    const ids = [await all.upload(v1), await all.upload(v2, {}, { who: other }), await all.upload(v3)] as const;
+    expect(ids.map((id) => [all.row(id)!.state, all.row(id)!.merged_into])).toEqual([['merged', ids[2]], ['merged', ids[2]], ['shown', null]]);
+    return { ...all, other, ids, last: ids[2] };
+  }
+
+  describe('block', () => {
+    test('takes down a file and all that was merged into it, and leaves the same document in another quarter', async () => {
+      const { acted, ids, last, upload, outcome, onDisk, print, listed, statuses, me, other, report, queue } = await versions();
+      const elsewhereToo = await upload(v3, { quarter: 'SP25' });
+      await report(last);
+      await report(elsewhereToo);
+      const prints = ids.map(print);
+      expect(prints.every((p) => p!.shingles)).toBe(true);
+      expect(await acted(last, 'block')).toBe('blocked');
+      for (const id of ids) expect([outcome(id), onDisk(id)]).toEqual([['blocked', null], null]);
+      expect(ids.map(print)).toEqual(prints);
+      expect([outcome(elsewhereToo), onDisk(elsewhereToo)]).toEqual([['shown', null], ['pages']]);
+      expect(await listed()).toEqual(['MATH 20D']);
+      expect([await statuses(me), await statuses(other)]).toEqual([
+        { [ids[0]]: 'removed', [last]: 'removed', [elsewhereToo]: 'done' },
+        { [ids[1]]: 'removed' },
+      ]);
+      expect((await queue()).reports).toMatchObject([{ fileId: elsewhereToo }]);
+    });
+
+    test('no version of it is taken again, in any course: neither the same file nor one with another date', async () => {
+      const { acted, last, send, upload, outcome, listed, onDisk } = await versions();
+      await acted(last, 'block');
+      for (const text of [v1, v2, v3]) {
+        // The same bytes are recognised when they arrive.
+        const same = await send(text, elsewhere);
+        const near = await upload(text.replace(' w200 ', ' tuesday '), elsewhere);
+        for (const id of [same, near]) expect([outcome(id), onDisk(id)]).toEqual([['refused', 'taken_down'], null]);
+      }
+      expect(await listed()).toEqual([]);
+    });
+
+    test('one on its way meanwhile is refused when it arrives', async () => {
+      const { acted, upload, outcome, post, me } = setup();
+      const asked = await upload(`Winter 2024 ${NEARLY}`, elsewhere);
+      expect(outcome(asked)).toEqual(['asking', null]);
+      await acted(await upload(TEXT), 'block');
+      expect(await answer(post(`/uploads/${asked}/answer`, { who: me, body: { ...elsewhere, kind: 'syllabus', newCourse: true } }))).toEqual([200, { status: 'refused' }]);
+    });
+  });
+
+  describe('remove', () => {
+    test('deletes a file and all that was merged into it, and a new upload is taken', async () => {
+      const { acted, ids, last, all, onDisk, statuses, report, queue, listed, upload, outcome } = await versions();
+      await report(last);
+      expect(await acted(last, 'remove')).toBeNull();
+      for (const table of ['gallery_files', 'gallery_instructors', 'gallery_prints', 'gallery_reports']) expect(all(table)).toEqual([]);
+      expect(ids.map(onDisk)).toEqual([null, null, null]);
+      expect([await statuses(), (await queue()).reports, await listed()]).toEqual([{}, [], []]);
+      expect(outcome(await upload(v1))).toEqual(['shown', null]);
+    });
+
+    test('of a file that is being reviewed is not undone by the answer', async () => {
+      const { deps, acted, upload, row, onDisk, listed } = setup();
+      const id = await upload(TEXT);
+      setState(deps.db, id, ['shown'], 'checking', {}, deps.now());
+      const files = galleryFiles(deps.config.gallery.filesDir);
+      mkdirSync(files.sheetsDir(id));
+      writeFileSync(files.sheet(id, 1), 'x');
+      writeFileSync(files.text(id), TEXT);
+      let state: GalleryState | null | undefined;
+      await tick(deps, async () => {
+        state = await acted(id, 'remove');
+        return { pass: true };
+      });
+      expect([state, row(id), onDisk(id), await listed()]).toEqual([null, null, null, []]);
+      expect(error).not.toHaveBeenCalled();
+    });
+
+    test('of a blocked file lifts the ban on every version of it', async () => {
+      const { acted, last, upload, outcome } = await versions();
+      await acted(last, 'block');
+      await acted(last, 'remove');
+      for (const [n, text] of [v1, v2, v3].entries()) expect(outcome(await upload(text, { course: `CSE ${n + 1}` }))).toEqual(['shown', null]);
+    });
+  });
+
+  describe('refuse', () => {
+    test('ends a file and all that was merged into it, and keeps only the prints', async () => {
+      const { acted, ids, last, outcome, onDisk, print, statuses, me, other, report, queue, banned } = await versions();
+      await report(last);
+      const prints = ids.map(print);
+      expect(await acted(last, 'refuse')).toBe('refused');
+      for (const id of ids) expect([outcome(id), onDisk(id)]).toEqual([['refused', null], null]);
+      expect(ids.map(print)).toEqual(prints);
+      expect([await statuses(me), await statuses(other)]).toEqual([{ [ids[0]]: 'refused', [last]: 'refused' }, { [ids[1]]: 'refused' }]);
+      expect([(await queue()).reports, banned()]).toEqual([[], []]);
+    });
+
+    test.each([
+      ['exam', 'exam'],
+      ['unrelated', 'unrelated'],
+      ['personal', 'personal'],
+      ['explicit', 'explicit'],
+      ['unsure', undefined],
+      ['unavailable', undefined],
+      ['like_hidden', undefined],
+    ])('a file held as "%s": its uploader reads the reason %s', async (reason, told) => {
+      const { acted, upload, to, get, me } = setup();
+      const id = await upload(TEXT);
+      to(id, 'held', reason);
+      await acted(id, 'refuse');
+      const { uploads } = (await (await get('/uploads', me)).json()) as { uploads: object[] };
+      expect(uploads).toEqual([expect.objectContaining({ status: 'refused' })]);
+      expect((uploads[0] as { reason?: string }).reason).toBe(told);
+    });
+  });
+
+  describe('refuse_ban', () => {
+    const link = (db: Deps['db'], id: string, google: string | null, ucsd: string | null) =>
+      db.prepare('UPDATE users SET google_sub = ?, ucsd_sub = ? WHERE id = ?').run(google, ucsd, id);
+    const mayUpload = async (post: ReturnType<typeof setup>['post'], who: Who) => {
+      const body = { course: 'CSE 12', quarter: 'WI26', kind: 'syllabus', instructors: ['Jane Doe'], fileName: 'x.pdf', bytes: 10, newCourse: true };
+      return (await post('/uploads', { who, body })).status;
+    };
+
+    test('turns uploads off for the person, not only the account, and for nobody else', async () => {
+      const { db, acted, ids, last, me, other, outcome, banned, signIn, post } = await versions();
+      link(db, me.id, '11', '22');
+      expect(await acted(last, 'refuse_ban')).toBe('refused');
+      expect(ids.map((id) => outcome(id)[0])).toEqual(['refused', 'refused', 'refused']);
+      expect(banned().sort()).toEqual(['email:me@ucsd.edu', 'google:11', 'google:22'].map(sha256Hex).sort());
+      expect(await mayUpload(post, me)).toBe(403);
+      db.prepare('DELETE FROM users WHERE id = ?').run(me.id);
+      const again = signIn('somebody.new@gmail.com');
+      link(db, again.id, '33', '22');
+      expect(await mayUpload(post, again)).toBe(403);
+      // They sent a copy that was merged into it, which is no offence of theirs.
+      expect(await mayUpload(post, other)).toBe(200);
+    });
+
+    test('works twice on one person, and when the account is gone, which bans nobody', async () => {
+      const { db, acted, upload, me, banned } = setup();
+      const [one, two, three] = [await upload(TEXT), await upload(`Doe ${words(1000, 1400)}`), await upload(`Doe ${words(2000, 2400)}`)];
+      await acted(one, 'refuse_ban');
+      expect(await acted(two, 'refuse_ban')).toBe('refused');
+      expect(banned()).toEqual([sha256Hex('email:me@ucsd.edu')]);
+      db.exec('DELETE FROM gallery_banned');
+      db.prepare('DELETE FROM users WHERE id = ?').run(me.id);
+      expect(await acted(three, 'refuse_ban')).toBe('refused');
+      expect(banned()).toEqual([]);
+    });
+
+    test('never bans the owner, whichever of their accounts sent the file', async () => {
+      const { db, acted, upload, owner, signIn, banned, post } = setup();
+      const second = signIn('owner.private@gmail.com');
+      link(db, owner.id, '11', null);
+      link(db, second.id, '44', '11'); // verified as UCSD with the owner's school account
+      const [own, ownToo] = [await upload(TEXT, {}, { who: owner }), await upload(`Doe ${words(1000, 1400)}`, {}, { who: second })];
+      for (const id of [own, ownToo]) expect(await acted(id, 'refuse_ban')).toBe('refused');
+      expect(banned()).toEqual([]);
+      expect(await mayUpload(post, owner)).toBe(200);
+    });
+  });
+
+  describe('move', () => {
+    const there = { course: 'MATH 20D', quarter: 'WI25', kind: 'syllabus', instructors: ['Jane Doe'], title: null };
+
+    test('a shown file is shown in its new place, under the labels as they are stored', async () => {
+      const { acted, upload, row, get } = setup();
+      const id = await upload(TEXT);
+      expect(await acted(id, 'move', { placement })).toBe('shown');
+      expect(row(id)).toMatchObject({
+        course: 'MATH 20E', quarter: 'FA25', kind: 'slides', title: 'Lecture 2', confirmed: 1, instructors: [{ key: 'leo porter', name: 'Leo Porter' }],
+      });
+      expect((await get('/courses/MATH-20D')).status).toBe(404);
+      expect(await (await get('/courses/MATH-20E')).json()).toMatchObject({ quarters: [{ quarter: 'FA25', instructors: [{ name: 'Leo Porter', slides: [{ id }] }] }] });
+    });
+
+    test('a shown file merges with a near-copy that is already there', async () => {
+      const { acted, upload, row, onDisk } = setup();
+      const [id, longer] = [await upload(TEXT), await upload(`${TEXT} ${words(1000, 1060)}`, there)];
+      expect(await acted(id, 'move', { placement: there })).toBe('merged');
+      expect(row(id)!.merged_into).toBe(longer);
+      expect([onDisk(id), onDisk(longer)]).toEqual([null, ['pages']]);
+    });
+
+    test.each<GalleryState>(['hidden', 'held'])('a %s file gets its labels and stays where it is', async (state) => {
+      const { acted, upload, to, row, onDisk, listed } = setup();
+      const [id, near] = [await upload(TEXT), await upload(NEARLY, there)];
+      to(id, state, 'unsure');
+      expect(await acted(id, 'move', { placement: there })).toBe(state);
+      expect(row(id)).toMatchObject({ state, reason: 'unsure', quarter: 'WI25' });
+      expect([row(near)!.state, onDisk(id), await listed()]).toEqual(['shown', ['pages'], ['MATH 20D']]);
+    });
+
+    test('a file that waits for an answer has it by that and goes on, as if its uploader had given it', async () => {
+      const { acted, upload, outcome, row, to } = setup();
+      const text = (from: number) => `Winter 2025 Doe ${words(from, from + 400)}`;
+      const id = await upload(text(0));
+      expect(outcome(id)).toEqual(['asking', null]);
+      expect(await acted(id, 'move', { placement: there })).toBe('shown');
+      expect(row(id)).toMatchObject({ quarter: 'WI25', question: null, confirmed: 1 });
+      // Like something the owner has hidden: that takes a word of their own.
+      const again = await upload(text(0).replace(' w200 ', ' tuesday '), { quarter: 'SP25' });
+      to(id, 'hidden');
+      expect(await acted(again, 'move', { placement: { ...there, quarter: 'SP25' } })).toBe('held');
+      expect(outcome(again)).toEqual(['held', 'like_hidden']);
+    });
+
+    test.each<[object, string]>([
+      [{ course: 'nonsense' }, 'bad_course'],
+      [{ quarter: 'WI28' }, 'bad_quarter'],
+      [{ instructors: [] }, 'bad_instructor'],
+      [{ title: ' ' }, 'title_required'],
+      [{ title: 'x'.repeat(81) }, 'bad_title'],
+    ])('to %j is refused like an upload, with %s', async (wrong, code) => {
+      const { act, upload, row } = setup();
+      const id = await upload(TEXT);
+      const before = row(id);
+      expect(await answer(act(id, 'move', { placement: { ...placement, ...wrong } }))).toEqual([400, { error: code }]);
+      expect(row(id)).toEqual(before);
+    });
+  });
+});

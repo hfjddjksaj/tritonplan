@@ -9,10 +9,12 @@ import { createApp, type Deps } from '../app';
 import { createSession } from '../auth/sessions';
 import { createUser } from '../auth/users';
 import { openDb } from '../db/db';
+import { galleryDigestMail } from '../mail/templates';
 import { testDeps } from '../test-helpers';
 import { galleryFiles } from './files';
 import { knownCourses } from './known-courses';
-import { advance, publish, startGallery, sweep, tick } from './pipeline';
+import * as pipeline from './pipeline';
+import { decide, startGallery, sweep, tick } from './pipeline';
 import type { Review, ReviewInput, ReviewResult } from './review';
 import { getFile, insertFile, listCourses, setPlacement, setState, type GalleryState } from './store';
 
@@ -57,6 +59,9 @@ const jpeg = (note: string, bytes = 0) => Buffer.concat([Buffer.from([0xff, 0xd8
 const words = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => `w${from + i}`).join(' ');
 /** Names its instructor, and neither a course nor a quarter, so there is nothing to ask. */
 const TEXT = `Professor Doe ${words(0, 398)}`;
+/** Each a decision of its own. */
+const advance = (deps: Deps, id: string, by?: 'owner') => decide(deps, (now) => pipeline.advance(deps.db, id, now, by));
+const publish = (deps: Deps, id: string, by?: 'owner') => decide(deps, (now) => pipeline.publish(deps.db, id, now, by));
 const pass = () => vi.fn<Review>(async () => ({ pass: true }));
 
 interface Conversion {
@@ -1354,6 +1359,73 @@ describe('startGallery', () => {
     for (let n = 0; n < 20; n++) await nextTurn();
     deps.db = openDb(path);
     expect(outcome(id)).toEqual(['checking', null]);
+  });
+
+  describe('the daily mail to the owner', () => {
+    const hours = async (clock: { t: Date }, n: number) => {
+      for (; n > 0; n--) {
+        clock.t = new Date(clock.t.getTime() + HOUR);
+        vi.advanceTimersByTime(HOUR);
+        await nextTurn();
+      }
+    };
+
+    test('comes once a day by UTC while files are held, and says how many and where', async () => {
+      timers();
+      const { deps, clock, add, to } = setup();
+      const ids = [await add(), await add({}, { quarter: 'SP25' }), await add({}, { quarter: 'FA25' })];
+      const report = deps.db.prepare("INSERT INTO gallery_reports (id, file_id, reason, message, created_at, closed_at) VALUES (?, ?, 'other', 'SECRET', ?, ?)");
+      report.run('open', ids[2]!, start.toISOString(), null);
+      report.run('closed', ids[2]!, start.toISOString(), start.toISOString());
+      clock.t = start;
+      let stop = startGallery(deps);
+      await hours(clock, 2);
+      expect(deps.mailer.sent).toEqual([]); // a report alone was mailed when it came
+
+      to(ids[0]!, 'held', 'unsure');
+      to(ids[1]!, 'held', 'exam');
+      await hours(clock, 1);
+      const link = 'https://tritonplan.cn/gallery/review';
+      expect(deps.mailer.sent).toEqual([{ to: 'owner@ucsd.edu', ...galleryDigestMail(2, 1, link) }]);
+      await hours(clock, 8); // 23:00
+      stop();
+      stop = startGallery(deps);
+      expect(deps.mailer.sent).toHaveLength(1);
+      await hours(clock, 1); // the next day
+      expect(deps.mailer.sent).toHaveLength(2);
+      for (const id of ids.slice(0, 2)) to(id, 'shown');
+      await hours(clock, 24);
+      expect(deps.mailer.sent).toHaveLength(2);
+      stop();
+    });
+
+    test('one that fails is logged without its text and not sent again that day', async () => {
+      timers();
+      const send = vi.fn(async (m: { text: string }) => Promise.reject(new Error(m.text)));
+      const { deps, clock, add, to } = setup({ mailer: { send } });
+      to(await add(), 'held', 'unsure');
+      const stop = startGallery(deps);
+      await hours(clock, 5);
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(error).toHaveBeenCalledTimes(1);
+      expect(error.mock.calls.flat().join('\n')).not.toMatch(/decision|https/);
+      stop();
+    });
+
+    test('is not sent without an owner, nor after a stop', async () => {
+      timers();
+      const { deps, clock, add, to } = setup();
+      to(await add(), 'held', 'unsure');
+      deps.config.gallery.ownerEmail = '';
+      const stop = startGallery(deps);
+      await hours(clock, 1);
+      deps.config.gallery.ownerEmail = 'owner@ucsd.edu';
+      stop();
+      deps.db.close();
+      await hours(clock, 2);
+      expect(deps.mailer.sent).toEqual([]);
+      expect(error).not.toHaveBeenCalled();
+    });
   });
 
   test('does nothing while the gallery is off', () => {
