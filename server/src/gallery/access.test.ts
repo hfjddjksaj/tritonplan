@@ -133,12 +133,12 @@ describe('identityHashes', () => {
   test('an account is banned when any one of them is on the list', () => {
     const { db, id } = account();
     db.prepare("UPDATE users SET google_sub = '11', ucsd_sub = '22' WHERE id = ?").run(id);
-    expect(isBanned(db, id)).toBe(false);
+    expect(isBanned(db, identityHashes(db, id))).toBe(false);
     for (const who of ['email:someone@gmail.com', 'google:11', 'google:22']) {
       db.prepare('DELETE FROM gallery_banned').run();
       db.prepare('INSERT INTO gallery_banned (who_sha256, created_at) VALUES (?, ?)').run(sha256Hex(who), now.toISOString());
-      expect(isBanned(db, id), who).toBe(true);
+      expect(isBanned(db, identityHashes(db, id)), who).toBe(true);
     }
-    expect(isBanned(db, 'nobody')).toBe(false);
+    expect(isBanned(db, [])).toBe(false);
   });
 });

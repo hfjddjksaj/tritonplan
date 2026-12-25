@@ -108,6 +108,10 @@ function byHand() {
   };
 }
 
+function ban(db: Deps['db'], who: string) {
+  db.prepare('INSERT INTO gallery_banned (who_sha256, created_at) VALUES (?, ?)').run(sha256Hex(who), start.toISOString());
+}
+
 function pool(db: Deps['db'], userId: string, courseId: string, data: string) {
   db.prepare('INSERT INTO pool_courses (user_id, course_id, data, updated_at) VALUES (?, ?, ?, ?)').run(userId, courseId, data, start.toISOString());
 }
@@ -145,7 +149,7 @@ describe('announcing an upload', () => {
     const link = (id: string) => deps.db.prepare("UPDATE users SET google_sub = '11', ucsd_sub = '22' WHERE id = ?").run(id);
     link(me.id);
     expect((await create()).status).toBe(200);
-    deps.db.prepare('INSERT INTO gallery_banned (who_sha256, created_at) VALUES (?, ?)').run(sha256Hex(who), start.toISOString());
+    ban(deps.db, who);
     // Before the body is looked at.
     expect(await answer(create('not json'))).toEqual([403, { error: 'uploads_off' }]);
     deps.db.prepare('DELETE FROM users WHERE id = ?').run(me.id);
@@ -403,6 +407,36 @@ describe('sending the file', () => {
     free.bytes = GALLERY_LIMITS.minFreeBytes - 1;
     expect(await answer(put(id, fileOf('pdf')))).toEqual([503, { error: 'full' }]);
     expect(row(id)!.state).toBe('uploading');
+  });
+
+  test('needs what announcing it needed: UCSD access, then no ban, before the body is read', async () => {
+    const { deps, created, put, onDisk, row, me } = setup();
+    const id = await created();
+    const pulled = vi.fn();
+    const untouched = () => new ReadableStream({ pull: pulled }, { highWaterMark: 0 });
+    ban(deps.db, 'email:me@gmail.com');
+    deps.db.prepare("UPDATE users SET email = 'me@gmail.com' WHERE id = ?").run(me.id);
+    expect(await answer(put(id, untouched()))).toEqual([403, { error: 'ucsd_only' }]);
+    ban(deps.db, 'email:me@ucsd.edu');
+    deps.db.prepare("UPDATE users SET email = 'me@ucsd.edu' WHERE id = ?").run(me.id);
+    expect(await answer(put(id, untouched()))).toEqual([403, { error: 'uploads_off' }]);
+    expect(pulled).not.toHaveBeenCalled();
+    expect([onDisk(id), row(id)!.state]).toEqual([[], 'uploading']);
+  });
+
+  test.each([false, true])('a ban while the file arrives stops it at the end, account deleted after it: %s', async (deleted) => {
+    const { deps, created, put, onDisk, queued, print, row, me } = setup();
+    const id = await created();
+    const sending = byHand();
+    const res = put(id, sending.body);
+    sending.push(fileOf('pdf', 4000));
+    await vi.waitFor(() => expect(onDisk(id)).toEqual(['original.pdf.part']));
+    ban(deps.db, 'email:me@ucsd.edu');
+    if (deleted) deps.db.prepare('DELETE FROM users WHERE id = ?').run(me.id);
+    sending.push(Buffer.alloc(1000));
+    sending.end();
+    expect(await answer(res)).toEqual([403, { error: 'uploads_off' }]);
+    expect([onDisk(id), queued(), print(id), row(id)!.state]).toEqual([[], [], undefined, 'uploading']);
   });
 
   test('an account deleted meanwhile does not stop its file', async () => {

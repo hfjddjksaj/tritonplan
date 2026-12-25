@@ -18,7 +18,7 @@ import type { Deps } from '../app';
 import { tx, type Db } from '../db/db';
 import { requireUser, type AppEnv } from '../http/guard';
 import type { RateLimiter } from '../http/rate-limit';
-import { isBanned } from './access';
+import { identityHashes, isBanned } from './access';
 import { extensionOf, galleryFiles, isFileId } from './files';
 import { enqueue } from './queue';
 import { addInstructors, getFile, insertFile, setState, type FileRow, type GalleryState } from './store';
@@ -190,7 +190,7 @@ export function uploadRoutes(deps: Deps, limiter: RateLimiter, ucsdOnly: Middlew
   };
 
   const notBanned: MiddlewareHandler<AppEnv> = async (c, next) =>
-    isBanned(db, c.get('userId')) ? c.json({ error: 'uploads_off' }, 403) : next();
+    isBanned(db, identityHashes(db, c.get('userId'))) ? c.json({ error: 'uploads_off' }, 403) : next();
 
   const smallBody = bodyLimit({ maxSize: 16 * 1024, onError: (c) => c.json({ error: 'too_large' }, 413) });
 
@@ -228,7 +228,7 @@ export function uploadRoutes(deps: Deps, limiter: RateLimiter, ucsdOnly: Middlew
   // The files arriving now. In memory is enough: a restart ends their connections too.
   const arriving = new Map<string, Readable>();
 
-  r.put('/:id/file', auth, async (c) => {
+  r.put('/:id/file', auth, ucsdOnly, notBanned, async (c) => {
     const file = ownFile(c);
     if (!file) return c.json({ error: 'not_found' }, 404);
     const { id, ext, bytes } = file;
@@ -238,6 +238,8 @@ export function uploadRoutes(deps: Deps, limiter: RateLimiter, ucsdOnly: Middlew
     if (diskFull()) return c.json({ error: 'full' }, 503);
 
     const body = bodyOf(c);
+    // Taken now: deleting the account while the file arrives must not get it past a ban.
+    const sender = identityHashes(db, c.get('userId'));
     const original = files.original(id, ext);
     const part = `${original}.part`;
     let kept = false;
@@ -246,6 +248,8 @@ export function uploadRoutes(deps: Deps, limiter: RateLimiter, ucsdOnly: Middlew
       const got = await receive(body, part, file);
       if ('error' in got) return c.json({ error: got.error }, got.error === 'too_large' ? 413 : 400);
       await rename(part, original);
+      // Asked again, half an hour may have passed. Nothing waits between this and the record.
+      if (isBanned(db, sender)) return c.json({ error: 'uploads_off' }, 403);
       const state = settle(db, file, got.sha256, deps.now());
       if (!state) return c.json({ error: 'not_found' }, 404);
       kept = state === 'converting';

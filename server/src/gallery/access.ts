@@ -64,7 +64,8 @@ export function identityHashes(db: Db, userId: string): string[] {
   return [...(email ? [`email:${email}`] : []), ...subs.map((sub) => `google:${sub}`)].map(sha256Hex);
 }
 
-export function isBanned(db: Db, userId: string): boolean {
+/** Takes identityHashes and not an account, so whoever took them earlier can still ask once the account is gone. */
+export function isBanned(db: Db, hashes: string[]): boolean {
   const banned = db.prepare('SELECT 1 FROM gallery_banned WHERE who_sha256 = ?');
-  return identityHashes(db, userId).some((hash) => banned.get(hash) !== undefined);
+  return hashes.some((hash) => banned.get(hash) !== undefined);
 }
