@@ -1,5 +1,5 @@
-// What two or more skins draw with: the ground, the lines around things, the pieces that move, broadleaf trees (the
-// three kinds side by side), the far scenery.
+// What two or more skins draw with: the ground, the lines around things, who stands where, the pieces that move,
+// broadleaf trees (the three kinds side by side), snowflakes, the far scenery.
 // A skin's file holds only what is its own, and no skin imports another.
 import { Px, rng, mound, noise2, hexToRgb, rgbToHsl, hslToHex, type Color, type Dice } from './px';
 import type { Part, Strip } from './types';
@@ -127,6 +127,21 @@ export function spots(r: Dice, n: number, a: number, b: number, gap: number, avo
   return out.sort((p, q) => p - q);
 }
 
+/** The same things in another order. */
+export function shuffled<X>(r: Dice, list: readonly X[]): X[] {
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; }
+  return out;
+}
+/** Where things of these widths stand between a and b, in order, the room left over dealt out to the gaps by the dice:
+ *  each gets a share of `least` to `least + 1`. */
+export function spread(r: Dice, widths: number[], a: number, b: number, least: number): number[] {
+  const slack = Math.max(0, b - a - widths.reduce((n, wd) => n + wd, 0));
+  const share = widths.map(() => least + r()), all = share.reduce((n, v) => n + v, least + r()); // the last one after them all
+  let x = a;
+  return widths.map((wd, i) => { const at = x + Math.floor((slack * share[i]) / all); x = at + wd; return at; });
+}
+
 /** [x, y, w, h] around the given corners, kept inside a w×h strip. */
 export const boxOf = (w: number, h: number, x0: number, y0: number, x1: number, y1: number): Strip['box'] => { const a = clampI(x0, 0, w - 1), b = clampI(y0, 0, h - 1); return [a, b, clampI(x1, 0, w - 1) - a + 1, clampI(y1, 0, h - 1) - b + 1]; };
 /** A hand-typed sprite, as a drawing of its own. */
@@ -179,6 +194,13 @@ export function smoke(parts: Part[], x: number, y: number, { rise = 24, drift = 
     parts.push({ type: 'puff', px: p, x, y, rise, drift, dur, delay: +(-(i / n) * dur).toFixed(2), at: (i + 0.6) / n });
   }
 }
+
+/** Snow in the air, small to large. */
+export const SNOWFLAKES: ((r: Dice) => Px)[] = [
+  (r) => one(['a'], { a: r() < 0.5 ? '#8FA8D2' : '#A6BBDD' }),
+  () => one(['.a.', 'aba', '.a.'], { a: '#A6BBDD', b: '#7C97C8' }),
+  () => one(['a.a.a', '.aaa.', 'aabaa', '.aaa.', 'a.a.a'], { a: '#A9BEDF', b: '#7C97C8' }),
+];
 
 /* --------------------------------------------------------- broadleaf trees */
 /** The lobes of a full-grown crown: [dx, dy, radius] from the foot of the trunk. */

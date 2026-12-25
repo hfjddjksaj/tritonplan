@@ -292,7 +292,8 @@ in proportion, so that it takes no larger a share of the calendar (`SCENE` and `
    against its date.
 3. The generator's hashes in `art/golden.json`, and the skin in the lists of `golden.test.ts` and
    `index.test.ts`: every drawing is pinned pixel for pixel. A sway of another width or a loop of
-   another length needs its rule in `skins.css`.
+   another length needs its rule in `skins.css`; a new way to move also its name in `types.ts` and its
+   case in `SkinLayer`.
 4. Measure the words of the course blocks over it, in the browser, in a window 900 px high and in a low
    one: with Opacity at 30% and Blur at its lowest, over a white, a weekend and today's column, the
    course code keeps a contrast of at least 4.50, the time 3.59, the place 2.65, the instructor 1.99

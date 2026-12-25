@@ -10,7 +10,7 @@ const pic = (px: Px): string => sha(px.rgba());
 
 export const stripSig = (s: Strip): string => sha(JSON.stringify({
   w: s.px.w, h: s.px.h, px: pic(s.px), landmark: s.landmark, box: s.box,
-  parts: s.parts.map((p) => ({ type: p.type, x: p.x, y: p.y, w: p.px.w, h: p.px.h, px: pic(p.px), amp: p.amp, dur: p.dur, delay: p.delay, fall: p.fall, drift: p.drift, rise: p.rise, at: p.at, of: p.of, n: p.n })),
+  parts: s.parts.map((p) => ({ type: p.type, x: p.x, y: p.y, w: p.px.w, h: p.px.h, px: pic(p.px), amp: p.amp, dur: p.dur, delay: p.delay, fall: p.fall, drift: p.drift, rise: p.rise, at: p.at, of: p.of, n: p.n, from: p.from, to: p.to })),
 }));
 
 export const backSig = (b: Px): string => sha(JSON.stringify({ w: b.w, h: b.h, px: pic(b) }));

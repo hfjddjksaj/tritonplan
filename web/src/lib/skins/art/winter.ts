@@ -2,8 +2,8 @@
 import { BACKDROP_H } from '../look';
 import { Px, rng, mound, type Dice } from './px';
 import {
-  STRIP_H, T, boxOf, clampI, contour, cut, fillBelow, framed, ground, hillLine, mist, mountains, one, shed, smoke, soft, spots, sway,
-  terrain, type Piece,
+  SNOWFLAKES, STRIP_H, T, boxOf, clampI, contour, cut, fillBelow, framed, ground, hillLine, mist, mountains, one, shed, smoke, soft,
+  spots, sway, terrain, type Piece,
 } from './kit';
 import type { Critter, Part, ParticleSet, SkinArt, Strip } from './types';
 
@@ -192,9 +192,9 @@ function winterBack(w: number, seed: number): Px {
 const particles: ParticleSet = {
   speed: [28, 46],
   items: [
-    [50, (r) => one(['a'], { a: r() < 0.5 ? '#8FA8D2' : '#A6BBDD' }), 'fall'],
-    [26, () => one(['.a.', 'aba', '.a.'], { a: '#A6BBDD', b: '#7C97C8' }), 'fall'],
-    [16, () => one(['a.a.a', '.aaa.', 'aabaa', '.aaa.', 'a.a.a'], { a: '#A9BEDF', b: '#7C97C8' }), 'fall'],
+    [50, SNOWFLAKES[0], 'fall'],
+    [26, SNOWFLAKES[1], 'fall'],
+    [16, SNOWFLAKES[2], 'fall'],
     [8, () => one(['...a...', '.a.a.a.', '..aaa..', 'aaabaaa', '..aaa..', '.a.a.a.', '...a...'], { a: '#9DB4DA', b: '#7C97C8' }), 'fall'],
   ],
 };

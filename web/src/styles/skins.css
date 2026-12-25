@@ -170,6 +170,11 @@
   opacity: calc(0.2 + var(--skin-rest) * 0.6);
   animation: skin-puff var(--skin-dur) linear var(--skin-delay) infinite;
 }
+/* A crossing piece sits where it stands when still. On its way it comes in --skin-from away from there and goes
+   --skin-span-x across, up to --skin-span-y higher. */
+.skinlayer__strip > [data-part='cross'] {
+  animation: skin-cross var(--skin-dur) linear var(--skin-delay) infinite;
+}
 
 @keyframes skin-sway1 {
   0% {
@@ -264,6 +269,30 @@
   100% {
     transform: translate(0, 0) scale(1.6);
     opacity: 0;
+  }
+}
+/* Over the whole scene in an arc, then out of sight for the last three tenths. */
+@keyframes skin-cross {
+  0% {
+    transform: translate(var(--skin-from), 0);
+  }
+  14% {
+    transform: translate(calc(var(--skin-from) + var(--skin-span-x) * 0.2), calc(var(--skin-span-y) * -0.64));
+  }
+  28% {
+    transform: translate(calc(var(--skin-from) + var(--skin-span-x) * 0.4), calc(var(--skin-span-y) * -0.96));
+  }
+  42% {
+    transform: translate(calc(var(--skin-from) + var(--skin-span-x) * 0.6), calc(var(--skin-span-y) * -0.96));
+  }
+  56% {
+    transform: translate(calc(var(--skin-from) + var(--skin-span-x) * 0.8), calc(var(--skin-span-y) * -0.64));
+  }
+  70% {
+    transform: translate(calc(var(--skin-from) + var(--skin-span-x)), 0);
+  }
+  100% {
+    transform: translate(calc(var(--skin-from) + var(--skin-span-x)), 0);
   }
 }
 @keyframes skin-hop {

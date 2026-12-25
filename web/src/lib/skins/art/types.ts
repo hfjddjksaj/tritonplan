@@ -10,9 +10,11 @@ import type { Px } from './px';
  *   bob    drops 1 art px and comes back, on the beat
  *   pace   a few px left and right
  *   blink  twinkles
+ *   cross  goes across the scene, from `from` to `to` (counted from x) and up to `rise` higher on the way, then stays
+ *          away for the last three tenths of its time; standing still it is at (x, y)
  *   frame  drawing number `of` in an `n`-drawing loop
  */
-export type PartType = 'sway' | 'drop' | 'puff' | 'hop' | 'bob' | 'pace' | 'blink' | 'frame';
+export type PartType = 'sway' | 'drop' | 'puff' | 'hop' | 'bob' | 'pace' | 'blink' | 'cross' | 'frame';
 
 /** A small sprite laid over the strip, in strip pixels. `dur` and `delay` are seconds. */
 export interface Part {
@@ -26,6 +28,8 @@ export interface Part {
   fall?: number;
   drift?: number;
   rise?: number;
+  from?: number;
+  to?: number;
   at?: number;
   of?: number;
   n?: number;

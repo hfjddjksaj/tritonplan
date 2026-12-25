@@ -56,6 +56,14 @@ function moving(p: Part) {
         style: styled({ ...at(p.x - drift, p.y - rise), ...timed(), ...through(drift, rise), '--skin-rest': rest }),
       };
     }
+    case 'cross': {
+      // Comes in `from` away from (x, y), goes out `to` away from it, and is up to `rise` higher on the way.
+      const from = p.from ?? 0;
+      return {
+        'data-part': p.type,
+        style: styled({ ...at(p.x, p.y), ...timed(), ...through((p.to ?? 0) - from, p.rise ?? 0), '--skin-from': screenPx(from) }),
+      };
+    }
     case 'frame': {
       // Drawing `of` in a loop of `n`: every drawing runs the same loop, each late by its place in it, and all but
       // the first start out of sight.

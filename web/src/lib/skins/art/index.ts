@@ -9,6 +9,7 @@ const ART: Partial<Record<SkinId, () => Promise<SkinArt>>> = {
   summer: () => import('./summer').then((m) => m.art),
   autumn: () => import('./autumn').then((m) => m.art),
   'lunar-new-year': () => import('./lunar-new-year').then((m) => m.art),
+  christmas: () => import('./christmas').then((m) => m.art),
 };
 
 export const AVAILABLE: ReadonlySet<SkinId> = new Set(Object.keys(ART) as SkinId[]);

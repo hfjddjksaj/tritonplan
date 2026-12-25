@@ -199,6 +199,7 @@ describe('SkinLayer', () => {
       { type: 'sway', px: dot, x: 10, y: 20, amp: 2, dur: 3.2, delay: -1.5 },
       { type: 'drop', px: dot, x: 40, y: 30, fall: 12, drift: 9, dur: 14, delay: -3 },
       { type: 'puff', px: dot, x: 100, y: 40, rise: 24, drift: 10, dur: 5.6, delay: -1.4, at: 0.4 },
+      { type: 'cross', px: dot, x: 30, y: -8, from: -35, to: 480, rise: 12, dur: 20, delay: -6 },
       { type: 'frame', px: dot, x: 60, y: 10, of: 0, n: 3, dur: 0.9 },
       { type: 'frame', px: dot, x: 60, y: 10, of: 1, n: 3, dur: 0.9 },
       { type: 'frame', px: dot, x: 60, y: 10, of: 2, n: 3, dur: 0.9 },
@@ -208,7 +209,7 @@ describe('SkinLayer', () => {
     box = SIZE;
     show();
     await until(scene);
-    const [sway, drop, puff, f0, f1, f2, bob] = all<HTMLCanvasElement>('.skinlayer__strip > [data-part]');
+    const [sway, drop, puff, cross, f0, f1, f2, bob] = all<HTMLCanvasElement>('.skinlayer__strip > [data-part]');
     const timing = (el: Element) => [css(el, '--skin-dur'), css(el, '--skin-delay')];
     const span = (el: Element) => [css(el, '--skin-span-x'), css(el, '--skin-span-y')];
 
@@ -228,6 +229,11 @@ describe('SkinLayer', () => {
     expect([puff.style.left, puff.style.top]).toEqual(['180px', '32px']);
     expect(span(puff)).toEqual(['20px', '48px']);
     expect(css(puff, '--skin-rest')).toBe('0.6');
+
+    // a crossing piece is placed where it stands when still; its way is counted from there
+    expect([cross.style.left, cross.style.top]).toEqual(['60px', '-16px']);
+    expect([css(cross, '--skin-from'), ...span(cross)]).toEqual(['-70px', '1030px', '24px']);
+    expect(timing(cross)).toEqual(['20s', '-6s']);
 
     // a loop of three drawings: one shows at a time, the others wait their turn
     expect([f0, f1, f2].map((el) => el.dataset.frames)).toEqual(['3', '3', '3']);
@@ -529,6 +535,16 @@ describe('skins.css', () => {
       /^\s*transform: translate\(calc\(var\(--skin-span-x\) \* var\(--skin-rest\)\), calc\(var\(--skin-span-y\) \* var\(--skin-rest\)\)\);/,
     );
     expect(puff).toMatch(/opacity: calc\(0\.2 \+ var\(--skin-rest\) \* 0\.6\);/);
+  });
+
+  it('a crossing piece has nothing but its motion to move it, and spends the end of its time on the far side', () => {
+    const rule = declared(".skinlayer__strip > [data-part='cross']");
+    expect(rule.trim()).toBe('animation: skin-cross var(--skin-dur) linear var(--skin-delay) infinite;');
+    const steps = /@keyframes skin-cross\s*\{((?:[^{}]*\{[^{}]*\})*)/.exec(sheet)![1];
+    const at = (stop: string) => new RegExp(`(?:^|\\s)${stop}\\s*\\{\\s*transform: ([^;]*);`).exec(steps)?.[1];
+    expect(at('0%')).toBe('translate(var(--skin-from), 0)');
+    expect(at('70%')).toBe('translate(calc(var(--skin-from) + var(--skin-span-x)), 0)');
+    expect(at('100%')).toBe(at('70%'));
   });
 
   it('moves only transform and opacity, and stops everything under reduced motion', () => {

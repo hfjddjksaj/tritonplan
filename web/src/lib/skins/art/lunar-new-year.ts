@@ -3,7 +3,8 @@
 import { BACKDROP_H } from '../look';
 import { Px, rng, mound, type Dice } from './px';
 import {
-  PEACH, T, boxOf, clampI, contour, crown, cut, flipped, framed, mist, mountains, one, pick, smoke, soft, spots, trunk, vegOf,
+  PEACH, T, boxOf, clampI, contour, crown, cut, flipped, framed, mist, mountains, one, pick, shuffled, smoke, soft, spots, spread,
+  trunk, vegOf,
 } from './kit';
 import type { Critter, Part, ParticleSet, SkinArt, Strip } from './types';
 
@@ -285,11 +286,9 @@ function lunarNewYearStrip(w: number, seed: number): Strip {
     for (const act of [slots[1], slots[2], slots[0], ...slots.slice(3)]) if (used + act[1] <= roomL) { keep.push(act); used += act[1]; }
     slots = keep;
   }
-  for (let i = slots.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [slots[i], slots[j]] = [slots[j], slots[i]]; }
-  const slack = Math.max(0, roomL - used), share = slots.map(() => 0.2 + r()), all = share.reduce((a, b) => a + b, 0.2 + r());
-  const placed: [Act, number, number][] = [];
-  let x = 6;
-  slots.forEach(([what, wd], i) => { x += Math.floor((slack * share[i]) / all); placed.push([what, x, wd]); x += wd; });
+  slots = shuffled(r, slots);
+  const at = spread(r, slots.map(([, wd]) => wd), 6, zone[0], 0.2);
+  const placed = slots.map(([what, wd], i): [Act, number, number] => [what, at[i], wd]);
   const edges = [placed.length ? Math.max(2, placed[0][1] - 3) : 2]; // a post in every gap between two acts
   for (let i = 1; i < placed.length; i++) edges.push(Math.round((placed[i - 1][1] + placed[i - 1][2] + placed[i][1]) / 2));
   const rx = zone[1] + 6;
