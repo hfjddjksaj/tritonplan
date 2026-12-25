@@ -250,7 +250,7 @@ function SignInGate({ notice }: { notice?: string }) {
     async (s: PlannerScreen, opts?: { force?: boolean }) => {
       const { engine, prefs } = s.boot;
       // Unsaved edits would be lost by a remount; they save first and the next visit compares.
-      if (busy.current || engine.hasPending()) return;
+      if (busy.current || engine.hasPending() || prefs.hasPending()) return;
       if (!opts?.force && Date.now() - lastFresh.current < REFRESH_MIN_GAP_MS) return;
       busy.current = true;
       // A save that starts and finishes while the GET is out can make the answer older than our acks.

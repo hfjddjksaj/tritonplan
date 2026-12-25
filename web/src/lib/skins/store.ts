@@ -17,6 +17,8 @@ export interface PrefsStore {
   /** What a refocus refresh found on the server. Ignored while a local change is unsaved. */
   adopt(server: UserPrefs | null): void;
   onSaveFailed(fn: () => void): () => void;
+  /** A change is waiting to go out or its request is; false once disposed, when it can no longer be saved. */
+  hasPending(): boolean;
   /** Send what is pending now; resolves when nothing is in flight. */
   flush(): Promise<void>;
   /** Stop for good: nothing more is sent, and nobody hears an answer that is still on its way. */
@@ -70,6 +72,8 @@ export function createPrefsStore(o: {
     for (const fn of [...subs]) fn();
   };
 
+  const hasPending = () => !disposed && (running !== null || !isEmpty(pending));
+
   /** One request at a time; whatever changed meanwhile goes out as soon as it returns. */
   async function save(): Promise<void> {
     let ok = true;
@@ -108,11 +112,12 @@ export function createPrefsStore(o: {
     },
     subscribe: listen(subs),
     adopt(server) {
-      if (disposed || running || !isEmpty(pending)) return;
+      if (disposed || hasPending()) return;
       acked = server ?? {};
       show(acked);
     },
     onSaveFailed: listen(failedSubs),
+    hasPending,
     flush,
     dispose() {
       disposed = true;
@@ -134,6 +139,7 @@ export function fixedPrefsStore(prefs: UserPrefs | null): PrefsStore {
     subscribe: () => () => {},
     adopt() {},
     onSaveFailed: () => () => {},
+    hasPending: () => false,
     flush: () => Promise.resolve(),
     dispose() {},
   };

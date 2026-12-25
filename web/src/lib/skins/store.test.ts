@@ -191,6 +191,37 @@ describe('createPrefsStore', () => {
     expect(store.get()).toEqual({ skin: 'summer' });
   });
 
+  it('hasPending from the change until the server has answered for all of it', async () => {
+    const { send, answer } = server();
+    const store = createPrefsStore({ initial: null, send });
+    const whenFailed = vi.fn(() => store.hasPending());
+    store.onSaveFailed(whenFailed);
+    expect(store.hasPending()).toBe(false);
+    store.set({ glassFill: null }); // changes nothing
+    expect(store.hasPending()).toBe(false);
+
+    store.set({ skin: 'off' });
+    expect(store.hasPending()).toBe(true); // waiting out the 400 ms
+    await vi.advanceTimersByTimeAsync(400);
+    expect(store.hasPending()).toBe(true); // the request is out
+    store.set({ glassBlur: 9 });
+    await answer(true);
+    expect(store.hasPending()).toBe(true); // the later change is out now
+    await answer(true);
+    expect(store.hasPending()).toBe(false);
+
+    store.set({ skin: 'winter' });
+    await vi.advanceTimersByTimeAsync(400);
+    await answer(false);
+    expect(whenFailed).toHaveReturnedWith(false);
+    expect(store.hasPending()).toBe(false);
+
+    store.set({ skin: 'winter' });
+    await vi.advanceTimersByTimeAsync(400);
+    store.dispose(); // like a stopped engine: nothing here can be saved any more
+    expect(store.hasPending()).toBe(false);
+  });
+
   it('flush sends now and resolves when idle; dispose cancels the timer', async () => {
     const { send, answer } = server();
     const store = createPrefsStore({ initial: null, send });
@@ -246,6 +277,7 @@ describe('fixedPrefsStore', () => {
     const before = store.get();
     expect(store.canEdit).toBe(false);
     store.set({ skin: 'winter' });
+    expect(store.hasPending()).toBe(false);
     store.adopt({ skin: 'spring' });
     await store.flush();
     store.dispose();

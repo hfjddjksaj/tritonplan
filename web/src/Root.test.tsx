@@ -1146,6 +1146,36 @@ describe('Root: coming back to the tab', () => {
     expect(callsTo('GET', '/api/state')).toHaveLength(gets);
   });
 
+  it('an unsaved appearance change skips the refresh too; the next visit compares', async () => {
+    let accept!: () => void;
+    srv.auth['PUT /api/prefs'] = () => new Promise<Response>((r) => {
+      accept = () => r(json(200, { ok: true }));
+    });
+    srv.me = 'in';
+    srv.state = snapshotOf(mine());
+    await mount('/');
+    await letSyncRun();
+    addCourseElsewhere(); // a refresh would remount
+    await waitOutThrottle();
+    const gets = callsTo('GET', '/api/state').length;
+    boots[0]!.prefs.set({ skin: 'off' });
+    await becomeVisible(); // still inside its 400 ms
+    await advance(400);
+    await becomeVisible(); // the save is out
+    expect(callsTo('PUT', '/api/prefs')).toHaveLength(1);
+    expect(callsTo('GET', '/api/state')).toHaveLength(gets);
+    expect(boots).toHaveLength(1);
+    expect(boots[0]!.prefs.get()).toEqual({ skin: 'off' });
+
+    accept();
+    await settle();
+    srv.state.prefs = { skin: 'off' };
+    await becomeVisible();
+    expect(callsTo('GET', '/api/state')).toHaveLength(gets + 1);
+    expect(boots).toHaveLength(2);
+    expect(boots[1]!.prefs.get()).toEqual({ skin: 'off' });
+  });
+
   it('another device added a course → it shows, and our old #m= mirror is not taken for an old link', async () => {
     srv.me = 'in';
     srv.state = snapshotOf(mine());
