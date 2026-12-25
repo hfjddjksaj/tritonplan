@@ -146,7 +146,7 @@ async function reviewFile({ db, config, now }: Deps, id: string, review: Review,
 
   // Before the call: one that is cut short can have cost something too.
   countToday(db, 'gallery_reviews', now());
-  return review({ sheets, text, course, kind });
+  return review({ sheets, pages: pages!, text, course, kind });
 }
 
 /** What is left to delete once a decision is stored. If a crash comes first, the sweep finds it. */

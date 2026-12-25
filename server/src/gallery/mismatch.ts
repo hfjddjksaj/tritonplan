@@ -24,20 +24,30 @@ const SEASON_CODES: Record<string, string[]> = {
 // No two of the optional gaps may sit next to each other: that would backtrack quadratically.
 const SEASON_YEAR = /\b(winter|spring|summer|fall)(?:\s+quarter)?\s*(?:,\s*)?(?:20(\d\d)|['\u2019](\d\d))\b/gi;
 const SESSION_YEAR = /\bsummer\s+session\s+(ii|i|1|2)\b\s*(?:,\s*)?20(\d\d)\b/gi;
-const QUARTER_CODE = /\b(WI|SP|FA|S1|S2) ?(?:20)?(\d\d)\b/g;
+/** What can follow "Summer 2026" on its line. */
+const SESSION_AFTER = /[ \t\u00a0,(:-]{0,3}session\s{1,3}(ii|i|1|2)\b/iy;
+const QUARTER_CODE = /\b(WI|SP|FA|S1|S2)( ?)(?:20)?(\d\d)\b/g;
+/** "FA 20 points" is a score. */
+const SCORE = /^\s{0,3}(?:points?\b|pts?\b|%)/i;
+
+const summerSession = (written: string) => (['i', '1'].includes(written.toLowerCase()) ? 'S1' : 'S2');
 
 /** Every quarter the text names, in reading order; each as the codes it could mean. */
 function quarterMentions(text: string): string[][] {
   const found: { at: number; codes: string[] }[] = [];
   for (const m of text.matchAll(SEASON_YEAR)) {
     const year = m[2] ?? m[3]!;
-    found.push({ at: m.index, codes: SEASON_CODES[m[1]!.toLowerCase()]!.map((s) => s + year) });
+    const season = m[1]!.toLowerCase();
+    SESSION_AFTER.lastIndex = m.index + m[0].length;
+    const session = season === 'summer' && SESSION_AFTER.exec(text)?.[1];
+    found.push({ at: m.index, codes: (session ? [summerSession(session)] : SEASON_CODES[season]!).map((s) => s + year) });
   }
-  for (const m of text.matchAll(SESSION_YEAR)) {
-    const session = m[1]!.toLowerCase();
-    found.push({ at: m.index, codes: [(session === 'i' || session === '1' ? 'S1' : 'S2') + m[2]!] });
+  for (const m of text.matchAll(SESSION_YEAR)) found.push({ at: m.index, codes: [summerSession(m[1]!) + m[2]!] });
+  for (const m of text.matchAll(QUARTER_CODE)) {
+    const end = m.index + m[0].length;
+    if (m[2] && SCORE.test(text.slice(end, end + 12))) continue;
+    found.push({ at: m.index, codes: [m[1]! + m[3]!] });
   }
-  for (const m of text.matchAll(QUARTER_CODE)) found.push({ at: m.index, codes: [m[1]! + m[2]!] });
   return found.sort((a, b) => a.at - b.at).map((f) => f.codes);
 }
 
@@ -55,9 +65,9 @@ function otherQuarter(text: string, claimed: string): string | null {
 }
 
 // A capital first letter keeps prose such as "math 20 minutes" out; no line break before the number.
-const COURSE = /\b([A-Z][A-Za-z]{1,4})[ \t\u00a0-]{0,3}0*([1-9]\d{0,2})([A-Z]{0,3})\b/g;
-/** The rest of "8A / 8B", "8A/B", "8A & 8B" or "8A and 8B". */
-const ALSO = /[ \t\u00a0]{0,3}(?:(?:\/|&|and\b)[ \t\u00a0]{0,3}0*([1-9]\d{0,2})([A-Z]{0,3})|\/([A-Z]))\b/y;
+const COURSE = /\b([A-Z][A-Za-z]{1,4})[ \t\u00a0\u202f\u2010\u2011-]{0,9}0*([1-9]\d{0,2})([A-Z]{0,3})\b/g;
+/** The rest of "8A / 8B", "8A/B", "8A & 8B", "8A and 8B" or "8A, 8B, and 9". */
+const ALSO = /[ \t\u00a0]{0,3}(?:(?:,[ \t\u00a0]{0,3}(?:and\b|&)?|\/|&|and\b)[ \t\u00a0]{0,3}0*([1-9]\d{0,2})([A-Z]{0,3})|\/([A-Z]))\b/y;
 
 function* courseMentions(text: string, subjects: ReadonlySet<string>): Generator<{ at: number; course: string }> {
   for (const m of text.matchAll(COURSE)) {
@@ -88,16 +98,27 @@ function headingEnd(text: string): number {
   return text.length;
 }
 
+/** "Economics 101" or "Philosophy 28" for ECON 101 and PHIL 28: most subjects begin like their names. */
+function namesInFull(text: string, claimed: string): boolean {
+  const [subject, number] = claimed.split(' ') as [string, string];
+  return new RegExp(`\\b${subject}[a-z]{1,12}[ \\t\\u00a0]{1,3}0*${number}\\b`, 'i').test(text);
+}
+
 /** A course named only further down is a prerequisite or a reference, not what the document is. */
 function otherCourse(text: string, claimed: string, subjects: ReadonlySet<string>): string | null {
+  if (namesInFull(text, claimed)) return null;
   const end = headingEnd(text);
   let said: string | null = null;
-  for (const { at, course } of courseMentions(text, subjects)) {
+  // Nobody else may have a course of its subject, and the document's own code must not go unnoticed for that.
+  for (const { at, course } of courseMentions(text, new Set([...subjects, claimed.split(' ')[0]!]))) {
     if (course === claimed) return null;
     if (at < end) said ??= course;
   }
   return said;
 }
+
+/** Says nothing about who somebody is: a text can name Henry III, or call its last part III. */
+const SUFFIX = /^(?:jr|sr|ii|iii|iv|v)\.?$/;
 
 /** Any part of the name but the first counts: documents say "Professor Porter". */
 function missingInstructor(text: string, instructors: string[]): string | null {
@@ -105,7 +126,8 @@ function missingInstructor(text: string, instructors: string[]): string | null {
   if (words.length < SIGNED_WORDS) return null;
   const all = ` ${words.join(' ')} `;
   const named = (name: string) => {
-    const parts = instructorKey(name).split(' ');
+    const [first, ...rest] = instructorKey(name).split(' ');
+    const parts = [first!, ...rest.filter((part) => !SUFFIX.test(part))];
     return (parts.length > 1 ? parts.slice(1) : parts).some((part) => all.includes(` ${wordsOf(part).join(' ')} `));
   };
   return instructors.find((name) => !named(name)) ?? null;

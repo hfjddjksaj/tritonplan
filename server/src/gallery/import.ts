@@ -181,7 +181,7 @@ async function take(deps: Deps, id: string, from: string, stop?: AbortSignal): P
     const file = getFile(db, id);
     if (!file) return;
     const { words, shingles } = printOf(text);
-    const subjects = new Set([...known, file.course].map((course) => course.split(' ')[0]!));
+    const subjects = new Set([...known].map((course) => course.split(' ')[0]!));
     const labels = { ...file, instructors: file.instructors.map((i) => i.name) };
     const question = file.confirmed ? null : findMismatch(text, labels, subjects);
     tx(db, () => {
