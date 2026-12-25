@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { formatDisplay } from '@triton/shared';
 import {
   DEFAULT_GRID,
@@ -26,6 +26,39 @@ function useNow(): Date {
     return () => clearInterval(t);
   }, []);
   return now;
+}
+
+/**
+ * How far under the day canvas the calendar goes on, written to `--cal-foot` on the scroller: to the end of the
+ * scroll, which is the lower half of the last hour label, or to the card's bottom edge where the card is taller than
+ * the grid (a tall window, a big phone). What has to stand on the calendar's bottom edge runs on by this much and
+ * lengthens nothing. `shown`: the grid is on screen.
+ */
+function useFoot(scroller: RefObject<HTMLElement | null>, shown: boolean): void {
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    const canvas = el?.querySelector('.cal-canvas');
+    if (!el || !canvas || typeof ResizeObserver === 'undefined') return;
+    let said = '';
+    const measure = () => {
+      const canvasEnd = canvas.getBoundingClientRect().bottom;
+      // Where the scroller stops showing: its box, less a bottom border and a horizontal scrollbar.
+      const shownTo = el.getBoundingClientRect().bottom - (el.offsetHeight - el.clientHeight - el.clientTop);
+      const room = shownTo - el.scrollTop - canvasEnd;
+      const lastHour = el.querySelector('.cal-gutter__hour:last-child');
+      const overhang = (lastHour?.getBoundingClientRect().bottom ?? canvasEnd) - canvasEnd;
+      // Down to a 16th of a px, never up: a hair too much would lengthen the scroll.
+      const foot = `${Math.floor(Math.max(0, room, overhang) * 16) / 16}px`;
+      if (foot === said) return;
+      said = foot;
+      el.style.setProperty('--cal-foot', foot);
+    };
+    measure();
+    // The canvas moves when the header above it changes height, which no observer of the canvas would hear of.
+    const observer = new ResizeObserver(measure);
+    for (const watched of [el, canvas, el.querySelector('.cal-head')]) if (watched) observer.observe(watched);
+    return () => observer.disconnect();
+  }, [scroller, shown]);
 }
 
 interface Props {
@@ -79,6 +112,7 @@ export function CalendarGrid({
     const el = scrollRef.current?.querySelector('.cal-col--today');
     el?.scrollIntoView({ inline: 'start', block: 'nearest' });
   }, [variant, hasGrid]);
+  useFoot(scrollRef, hasGrid);
 
   if (instances.length === 0) {
     return (

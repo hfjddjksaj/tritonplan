@@ -319,21 +319,16 @@
   position: sticky;
   bottom: 0;
 }
-/* The scroll does not end at the day canvas but a few px below it, at the lower half of the last hour label (the
-   grid's 12px of bottom padding lie inside its fixed height and add nothing). The layer runs on by those 12px,
-   which makes its own bottom edge the end of the scroll: scrolled all the way down, the scene still stands on the
-   card's inner edge. */
+/* The calendar goes on a little under its day canvas: to the end of the scroll (the last hour label hangs out of
+   the grid) or, where the card is taller than the grid, to the card's bottom edge. CalendarGrid measures how far
+   (--cal-foot) and the layer runs on by exactly that: the scene stands on the card's inner edge at the end of the
+   scroll and in a tall window alike, and the scroll is no longer than without a skin. */
 .cal-scroll .skinlayer {
-  bottom: -12px;
+  bottom: calc(-1 * var(--cal-foot, 0px));
 }
 /* Phones: the tab bar lies over the foot of the card, and the scene stops at the bar's top edge. app.css has a name
    for neither measure: the bar is 55px tall plus the safe area, and the card's inner edge is 19px above the bottom
-   of the screen (its 18px margin and 1px border). The layer needs no run-on here: wherever the grid needs
-   scrolling, that line is above the canvas's own bottom edge. */
-.cal--fit .cal-scroll .skinlayer,
-.cal--scroll .cal-scroll .skinlayer {
-  bottom: 0;
-}
+   of the screen (its 18px margin and 1px border). */
 .cal--fit .cal-scroll .skinlayer__scene,
 .cal--scroll .cal-scroll .skinlayer__scene {
   bottom: calc(55px - 19px + env(safe-area-inset-bottom));
