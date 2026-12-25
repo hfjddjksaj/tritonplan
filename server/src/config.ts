@@ -7,6 +7,7 @@ export interface Config {
   googleClientId: string;
   googleClientSecret: string;
   rmpRefresh: boolean;
+  gallery: { enabled: boolean; filesDir: string; queueDir: string; ownerEmail: string; anthropicKey: string };
   mail: { transport: 'resend' | 'console' | 'memory'; resendApiKey?: string; from: string };
 }
 
@@ -23,6 +24,11 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     if (!env.RESEND_API_KEY) missing.push('RESEND_API_KEY');
     if (!env.GOOGLE_CLIENT_ID) missing.push('GOOGLE_CLIENT_ID');
     if (!env.GOOGLE_CLIENT_SECRET) missing.push('GOOGLE_CLIENT_SECRET');
+  }
+  const gallery = env.TP_GALLERY === 'on';
+  if (gallery) {
+    if (!env.TP_GALLERY_DIR) missing.push('TP_GALLERY_DIR');
+    if (!env.TP_GALLERY_QUEUE) missing.push('TP_GALLERY_QUEUE');
   }
   // Report every gap at once so a fresh deploy needs one fix pass, not one per variable.
   if (missing.length) throw new Error(`Missing required environment variables: ${missing.join(', ')}`);
@@ -52,6 +58,14 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     googleClientSecret: env.GOOGLE_CLIENT_SECRET ?? '',
     // On by default; only the literal 'off' stops the monthly RateMyProfessors fetch (local dev, tests).
     rmpRefresh: env.TP_RMP_REFRESH !== 'off',
+    // Off unless the literal 'on'. A missing key or owner does not stop the server: the rest of the site does not need them.
+    gallery: {
+      enabled: gallery,
+      filesDir: env.TP_GALLERY_DIR ?? '',
+      queueDir: env.TP_GALLERY_QUEUE ?? '',
+      ownerEmail: env.TP_GALLERY_ADMIN_EMAIL ?? '',
+      anthropicKey: env.ANTHROPIC_API_KEY ?? '',
+    },
     mail: {
       transport: transport as Config['mail']['transport'],
       resendApiKey: env.RESEND_API_KEY || undefined,

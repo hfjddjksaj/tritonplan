@@ -17,6 +17,7 @@ export function testDeps(over: Partial<Deps> = {}): TestDeps {
       googleClientId: 'test-google-id',
       googleClientSecret: 'test-google-secret',
       rmpRefresh: false,
+      gallery: { enabled: true, filesDir: '', queueDir: '', ownerEmail: 'owner@ucsd.edu', anthropicKey: '' },
       mail: { transport: 'memory', from: 'TritonPlan <noreply@tritonplan.cn>' },
     },
     mailer: createMemoryMailer(),

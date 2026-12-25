@@ -57,4 +57,31 @@ CREATE TABLE shared_plans (code TEXT PRIMARY KEY,
 CREATE INDEX shared_by_owner ON shared_plans(owner_id, expires_at);
 CREATE INDEX shared_by_expiry ON shared_plans(expires_at);
 `,
+  // The syllabus gallery. A file outlives the account that uploaded it, so uploader_id is cleared, not cascaded.
+  `
+ALTER TABLE users ADD COLUMN ucsd_ok_at TEXT;
+ALTER TABLE users ADD COLUMN ucsd_sub TEXT;
+CREATE UNIQUE INDEX users_by_ucsd_sub ON users(ucsd_sub) WHERE ucsd_sub IS NOT NULL;
+CREATE TABLE gallery_files (id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('syllabus','slides')),
+  course TEXT NOT NULL, quarter TEXT NOT NULL, title TEXT,
+  state TEXT NOT NULL CHECK (state IN ('uploading','converting','checking','held','asking','shown','merged','hidden','blocked','refused','failed')),
+  reason TEXT, question TEXT, confirmed INTEGER NOT NULL DEFAULT 0, merged_into TEXT,
+  ext TEXT NOT NULL, bytes INTEGER NOT NULL, pages INTEGER, doc_modified_at TEXT,
+  uploader_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE INDEX gallery_by_place ON gallery_files(course, quarter, kind, state);
+CREATE INDEX gallery_by_state ON gallery_files(state, updated_at);
+CREATE INDEX gallery_by_uploader ON gallery_files(uploader_id, created_at);
+CREATE TABLE gallery_instructors (file_id TEXT NOT NULL REFERENCES gallery_files(id) ON DELETE CASCADE,
+  key TEXT NOT NULL, name TEXT NOT NULL, pos INTEGER NOT NULL, PRIMARY KEY (file_id, key));
+CREATE INDEX gallery_by_instructor ON gallery_instructors(key);
+CREATE TABLE gallery_prints (file_id TEXT PRIMARY KEY REFERENCES gallery_files(id) ON DELETE CASCADE,
+  sha256 TEXT NOT NULL, words INTEGER NOT NULL DEFAULT 0, shingles BLOB);
+CREATE INDEX gallery_by_sha ON gallery_prints(sha256);
+CREATE TABLE gallery_reports (id TEXT PRIMARY KEY,
+  file_id TEXT NOT NULL REFERENCES gallery_files(id) ON DELETE CASCADE,
+  reason TEXT NOT NULL, message TEXT NOT NULL, contact TEXT, created_at TEXT NOT NULL, closed_at TEXT);
+CREATE TABLE gallery_banned (who_sha256 TEXT PRIMARY KEY, created_at TEXT NOT NULL); -- sha256 of 'email:<normalized>' or 'google:<sub>'
+`,
 ];

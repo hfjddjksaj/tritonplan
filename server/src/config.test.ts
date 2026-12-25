@@ -44,6 +44,19 @@ describe('loadConfig', () => {
     expect(c.mail.from).toBe('TritonPlan <noreply@tritonplan.cn>');
   });
 
+  test('the gallery is off unless TP_GALLERY is the literal "on", and off needs none of its variables', () => {
+    expect(loadConfig(base).gallery).toEqual({ enabled: false, filesDir: '', queueDir: '', ownerEmail: '', anthropicKey: '' });
+    expect(loadConfig({ ...base, TP_GALLERY: 'ON' }).gallery.enabled).toBe(false);
+    expect(loadConfig({ ...base, TP_GALLERY: '1' }).gallery.enabled).toBe(false);
+  });
+
+  test('a gallery turned on needs its two directories, but not the key or the owner', () => {
+    expect(() => loadConfig({ ...base, TP_GALLERY: 'on' })).toThrow(/TP_GALLERY_DIR, TP_GALLERY_QUEUE/);
+    const env = { ...base, TP_GALLERY: 'on', TP_GALLERY_DIR: '/srv/files', TP_GALLERY_QUEUE: '/srv/queue' };
+    expect(loadConfig(env).gallery).toEqual({ enabled: true, filesDir: '/srv/files', queueDir: '/srv/queue', ownerEmail: '', anthropicKey: '' });
+    expect(loadConfig({ ...env, TP_GALLERY_ADMIN_EMAIL: 'o@ucsd.edu', ANTHROPIC_API_KEY: 'k' }).gallery).toMatchObject({ ownerEmail: 'o@ucsd.edu', anthropicKey: 'k' });
+  });
+
   test('origin is normalized to a bare origin; an unparseable one is a config error', () => {
     expect(loadConfig({ ...base, TP_ORIGIN: 'https://tritonplan.cn/' }).origin).toBe('https://tritonplan.cn');
     expect(loadConfig({ ...base, TP_ORIGIN: 'http://localhost:5173/x?y' }).origin).toBe('http://localhost:5173');
