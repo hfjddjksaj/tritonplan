@@ -19,12 +19,12 @@ const MIN_WORDS = 60;
 
 /**
  * Every run of letters and digits, folded to lower case without accents. Marks are dropped before
- * decomposing as well: a long run of them makes normalize() quadratic, and overflows an unbounded
- * expression.
+ * decomposing as well: a long run of them makes normalize() quadratic. The runs are bounded because
+ * V8 overflows its stack on an unbounded Unicode class over millions of characters (CJK, marks).
  */
 export function wordsOf(text: string): string[] {
   const folded = text.replace(/\p{M}{1,1000}/gu, '').normalize('NFKD').replace(/\p{M}{1,1000}/gu, '').toLowerCase();
-  return folded.match(/[\p{L}\p{N}]+/gu) ?? [];
+  return folded.match(/[\p{L}\p{N}]{1,1000}/gu) ?? [];
 }
 
 /** 32-bit FNV-1a of the words from `start`, each closed by a space. */

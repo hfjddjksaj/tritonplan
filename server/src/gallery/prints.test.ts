@@ -91,7 +91,7 @@ test('two percent more words is not yet longer', () => {
 test('5 MB of hostile text is printed in about a second', () => {
   const size = 5_000_000;
   const marks = `a${'\u0301\u0316'.repeat(size / 2)}`;
-  for (const text of ['a '.repeat(size / 2), 'a'.repeat(size), '\u{20000}'.repeat(size / 2), marks]) {
+  for (const text of ['a '.repeat(size / 2), 'a'.repeat(size), '\u{20000}'.repeat(size / 2), '\u4e00'.repeat(size), marks]) {
     const start = performance.now();
     printOf(text);
     expect(performance.now() - start).toBeLessThan(1500);

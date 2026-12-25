@@ -126,6 +126,7 @@ test('5 MB of hostile text is read in about a second', () => {
     hostile('Fall '),
     'a'.repeat(size),
     hostile('\u{20000}'),
+    hostile('\u4e00'),
     `a${hostile('\u0301\u0316')}`,
   ];
   for (const text of texts) {

@@ -82,7 +82,7 @@ function* courseMentions(text: string, subjects: ReadonlySet<string>): Generator
 function headingEnd(text: string): number {
   let words = 0;
   // Marks belong to their word here, as the text is not folded.
-  for (const m of text.matchAll(/[\p{L}\p{M}\p{N}]+/gu)) {
+  for (const m of text.matchAll(/[\p{L}\p{M}\p{N}]{1,1000}/gu)) {
     if (++words === HEADING_WORDS) return m.index + m[0].length;
   }
   return text.length;
