@@ -83,13 +83,16 @@ export async function postSync(ops: SyncOp[]): Promise<SendResult> {
   }
 }
 
-async function send(method: 'POST' | 'PUT' | 'DELETE', path: string, body: unknown, timeoutMs?: number): Promise<ApiResult> {
+async function send(
+  method: 'POST' | 'PUT' | 'DELETE', path: string, body: unknown, how: { timeoutMs?: number; keepalive?: boolean } = {},
+): Promise<ApiResult> {
   let r: Response;
   try {
     r = await fetch(path, {
       method, credentials: 'same-origin', headers: JSON_HEADERS, body: JSON.stringify(body),
-      ...(timeoutMs !== undefined && typeof AbortSignal.timeout === 'function'
-        ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
+      ...(how.keepalive ? { keepalive: true } : {}),
+      ...(how.timeoutMs !== undefined && typeof AbortSignal.timeout === 'function'
+        ? { signal: AbortSignal.timeout(how.timeoutMs) } : {}),
     });
   } catch {
     return { ok: false, status: 0, error: 'network' };
@@ -107,9 +110,12 @@ export const apiPost = (path: string, body: unknown): Promise<ApiResult> => send
 export const apiPut = (path: string, body: unknown): Promise<ApiResult> => send('PUT', path, body);
 export const apiDelete = (path: string, body: unknown): Promise<ApiResult> => send('DELETE', path, body);
 
-/** Timed out like postSync: the prefs store sends one request at a time, so a hung one would hold back every later change. */
+/**
+ * Timed out like postSync: the prefs store sends one request at a time, so a hung one would hold back every later
+ * change. Kept alive, because the last change goes out as the page is hidden, which may be on its way to another page.
+ */
 export const putPrefs = async (patch: PrefsPatch): Promise<boolean> =>
-  (await send('PUT', '/api/prefs', patch, PREFS_TIMEOUT_MS)).ok;
+  (await send('PUT', '/api/prefs', patch, { timeoutMs: PREFS_TIMEOUT_MS, keepalive: true })).ok;
 
 export interface SharedLink { code: string; url: string; name: string; termKey: string; createdAt: string; expiresAt: string }
 export interface SharedDoc { name: string; plan: PlanState; version: number; expiresAt: string }

@@ -168,6 +168,11 @@ describe('putPrefs', () => {
     stub(async () => res(401, { error: 'unauthorized' }));
     expect(await putPrefs({})).toBe(false);
   });
+  it('goes on when the page goes: the last change is sent as the page is hidden', async () => {
+    stub(async () => res(200, { ok: true }));
+    await putPrefs({ skin: 'off' });
+    expect(calls()[0]![1].keepalive).toBe(true);
+  });
   it('is given up on after a while: an unanswered request would hold back every later change', async () => {
     stub(async () => { throw new DOMException('timed out', 'TimeoutError'); });
     expect(await putPrefs({})).toBe(false);

@@ -54,6 +54,12 @@ export default function App({
   // engine's listeners must not outlive it.
   useEffect(() => installUnloadGuard(boot.engine), [boot.engine]);
   useEffect(() => boot.prefs.onSaveFailed(() => flash(PREFS_NOT_SAVED)), [boot.prefs, flash]);
+  // The unload guard sends waiting plan edits as the page is hidden, which may be the last it hears; so does this.
+  useEffect(() => {
+    const onHidden = () => { if (document.visibilityState === 'hidden') void boot.prefs.flush(); };
+    document.addEventListener('visibilitychange', onHidden);
+    return () => document.removeEventListener('visibilitychange', onHidden);
+  }, [boot.prefs]);
   const flushAll = useCallback(async () => {
     await Promise.all([boot.engine.flush(), boot.prefs.flush()]);
   }, [boot]);

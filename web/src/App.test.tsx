@@ -221,6 +221,30 @@ describe('App → appearance settings', () => {
     boot.engine.dispose();
   });
 
+  it('hiding the page sends a setting still waiting to go out; showing it does not, nor does a page that is gone', async () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get');
+    const pageIs = (state: DocumentVisibilityState) => act(async () => {
+      visibility.mockReturnValue(state);
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    const boot = makeTestBoot({ prefs: { skin: 'winter' } });
+    await act(async () => root.render(<App boot={boot} />));
+    act(() => boot.prefs.set({ skin: 'spring' }));
+    await pageIs('visible');
+    expect(boot.sentPrefs).toEqual([]);
+    await pageIs('hidden'); // a reload, a closed tab, a phone put away: often the last a page hears
+    expect(boot.sentPrefs).toEqual([{ skin: 'spring' }]);
+    expect(boot.prefs.hasPending()).toBe(false);
+
+    act(() => root.unmount());
+    root = createRoot(container);
+    boot.prefs.set({ skin: 'off' });
+    await pageIs('hidden');
+    expect(boot.sentPrefs).toHaveLength(1);
+    boot.prefs.dispose();
+    boot.engine.dispose();
+  });
+
   it('signing out saves a setting still waiting to go out, along with the plans', async () => {
     const assign = vi.spyOn(nav, 'assign').mockImplementation(() => {});
     const boot = makeTestBoot({ prefs: { skin: 'winter' } });
