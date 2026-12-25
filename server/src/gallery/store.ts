@@ -102,15 +102,22 @@ export function setState(
   return res.changes > 0;
 }
 
-/** A person chose these labels, so they are confirmed and there is nothing left to ask. */
-export function setPlacement(db: Db, id: string, p: GalleryPlacement, now: Date): void {
-  tx(db, () => {
-    db.prepare(
-      `UPDATE gallery_files SET course = ?, quarter = ?, kind = ?, title = ?, confirmed = 1, question = NULL, updated_at = ?
-       WHERE id = ?`,
-    ).run(p.course, p.quarter, p.kind, p.title, now.toISOString(), id);
+/**
+ * A person chose these labels, so they are confirmed and there is nothing left to ask. With `from`, only while the file
+ * is still in that state.
+ */
+export function setPlacement(db: Db, id: string, p: GalleryPlacement, now: Date, from?: GalleryState): boolean {
+  return tx(db, () => {
+    const { changes } = db
+      .prepare(
+        `UPDATE gallery_files SET course = ?, quarter = ?, kind = ?, title = ?, confirmed = 1, question = NULL, updated_at = ?
+         WHERE id = ? AND state = COALESCE(?, state)`,
+      )
+      .run(p.course, p.quarter, p.kind, p.title, now.toISOString(), id, from ?? null);
+    if (!changes) return false;
     db.prepare('DELETE FROM gallery_instructors WHERE file_id = ?').run(id);
     writeInstructors(db, id, p.instructors);
+    return true;
   });
 }
 

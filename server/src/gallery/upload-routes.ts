@@ -20,11 +20,14 @@ import type { RateLimiter } from '../http/rate-limit';
 import { identityHashes, isBanned } from './access';
 import { extensionOf, galleryFiles, isFileId } from './files';
 import { knownCourses } from './known-courses';
+import type { Question } from './mismatch';
 import { enqueue } from './queue';
-import { addInstructors, getFile, insertFile, JOIN_TAKEN_AWAY, setState, type FileRow, type GalleryState } from './store';
+import { advance } from './pipeline';
+import { addInstructors, getFile, insertFile, JOIN_TAKEN_AWAY, setPlacement, setState, type FileRow, type GalleryState } from './store';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
+const LISTED_DAYS = 30;
 
 const STATUS: Record<GalleryState, UploadStatus> = {
   uploading: 'working', converting: 'working', checking: 'working',
@@ -37,19 +40,18 @@ const STATUS: Record<GalleryState, UploadStatus> = {
 /** What the person who sent a file is told about it. */
 export const uploadStatus = (state: GalleryState): UploadStatus => STATUS[state];
 
-const createBody = z.object({
+const labels = z.object({
   course: z.string(),
   quarter: z.string(),
   kind: z.enum(['syllabus', 'slides']),
   instructors: z.array(z.string()),
   title: z.string().nullish(),
-  fileName: z.string(),
-  bytes: z.number().int().positive(),
   newCourse: z.boolean().optional(),
 });
+const createBody = labels.extend({ fileName: z.string(), bytes: z.number().int().positive() });
 
 /** The labels in their stored form, or the code of the first one that will not do. */
-function readPlacement(b: z.infer<typeof createBody>, now: Date): GalleryPlacement | string {
+function readPlacement(b: z.infer<typeof labels>, now: Date): GalleryPlacement | string {
   const course = normalizeCourse(b.course);
   if (!course) return 'bad_course';
   if (!isUploadQuarter(b.quarter, now)) return 'bad_quarter';
@@ -209,6 +211,46 @@ export function uploadRoutes(deps: Deps, limiter: RateLimiter, ucsdOnly: Middlew
     const file = isFileId(id) ? getFile(db, id) : null;
     return file?.uploader_id === c.get('userId') ? file : null;
   };
+
+  r.get('/', auth, ucsdOnly, (c) => {
+    // A file merged into one that was taken away counts as taken away, like the one the uploader would otherwise see.
+    const rows = db
+      .prepare(
+        `SELECT f.id, COALESCE(m.state, f.state) AS state FROM gallery_files f ${JOIN_TAKEN_AWAY}
+         WHERE f.uploader_id = ? AND f.created_at > ? AND f.state <> 'uploading' ORDER BY f.created_at DESC, f.rowid DESC`,
+      )
+      .all(c.get('userId'), new Date(deps.now().getTime() - LISTED_DAYS * DAY).toISOString()) as { id: string; state: GalleryState }[];
+    const uploads = rows.map(({ id, state }) => {
+      // Field by field: nothing else about a file is for its uploader, above all not that it was merged.
+      const { course, quarter, kind, title, instructors, reason, question } = getFile(db, id)!;
+      const status = uploadStatus(state);
+      return {
+        id, course, quarter, kind, title,
+        instructors: instructors.map((i) => i.name),
+        status,
+        // What holds a file for review is for the owner, who has not decided yet.
+        ...((status === 'failed' || status === 'refused') && reason && { reason }),
+        ...(status === 'question' && question && { question: JSON.parse(question) as Question }),
+      };
+    });
+    return c.json({ uploads });
+  });
+
+  r.post('/:id/answer', auth, ucsdOnly, notBanned, smallBody, async (c) => {
+    const file = ownFile(c);
+    if (!file) return c.json({ error: 'not_found' }, 404);
+    const notAsking = () => c.json({ error: 'not_asking' }, 409);
+    if (file.state !== 'asking') return notAsking();
+    const parsed = labels.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
+    const placement = readPlacement(parsed.data, deps.now());
+    if (typeof placement === 'string') return c.json({ error: placement }, 400);
+    if (!parsed.data.newCourse && !(await knownCourses(deps)).has(placement.course)) return c.json({ error: 'unknown_course' }, 409);
+    // Asked again in the writing: another answer can have arrived while this one was read.
+    if (!setPlacement(db, file.id, placement, deps.now(), 'asking')) return notAsking();
+    advance(deps, file.id);
+    return c.json({ status: uploadStatus(getFile(db, file.id)!.state) });
+  });
 
   r.put('/:id/file', auth, ucsdOnly, notBanned, async (c) => {
     const file = ownFile(c);

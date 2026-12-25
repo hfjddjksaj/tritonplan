@@ -798,3 +798,138 @@ test('50 MB pass through the server in under 30 MB of memory', async () => {
     await once(child, 'exit');
   }
 }, 30_000);
+
+describe('what became of the uploads', () => {
+  const list = async (s: ReturnType<typeof setup>, who = s.me) => {
+    const res = await s.app.request('/api/gallery/uploads', { headers: { Cookie: who.cookie } });
+    expect(res.status).toBe(200);
+    return ((await res.json()) as { uploads: Record<string, unknown>[] }).uploads;
+  };
+
+  test('a merged upload reads like a shown one, also once the file it went into is hidden', async () => {
+    const s = setup();
+    const other = s.signIn('other@ucsd.edu');
+    const theirs = await s.created({}, other);
+    expect((await s.put(theirs, fileOf('pdf'), other)).status).toBe(200);
+    setState(s.deps.db, theirs, ['converting'], 'shown', { pages: 1 }, s.clock.t);
+    const merged = await s.created();
+    await s.put(merged, fileOf('pdf'));
+    expect(s.row(merged)!.state).toBe('merged');
+    const shown = await s.stored('shown', fileOf('pdf', 5000, 'b'), { quarter: 'FA25' });
+
+    const uploads = await list(s);
+    const of = (id: string) => uploads.find((u) => u.id === id)!;
+    const labels = { course: 'MATH 20D', kind: 'syllabus', title: null, instructors: ['Jane Doe'], status: 'done' };
+    expect(of(merged)).toEqual({ id: merged, quarter: 'WI26', ...labels });
+    expect(of(shown)).toEqual({ id: shown, quarter: 'FA25', ...labels });
+    expect(uploads).toHaveLength(2);
+
+    setState(s.deps.db, theirs, ['shown'], 'hidden', {}, s.clock.t);
+    expect((await list(s)).find((u) => u.id === merged)).toEqual({ ...of(merged), status: 'removed' });
+  });
+
+  test('gives a reason only for what was decided against, and a question only while it is open', async () => {
+    const s = setup();
+    const question = { quarter: { said: 'FA25' } };
+    const states: GalleryState[] = ['held', 'refused', 'failed', 'asking', 'shown'];
+    const ids: string[] = [];
+    for (const [i, state] of states.entries()) {
+      const id = await s.stored(state, fileOf('pdf', 5000, String(i)));
+      s.deps.db.prepare("UPDATE gallery_files SET reason = 'why', question = ? WHERE id = ?").run(JSON.stringify(question), id);
+      ids.push(id);
+    }
+    const uploads = await list(s);
+    const told = ids.map((id) => {
+      const { status, reason, question } = uploads.find((u) => u.id === id)!;
+      return { status, reason, question };
+    });
+    expect(told).toStrictEqual([
+      { status: 'review', reason: undefined, question: undefined },
+      { status: 'refused', reason: 'why', question: undefined },
+      { status: 'failed', reason: 'why', question: undefined },
+      { status: 'question', reason: undefined, question },
+      { status: 'done', reason: undefined, question: undefined },
+    ]);
+  });
+
+  test('lists the own files of the last 30 days that have arrived, newest first', async () => {
+    const s = setup();
+    const at = (daysAgo: number) => (s.clock.t = new Date(start.getTime() - daysAgo * 24 * HOUR));
+    at(31);
+    await s.stored('shown', fileOf('pdf', 5000, 'a'));
+    at(29);
+    const older = await s.stored('shown', fileOf('pdf', 5000, 'b'));
+    at(1);
+    const newer = await s.stored('checking', fileOf('pdf', 5000, 'c'));
+    at(0);
+    await s.created();
+    expect((await list(s)).map((u) => [u.id, u.status])).toEqual([[newer, 'working'], [older, 'done']]);
+    expect(await list(s, s.signIn('other@ucsd.edu'))).toEqual([]);
+  });
+
+  test('needs a session and UCSD access', async () => {
+    const s = setup();
+    expect(await answer(s.app.request('/api/gallery/uploads'))).toEqual([401, { error: 'unauthorized' }]);
+    const gmail = s.signIn('someone@gmail.com');
+    expect(await answer(s.app.request('/api/gallery/uploads', { headers: { Cookie: gmail.cookie } }))).toEqual([403, { error: 'ucsd_only' }]);
+  });
+});
+
+describe('answering the question', () => {
+  const placement = { course: 'cse 12', quarter: 'FA25', kind: 'slides', instructors: ['Porter, Leo'], title: ' Week  1 ', newCourse: true };
+
+  async function asking() {
+    const s = setup();
+    const id = await s.stored('asking', fileOf('pdf'));
+    s.deps.db.prepare('UPDATE gallery_files SET question = ? WHERE id = ?').run('{"quarter":{"said":"FA25"}}', id);
+    const reply = (fields: object | string = {}, who: { cookie: string } = s.me, file = id) =>
+      s.app.request(`/api/gallery/uploads/${file}/answer`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json', Cookie: who.cookie },
+        body: typeof fields === 'string' ? fields : JSON.stringify({ ...placement, ...fields }),
+      });
+    return { ...s, id, reply };
+  }
+
+  test('publishes the file under the new labels and does not ask again', async () => {
+    const s = await asking();
+    expect(await answer(s.reply())).toEqual([200, { status: 'done' }]);
+    expect(s.row(s.id)).toMatchObject({
+      course: 'CSE 12', quarter: 'FA25', kind: 'slides', title: 'Week 1', state: 'shown', confirmed: 1, question: null,
+      instructors: [{ key: 'leo porter', name: 'Leo Porter' }],
+    });
+    expect(await answer(s.reply())).toEqual([409, { error: 'not_asking' }]);
+  });
+
+  test('of two answers at once, one counts', async () => {
+    const s = await asking();
+    const replies = await Promise.all([s.reply(), s.reply({ quarter: 'WI25' })]);
+    expect(replies.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(s.row(s.id)!.quarter).toBe(replies[0]!.status === 200 ? 'FA25' : 'WI25');
+  });
+
+  test.each<[string, object | string, number, string]>([
+    ['a course that is none', { course: 'nonsense' }, 400, 'bad_course'],
+    ['a quarter that is none', { quarter: 'x' }, 400, 'bad_quarter'],
+    ['no instructor', { instructors: [] }, 400, 'bad_instructor'],
+    ['slides without a title', { title: '' }, 400, 'title_required'],
+    ['an unknown course', { newCourse: false }, 409, 'unknown_course'],
+    ['a body that is no JSON', '{', 400, 'invalid_request'],
+    ['a body over 16 KB', { pad: 'x'.repeat(16 * 1024) }, 413, 'too_large'],
+  ])('refuses %s and keeps asking', async (_, fields, status, error) => {
+    const s = await asking();
+    const before = s.row(s.id);
+    expect(await answer(s.reply(fields))).toEqual([status, { error }]);
+    expect(s.row(s.id)).toEqual(before);
+  });
+
+  test("somebody else's file is not there, and a banned account cannot answer", async () => {
+    const s = await asking();
+    const before = s.row(s.id);
+    expect(await answer(s.reply({}, s.signIn('other@ucsd.edu')))).toEqual([404, { error: 'not_found' }]);
+    expect(await answer(s.reply({}, s.me, 'nonsense'))).toEqual([404, { error: 'not_found' }]);
+    ban(s.deps.db, 'email:me@ucsd.edu');
+    expect(await answer(s.reply())).toEqual([403, { error: 'uploads_off' }]);
+    expect(s.row(s.id)).toEqual(before);
+  });
+});
