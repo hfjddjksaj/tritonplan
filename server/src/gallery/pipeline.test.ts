@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setImmediate as nextTurn } from 'node:timers/promises';
@@ -311,18 +311,66 @@ describe('a result the converter would not write (Review Focus 3)', () => {
     expect(queue('out')).toEqual([]);
   });
 
-  posixOnly('out/ itself a link to the gallery: nothing behind it is deleted (symlinks)', async () => {
-    const { deps, queueDir, filesDir, clock, add, onDisk } = setup();
-    const shown = await add();
-    writeFileSync(join(dir, 'files', 'precious.db'), 'x');
-    utimesSync(join(dir, 'files', 'precious.db'), 1, 1);
-    rmSync(join(queueDir, 'out'), { recursive: true });
-    symlinkSync(filesDir, join(queueDir, 'out'));
-    await tick(deps, pass()).catch(() => {});
-    clock.t = new Date(Date.now() + DAY);
-    await sweep(deps).catch(() => {});
-    expect(onDisk(shown)).toEqual(['pages']);
-    expect(existsSync(join(filesDir, 'precious.db'))).toBe(true);
+  posixOnly.each([
+    ['link', symlinkSync],
+    ['hard link', linkSync],
+  ])('a %s put under the name of a copy just before it is made is not written through (symlinks)', async (_what, plant) => {
+    const { deps, clock, queueDir, arrive, queue } = setup();
+    const name = `${arrive()}.pdf`;
+    const accounts = join(dir, 'tritonplan.db');
+    writeFileSync(accounts, 'accounts');
+    let planted = false;
+    watch.fs = (call, path) => {
+      if (planted || !['open', 'copyFile'].includes(call) || !(path.endsWith('.part') || call === 'copyFile')) return;
+      planted = true;
+      plant(accounts, join(queueDir, 'in', `${name}.part`));
+    };
+    clock.t = new Date(clock.t.getTime() + 2 * MINUTE);
+    await tick(deps, pass());
+    expect(planted).toBe(true);
+    expect(readFileSync(accounts, 'utf8')).toBe('accounts');
+    expect(queue('in')).not.toContain(name);
+
+    clock.t = new Date(clock.t.getTime() + 2 * MINUTE);
+    await tick(deps, pass());
+    expect([readFileSync(accounts, 'utf8'), queue('in')]).toEqual(['accounts', [name]]);
+  });
+
+  test.each(['in', 'busy', 'out'])('a link in the place of %s/: the queue is left alone with one line in the log, and the rest goes on', async (name) => {
+    const { deps, clock, queueDir, arrive, converted, add, to, outcome, queue } = setup();
+    const checking = await add();
+    const [lost, finished] = [arrive({ quarter: 'WI25' }), arrive({ quarter: 'SP25' })];
+    // What the link leads to looks like a queue as well, with an old leftover and a file that is none of ours.
+    const elsewhere = join(dir, 'elsewhere');
+    const unknown = '1b4e28ba-2fa1-41d2-883f-0016d3cca427';
+    for (const made of [unknown, finished, `.${unknown}.tmp`]) {
+      mkdirSync(join(elsewhere, made), { recursive: true });
+      writeFileSync(join(elsewhere, made, 'result.json'), '{"ok":false,"reason":"locked"}');
+      utimesSync(join(elsewhere, made), 1, 1);
+    }
+    writeFileSync(join(elsewhere, 'tritonplan.db'), 'accounts');
+    utimesSync(join(elsewhere, 'tritonplan.db'), 1, 1);
+    const before = readdirSync(elsewhere, { recursive: true }).sort();
+    if (name !== 'out') converted(finished, { result: '{"ok":false,"reason":"locked"}' });
+    rmSync(join(queueDir, name), { recursive: true });
+    symlinkSync(elsewhere, join(queueDir, name), 'junction');
+
+    clock.t = new Date(clock.t.getTime() + HOUR);
+    mkdirSync(join(dir, 'files', checking, 'sheets'));
+    writeFileSync(join(dir, 'files', checking, 'sheets', 's-001.jpg'), jpeg('sheet'));
+    writeFileSync(join(dir, 'files', checking, 'text.txt'), TEXT);
+    to(checking, 'checking');
+    await tick(deps, pass());
+    expect(error.mock.calls).toHaveLength(1);
+    expect(error.mock.calls[0]![0]).toContain(`${name}/`);
+    expect(outcome(checking)).toEqual(['shown', null]);
+    await sweep(deps);
+    expect(error.mock.calls).toHaveLength(2);
+
+    expect([outcome(lost), outcome(finished)]).toEqual([['converting', null], ['converting', null]]);
+    expect(readdirSync(elsewhere, { recursive: true }).sort()).toEqual(before);
+    if (name !== 'in') expect(queue('in')).toEqual([]);
+    if (name !== 'out') expect(queue('out')).toEqual([finished]);
   });
 });
 
@@ -871,13 +919,21 @@ describe('the sweep', () => {
     const orphan = '1b4e28ba-2fa1-41d2-883f-0016d3cca427';
     mkdirSync(files.pagesDir(orphan), { recursive: true });
     mkdirSync(join(filesDir, 'lost+found'));
+    writeFileSync(join(filesDir, 'tritonplan.db'), 'x');
+    // An id for a name, but no directory of ours.
+    const [plain, link] = ['1b4e28ba-2fa1-41d2-883f-000000000001', '1b4e28ba-2fa1-41d2-883f-000000000002'];
+    writeFileSync(join(filesDir, plain), 'x');
+    mkdirSync(join(dir, 'elsewhere'));
+    writeFileSync(join(dir, 'elsewhere', 'x'), 'x');
+    symlinkSync(join(dir, 'elsewhere'), join(filesDir, link), 'junction');
 
     await sweep(deps);
     expect(ids.map(onDisk)).toEqual([['pages'], ['pages'], null, null, null]);
     expect(onDisk(orphan)).toBeNull();
     expect(onDisk(waiting)).toEqual(['original.pdf']);
     expect(onDisk(held)).toEqual(['original.pdf', 'pages', 'sheets', 'text.txt']);
-    expect(existsSync(join(filesDir, 'lost+found'))).toBe(true);
+    for (const name of ['lost+found', 'tritonplan.db', plain, link, join(link, 'x')]) expect(existsSync(join(filesDir, name))).toBe(true);
+    expect(error).not.toHaveBeenCalled();
   });
 
   test('out/ is cleared of what no conversion left there lately', async () => {
@@ -891,12 +947,15 @@ describe('the sweep', () => {
       const then = new Date(clock.t.getTime() - minutesOld * MINUTE);
       utimesSync(path, then, then);
     };
-    temp('.under-way.tmp', 59);
-    temp('.crashed.tmp', 61);
+    const [underWay, crashed] = ['.1b4e28ba-2fa1-41d2-883f-000000000001.tmp', '.1b4e28ba-2fa1-41d2-883f-000000000002.tmp'];
+    temp(underWay, 59);
+    temp(crashed, 61);
+    // Names the converter does not give: not ours to delete.
+    for (const name of ['other', '.other.tmp', `${underWay}.tmp`]) temp(name, 100_000);
     writeFileSync(join(queueDir, 'out', 'note'), 'x');
     utimesSync(join(queueDir, 'out', 'note'), 1, 1);
     await sweep(deps);
-    expect(queue('out')).toEqual(['.under-way.tmp', id]);
+    expect(queue('out')).toEqual([underWay, `${underWay}.tmp`, '.other.tmp', id, 'note', 'other'].sort());
   });
 });
 
@@ -907,8 +966,9 @@ describe('stopping', () => {
     const stop = new AbortController();
     const touched: string[] = [];
     let calls = 0;
-    watch.fs = (name) => {
-      if (stop.signal.aborted) touched.push(name);
+    watch.fs = (name, path) => {
+      // A copy cut short is taken back.
+      if (stop.signal.aborted && !(name === 'unlink' && path.endsWith('.part'))) touched.push(name);
       if (++calls === n) stop.abort();
     };
     deps.db = new Proxy(db, {
@@ -941,25 +1001,26 @@ describe('stopping', () => {
     expect([...seen]).toEqual(['converting', 'checking', 'shown']);
   });
 
-  test('while a lost file is queued again, it is left for the next start, and the converter does not see half of it', async () => {
+  test('while a lost file is queued again, no part of it stays, and the next start queues it', async () => {
     const { deps, clock, arrive, queue } = setup();
     const name = `${arrive()}.pdf`;
-    const seen = new Set<string>();
-    for (let n = 1, stopped = true; stopped; n++) {
+    let n = 0;
+    while (!queue('in').includes(name)) {
+      expect(queue('in')).toEqual([]);
       clock.t = new Date(clock.t.getTime() + 2 * MINUTE);
-      stopped = await stopAt(n, deps, (stop) => tick(deps, pass(), stop));
-      for (const made of queue('in')) seen.add(made);
-      if (queue('in').includes(name)) break;
+      await stopAt(++n, deps, (stop) => tick(deps, pass(), stop));
     }
-    expect([...seen]).toEqual([`${name}.part`, name]);
+    expect(n).toBeGreaterThan(5);
+    expect(queue('in')).toEqual([name]);
   });
 
   test('during a sweep, the next one does the rest', async () => {
     const { deps, clock, files, filesDir, queueDir, queue } = setup();
     for (const n of [1, 2]) {
-      mkdirSync(files.pagesDir(`1b4e28ba-2fa1-41d2-883f-0016d3cca42${n}`), { recursive: true });
-      mkdirSync(join(queueDir, 'out', `.${n}.tmp`));
-      writeFileSync(join(queueDir, 'out', `.${n}.tmp`, 'x'), 'x');
+      const id = `1b4e28ba-2fa1-41d2-883f-0016d3cca42${n}`;
+      mkdirSync(files.pagesDir(id), { recursive: true });
+      mkdirSync(join(queueDir, 'out', `.${id}.tmp`));
+      writeFileSync(join(queueDir, 'out', `.${id}.tmp`, 'x'), 'x');
     }
     clock.t = new Date(Date.now() + DAY);
     let n = 1;

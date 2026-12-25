@@ -11,7 +11,7 @@ import { tx, type Db } from '../db/db';
 import { galleryFiles, isFileId } from './files';
 import { clearOut, importFinished, logFailure } from './import';
 import { betterOf, sameDocument, type Print } from './prints';
-import { enqueue } from './queue';
+import { enqueue, replacedInQueue } from './queue';
 import { claudeReview, PAGES_PER_SHEET, SHEET_BYTES_LIMIT, type Review, type ReviewResult } from './review';
 import { addInstructors, getFile, setState, type FileRow, type GalleryState } from './store';
 
@@ -24,9 +24,12 @@ const REVIEWS_PER_DAY = 300;
 /** One pass over everything that can move on. Two at once would do the same work twice. */
 export function tick(deps: Deps, review: Review, stop?: AbortSignal): Promise<void> {
   return untilStopped(stop, async () => {
-    await importFinished(deps, stop);
-    stop?.throwIfAborted();
-    await requeueLost(deps, stop);
+    let sound = isQueueSound(deps);
+    if (sound) {
+      await importFinished(deps, stop);
+      stop?.throwIfAborted();
+      await requeueLost(deps, stop);
+    }
     for (;;) {
       stop?.throwIfAborted();
       const next = deps.db.prepare("SELECT id FROM gallery_files WHERE state = 'checking' ORDER BY created_at, rowid LIMIT 1").get() as
@@ -36,9 +39,17 @@ export function tick(deps: Deps, review: Review, stop?: AbortSignal): Promise<vo
       await reviewOrHold(deps, next.id, review, stop);
       stop?.throwIfAborted();
       // A review can take two minutes, and there can be many of them.
-      await importFinished(deps, stop);
+      sound &&= isQueueSound(deps);
+      if (sound) await importFinished(deps, stop);
     }
   });
+}
+
+/** With a link in the place of one of its directories the queue is left alone altogether: the converter was taken over. */
+function isQueueSound({ config }: Deps): boolean {
+  const replaced = replacedInQueue(config.gallery.queueDir);
+  if (replaced) console.error(`Gallery: ${replaced}/ in the queue is no directory, so nothing is taken from the queue or put into it`);
+  return !replaced;
 }
 
 /** Rejects like `work`, except once it was told to stop: the database can be closed by then, and nothing is wrong. */
@@ -262,9 +273,10 @@ export function sweep(deps: Deps, stop?: AbortSignal): Promise<void> {
         logFailure(id, e);
       }
     }
-    for (const id of await readdir(config.gallery.filesDir)) {
+    for (const entry of await readdir(config.gallery.filesDir, { withFileTypes: true })) {
       stop?.throwIfAborted();
-      if (!isFileId(id)) continue;
+      const id = entry.name;
+      if (!isFileId(id) || !entry.isDirectory()) continue; // not ours
       try {
         const state = getFile(db, id)?.state;
         if (state === 'shown' || state === 'hidden') files.drop(id, 'all but pages');
@@ -275,7 +287,7 @@ export function sweep(deps: Deps, stop?: AbortSignal): Promise<void> {
       await nextTurn();
     }
     stop?.throwIfAborted();
-    await clearOut(deps, stop);
+    if (isQueueSound(deps)) await clearOut(deps, stop);
   });
 }
 

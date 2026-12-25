@@ -13,6 +13,7 @@ import { galleryFiles, isFileId } from './files';
 import { knownCourses } from './known-courses';
 import { findMismatch } from './mismatch';
 import { printOf } from './prints';
+import { enter, type Entered } from './queue';
 import { PAGES_PER_SHEET } from './review';
 import { getFile, setState } from './store';
 
@@ -49,10 +50,10 @@ export const importFinished = (deps: Deps, stop?: AbortSignal): Promise<void> =>
     if (isFileId(name)) await importResult(deps, name, path, stop);
   });
 
-/** Clears out/ of what is no result. A conversion cut short leaves such a directory, and none takes an hour. */
+/** Clears out/ of what a conversion cut short leaves there, .<id>.tmp. None takes an hour. Any other name is not ours to delete. */
 export const clearOut = (deps: Deps, stop?: AbortSignal): Promise<void> =>
   eachInOut(deps, stop, async (path, name) => {
-    if (isFileId(name)) return;
+    if (!(name.startsWith('.') && name.endsWith('.tmp') && isFileId(name.slice(1, -4)))) return;
     const { mtimeMs } = await lstat(path);
     stop?.throwIfAborted();
     if (deps.now().getTime() - mtimeMs > HOUR) await remove(path, stop);
@@ -203,8 +204,8 @@ async function fill(buffer: Buffer, file: FileHandle, stop?: AbortSignal): Promi
   return buffer.subarray(0, size);
 }
 
-// Windows has none of these; there they are undefined, which counts as 0 here.
-const { O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_NONBLOCK } = constants;
+// Windows has neither of the last two; there they are undefined, which counts as 0 here.
+const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = constants;
 
 /** Opens a file of a result for `use`. False when there is none; anything but a plain file of at most `limit` bytes is broken. */
 async function withFile(
@@ -233,26 +234,6 @@ async function withFile(
   } finally {
     await file.close();
   }
-}
-
-interface Entered {
-  /** Leads to the directory that was opened, whatever its old name leads to by now. */
-  path: string;
-  close: () => Promise<void>;
-}
-
-/**
- * Opens a directory of the queue, and no link to one. The converter can put a link in the place of any name there, at
- * any moment, and the gallery or the accounts could be at its other end: a deletion would follow it. Linux reaches an
- * open directory through /proc. Elsewhere, where only tests and development run, its name has to do.
- */
-async function enter(path: string): Promise<Entered> {
-  if (process.platform === 'linux') {
-    const dir = await open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
-    return { path: `/proc/self/fd/${dir.fd}`, close: () => dir.close() };
-  }
-  if (!(await lstat(path)).isDirectory()) throw Object.assign(new Error('Not a directory'), { code: 'ENOTDIR' });
-  return { path, close: async () => {} };
 }
 
 /** Deletes an entry of out/. What the converter makes there is flat, so a directory inside it is an error and stays. */

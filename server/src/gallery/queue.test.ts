@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
@@ -30,6 +30,36 @@ test('queueing the same file again replaces the copy, also over a half-made one'
   await enqueue(queue, ID, 'pdf', from);
   expect(readdirSync(join(queue, 'in'))).toEqual([`${ID}.pdf`]);
   expect(readFileSync(join(queue, 'in', `${ID}.pdf`), 'utf8')).toBe('%PDF-1.7 hello');
+});
+
+test('a file of any size arrives whole', async () => {
+  const big = Buffer.alloc(2_500_000, 'some text ');
+  writeFileSync(from, big);
+  await enqueue(queue, ID, 'pdf', from);
+  expect(readFileSync(join(queue, 'in', `${ID}.pdf`)).equals(big)).toBe(true);
+});
+
+test.skipIf(process.platform === 'win32')('a link the converter left under the name of the copy is replaced and not written through (symlinks)', async () => {
+  const accounts = join(dir, 'tritonplan.db');
+  writeFileSync(accounts, 'accounts');
+  mkdirSync(join(queue, 'in'), { recursive: true });
+  symlinkSync(accounts, join(queue, 'in', `${ID}.pdf.part`));
+  symlinkSync(accounts, join(queue, 'in', `${ID}.pdf`));
+  await enqueue(queue, ID, 'pdf', from);
+  expect(readFileSync(accounts, 'utf8')).toBe('accounts');
+  expect(statSync(accounts).mode & 0o777).not.toBe(0o660);
+  expect(readdirSync(join(queue, 'in'))).toEqual([`${ID}.pdf`]);
+  expect(readFileSync(join(queue, 'in', `${ID}.pdf`), 'utf8')).toBe('%PDF-1.7 hello');
+});
+
+test.each(['in', 'busy', 'out'])('with a link in the place of %s/ nothing is queued', async (name) => {
+  mkdirSync(queue);
+  const elsewhere = join(dir, 'elsewhere');
+  mkdirSync(elsewhere);
+  symlinkSync(elsewhere, join(queue, name), 'junction'); // which Windows lets anybody make
+  await expect(enqueue(queue, ID, 'pdf', from)).rejects.toThrow('no directory');
+  expect(readdirSync(elsewhere)).toEqual([]);
+  expect(name === 'in' || !existsSync(join(queue, 'in'))).toBe(true);
 });
 
 test('a copy that fails rejects and leaves nothing for the converter to find', async () => {
