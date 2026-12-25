@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { formatDisplay } from '@triton/shared';
 import {
   DEFAULT_GRID,
@@ -16,6 +16,7 @@ import {
 import { shortHour, todayWeekday, weekdayLong } from '../lib/format';
 import { CourseBlock } from './CourseBlock';
 import { Calendar } from './icons';
+import { SkinLayer } from './skins/SkinLayer';
 
 /** Current wall-clock time, refreshed once a minute (drives the now-line + today highlight). */
 function useNow(): Date {
@@ -131,8 +132,8 @@ export function CalendarGrid({
             ))}
           </div>
 
-          {/* day canvas */}
-          <div className="cal-canvas" style={{ height }}>
+          {/* day canvas. --day-cols: how many columns it holds, which in the Days view run wider than it does */}
+          <div className="cal-canvas" style={{ height, '--day-cols': days.length } as CSSProperties}>
             {/* background columns */}
             <div className="cal-cols" style={{ gridTemplateColumns: colTemplate }}>
               {days.map((d) => (
@@ -163,8 +164,11 @@ export function CalendarGrid({
               ))}
             </div>
 
+            {/* the seasonal scene: over the hour lines, under the blocks */}
+            <SkinLayer landmark />
+
             {/* blocks, one absolutely-positioned lane grid per visible day */}
-            <div className="cal-cols" style={{ gridTemplateColumns: colTemplate }}>
+            <div className="cal-cols cal-cols--blocks" style={{ gridTemplateColumns: colTemplate }}>
               {days.map((d) => (
                 <div key={d} className="cal-col" style={{ position: 'relative' }}>
                   {byDay[d].map((block) => (

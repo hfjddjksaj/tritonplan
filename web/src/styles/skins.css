@@ -1,0 +1,346 @@
+/* Seasonal skins: where the decoration layer (components/skins/SkinLayer.tsx) sits in each host, and how its
+   pieces move. The pixel art brings its own colours, so there are none here. Loaded after app.css. */
+
+/* ================================================================= the layer */
+/* Fills its host and never takes a press. The scene stands on the layer's bottom edge, against the right one:
+   narrower or wider than the layer, it keeps its right end where it was. */
+.skinlayer {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: flex-end;
+  /* clip, never hidden: a hidden box is a scroll container, and a pinned scene would be pinned to it instead of
+     to the host's scroller. */
+  overflow: clip;
+  pointer-events: none;
+}
+/* One art pixel is two on screen, with hard edges. */
+.skinlayer canvas {
+  display: block;
+  image-rendering: pixelated;
+}
+/* The ground strip's own box (sized inline): strip coordinates, doubled, are offsets inside it. */
+.skinlayer__scene {
+  position: relative;
+  flex: none;
+}
+.skinlayer__pics {
+  position: absolute;
+  inset: 0;
+  animation: skin-in 0.4s ease;
+}
+/* The far scenery rises behind the strip from the same bottom edge. */
+.skinlayer__back {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+}
+.skinlayer__strip {
+  position: absolute;
+  inset: 0;
+}
+.skinlayer__strip > [data-part] {
+  position: absolute;
+}
+/* Particles cover the whole layer, and scroll with it where the scene does not. */
+.skinlayer__field {
+  position: absolute;
+  inset: 0;
+  animation: skin-in 0.4s ease;
+}
+.skinlayer__field > [data-mode] {
+  position: absolute;
+}
+@keyframes skin-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* A forced palette is for reading: no decoration at all. */
+@media (forced-colors: active) {
+  .skinlayer {
+    display: none;
+  }
+}
+
+/* ==================================================================== motion */
+/* Only transforms and opacity move, and only on real elements. A piece brings its timing, and the distance it
+   travels, as custom properties on its own element; the paths and the beats are the ones on the approved boards. */
+
+/* -- particles: the fall is the outer element's, the sideways drift its canvas's */
+.skinlayer__field > [data-mode='fall'] {
+  animation: skin-fall var(--skin-dur) linear var(--skin-delay) infinite;
+}
+.skinlayer__field > [data-mode='fall'] > canvas {
+  animation: skin-drift var(--skin-sway) ease-in-out var(--skin-sway-delay) infinite alternate;
+}
+.skinlayer__field > [data-mode='twinkle'] {
+  animation: skin-twinkle var(--skin-sway) ease-in-out var(--skin-sway-delay) infinite alternate;
+}
+/* From 4% above the field to 4% below it, counted from where the speck rests (--skin-y percent of the way down). */
+@keyframes skin-fall {
+  from {
+    transform: translateY(calc((-4 - var(--skin-y)) * var(--skin-field-h) / 100));
+  }
+  to {
+    transform: translateY(calc((104 - var(--skin-y)) * var(--skin-field-h) / 100));
+  }
+}
+@keyframes skin-drift {
+  from {
+    transform: translateX(-6px);
+  }
+  to {
+    transform: translateX(6px);
+  }
+}
+@keyframes skin-twinkle {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.15;
+  }
+}
+
+/* -- pieces on the strip */
+.skinlayer__strip > [data-part='sway'][data-amp='1'] {
+  animation: skin-sway1 var(--skin-dur) step-end var(--skin-delay) infinite;
+}
+.skinlayer__strip > [data-part='sway'][data-amp='2'] {
+  animation: skin-sway2 var(--skin-dur) step-end var(--skin-delay) infinite;
+}
+.skinlayer__strip > [data-part='hop'] {
+  animation: skin-hop var(--skin-dur) ease-out var(--skin-delay) infinite;
+}
+.skinlayer__strip > [data-part='bob'] {
+  animation: skin-bob var(--skin-dur) step-end var(--skin-delay) infinite;
+}
+.skinlayer__strip > [data-part='pace'] {
+  animation: skin-pace var(--skin-dur) step-end var(--skin-delay) infinite;
+}
+.skinlayer__strip > [data-part='blink'] {
+  animation: skin-twinkle var(--skin-dur) ease-in-out var(--skin-delay) infinite alternate;
+}
+/* One drawing of a loop of three; its place in the loop is its delay. */
+.skinlayer__strip > [data-part='frame'][data-frames='3'] {
+  animation: skin-frame3 var(--skin-dur) step-end var(--skin-delay) infinite;
+}
+/* A drop sits at the top left of the box it falls through (--skin-span-x by --skin-span-y). Still, it lies where
+   it lands. */
+.skinlayer__strip > [data-part='drop'] {
+  transform: translate(calc(var(--skin-span-x) * 0.4), var(--skin-span-y));
+  animation: skin-drop var(--skin-dur) linear var(--skin-delay) infinite;
+}
+/* A puff sits at the top left of the box it climbs through, from the bottom right corner to this one. Still, it
+   hangs --skin-rest of the way back down, fainter the higher it is. */
+.skinlayer__strip > [data-part='puff'] {
+  transform: translate(calc(var(--skin-span-x) * var(--skin-rest)), calc(var(--skin-span-y) * var(--skin-rest)));
+  opacity: calc(0.2 + var(--skin-rest) * 0.6);
+  animation: skin-puff var(--skin-dur) linear var(--skin-delay) infinite;
+}
+
+@keyframes skin-sway1 {
+  0% {
+    transform: translateX(-1px);
+  }
+  30% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(1px);
+  }
+  80% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-1px);
+  }
+}
+@keyframes skin-sway2 {
+  0% {
+    transform: translateX(-2px);
+  }
+  20% {
+    transform: translateX(-1px);
+  }
+  30% {
+    transform: translateX(0);
+  }
+  40% {
+    transform: translateX(1px);
+  }
+  50% {
+    transform: translateX(2px);
+  }
+  70% {
+    transform: translateX(1px);
+  }
+  80% {
+    transform: translateX(0);
+  }
+  90% {
+    transform: translateX(-1px);
+  }
+  100% {
+    transform: translateX(-2px);
+  }
+}
+/* Fades in where it let go, swings down in four strokes, lies on the ground, fades out. */
+@keyframes skin-drop {
+  0% {
+    transform: translate(0, 0);
+    opacity: 0;
+  }
+  3% {
+    transform: translate(0, 0);
+    opacity: 1;
+  }
+  11% {
+    transform: translate(calc(var(--skin-span-x) * 0.7), calc(var(--skin-span-y) * 0.26));
+    opacity: 1;
+  }
+  19% {
+    transform: translate(calc(var(--skin-span-x) * 0.15), calc(var(--skin-span-y) * 0.5));
+    opacity: 1;
+  }
+  27% {
+    transform: translate(calc(var(--skin-span-x) * 0.85), calc(var(--skin-span-y) * 0.76));
+    opacity: 1;
+  }
+  34% {
+    transform: translate(calc(var(--skin-span-x) * 0.4), var(--skin-span-y));
+    opacity: 1;
+  }
+  88% {
+    transform: translate(calc(var(--skin-span-x) * 0.4), var(--skin-span-y));
+    opacity: 1;
+  }
+  100% {
+    transform: translate(calc(var(--skin-span-x) * 0.4), var(--skin-span-y));
+    opacity: 0;
+  }
+}
+/* Climbs corner to corner, swelling and thinning out. */
+@keyframes skin-puff {
+  0% {
+    transform: translate(var(--skin-span-x), var(--skin-span-y)) scale(0.6);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate(0, 0) scale(1.6);
+    opacity: 0;
+  }
+}
+@keyframes skin-hop {
+  0% {
+    transform: translateY(0);
+  }
+  3% {
+    transform: translateY(-4px);
+  }
+  6% {
+    transform: translateY(0);
+  }
+  9% {
+    transform: translateY(-3px);
+  }
+  12% {
+    transform: translateY(0);
+  }
+  100% {
+    transform: translateY(0);
+  }
+}
+@keyframes skin-bob {
+  0% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(2px);
+  }
+  100% {
+    transform: translateY(0);
+  }
+}
+@keyframes skin-pace {
+  0% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(4px);
+  }
+  40% {
+    transform: translateX(8px);
+  }
+  60% {
+    transform: translateX(4px);
+  }
+  80% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(0);
+  }
+}
+@keyframes skin-frame3 {
+  0% {
+    opacity: 1;
+  }
+  33.334% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* The global rule in app.css only cuts an animation short, which would leave every loop on its last frame. Here
+   each piece stands in its rest pose instead: a dropped piece on the ground, a puff part of the way up, the first
+   drawing of a loop, every speck where it was scattered. */
+@media (prefers-reduced-motion: reduce) {
+  .skinlayer__pics,
+  .skinlayer__field,
+  .skinlayer__field *,
+  .skinlayer__strip * {
+    animation: none !important;
+  }
+}
+
+/* ========================================================== the week calendar */
+/* The scene rides the bottom edge of what the calendar shows; the grid, and the particles with it, scroll past. */
+.cal-scroll .skinlayer__scene {
+  position: sticky;
+  bottom: 0;
+}
+/* The scroll does not end at the day canvas but a few px below it, at the lower half of the last hour label (the
+   grid's 12px of bottom padding lie inside its fixed height and add nothing). The layer runs on by those 12px,
+   which makes its own bottom edge the end of the scroll: scrolled all the way down, the scene still stands on the
+   card's inner edge. */
+.cal-scroll .skinlayer {
+  bottom: -12px;
+}
+/* Phones: the tab bar lies over the foot of the card, and the scene stops at the bar's top edge. app.css has a name
+   for neither measure: the bar is 55px tall plus the safe area, and the card's inner edge is 19px above the bottom
+   of the screen (its 18px margin and 1px border). The layer needs no run-on here: wherever the grid needs
+   scrolling, that line is above the canvas's own bottom edge. */
+.cal--fit .cal-scroll .skinlayer,
+.cal--scroll .cal-scroll .skinlayer {
+  bottom: 0;
+}
+.cal--fit .cal-scroll .skinlayer__scene,
+.cal--scroll .cal-scroll .skinlayer__scene {
+  bottom: calc(55px - 19px + env(safe-area-inset-bottom));
+}
+/* Days view: the day columns run wider than the canvas that holds them. The layer takes their width, so the scene
+   is composed for the whole week and slides sideways with it. */
+.cal--scroll .cal-scroll .skinlayer {
+  right: auto;
+  width: calc(var(--day-cols) * var(--day-col-w));
+}
