@@ -152,7 +152,7 @@ describe('the steps', () => {
     expect(sheets.map((c) => c.args.filter((a) => /p-\d+\.jpg$/.test(a)).length)).toEqual([12, 12, 1]);
     for (const { args } of sheets) {
       expect(args.slice(0, 8)).toEqual([...LIMITS, '-define', 'jpeg:size=768x768']);
-      expect(args.slice(-5, -1)).toEqual(['-tile', '4x3', '-geometry', '384x384+4+4']);
+      expect(args.slice(-9, -1)).toEqual(['-tile', '4x3', '-geometry', '384x384+4+4', '-quality', '75', '-sampling-factor', '4:2:0']);
     }
   });
 

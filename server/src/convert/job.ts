@@ -168,6 +168,7 @@ async function convert({ id, ext, path }: QueuedFile, work: string, out: string,
       ...['-define', 'jpeg:size=768x768'], // read the pages at a fraction of their size
       ...images.slice(i, i + PAGES_PER_SHEET),
       ...['-tile', '4x3', '-geometry', '384x384+4+4'],
+      ...['-quality', '75', '-sampling-factor', '4:2:0'], // the review sends every sheet in one request
       join(work, name),
     ]);
     if (code === 0) await rename(join(work, name), join(out, name));

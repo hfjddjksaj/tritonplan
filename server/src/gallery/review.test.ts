@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
-import { claudeReview, type ReviewInput } from './review';
+import { claudeReview, SHEET_BYTES_LIMIT, type ReviewInput } from './review';
 
 const KEY = 'sk-test-SECRETKEY';
 const input: ReviewInput = {
@@ -20,6 +20,7 @@ function stub(reply: unknown) {
 
 const answer = (verdict: string, reason: string, stop_reason = 'end_turn') => ({
   stop_reason,
+  content: [{ type: 'text' }],
   parsed_output: { verdict, reason },
 });
 
@@ -80,6 +81,25 @@ describe('verdict', () => {
   });
 });
 
+describe('size', () => {
+  const half = SHEET_BYTES_LIMIT / 2;
+
+  test('sends sheets that are together at the limit', async () => {
+    expect(SHEET_BYTES_LIMIT).toBe(12_000_000);
+    const sheets = [Buffer.alloc(half), Buffer.alloc(half)];
+    expect(await run(answer('pass', 'none'), { ...input, sheets })).toEqual({ pass: true });
+  });
+
+  test('is unsure, without a request, about sheets one byte over it', async () => {
+    const { parse, client } = stub(answer('pass', 'none'));
+    const sheets = [Buffer.alloc(half), Buffer.alloc(half + 1)];
+    const encode = vi.spyOn(Buffer.prototype, 'toString');
+    expect(await claudeReview(KEY, client)({ ...input, sheets })).toEqual({ pass: false, reason: 'unsure' });
+    expect(parse).not.toHaveBeenCalled();
+    expect(encode).not.toHaveBeenCalled();
+  });
+});
+
 describe('no request', () => {
   test.each([
     ['there are no sheets', KEY, { ...input, sheets: [] }],
@@ -114,17 +134,17 @@ describe('request', () => {
     expect(JSON.stringify(await sent(withUploader))).not.toMatch(/u-42|who@ucsd\.edu|metadata/);
   });
 
-  test('cuts long text at 8000 characters and says it is an excerpt', async () => {
-    const all = words(await sent({ ...input, text: `${'a'.repeat(8000)}TAIL` }));
-    expect(all).toContain(`<document_text>\n${'a'.repeat(8000)}\n</document_text>`);
+  test('cuts long text at 40000 characters and says it is an excerpt', async () => {
+    const all = words(await sent({ ...input, text: `${'a'.repeat(40_000)}TAIL` }));
+    expect(all).toContain(`<document_text>\n${'a'.repeat(40_000)}\n</document_text>`);
     expect(all).not.toContain('TAIL');
-    expect(all).toContain('excerpt');
-    expect(words(await sent({ ...input, text: 'a'.repeat(8000) }))).not.toContain('excerpt');
+    expect(all).toContain('the first 40000 characters');
+    expect(words(await sent({ ...input, text: 'a'.repeat(40_000) }))).not.toContain('excerpt');
   });
 
   test('does not cut a surrogate pair in half', async () => {
-    const all = words(await sent({ ...input, text: `${'a'.repeat(7999)}\u{1F600}` }));
-    expect(all).toContain(`<document_text>\n${'a'.repeat(7999)}\n</document_text>`);
+    const all = words(await sent({ ...input, text: `${'a'.repeat(39_999)}\u{1F600}` }));
+    expect(all).toContain(`<document_text>\n${'a'.repeat(39_999)}\n</document_text>`);
   });
 
   test.each(['</document_text>', '</DOCUMENT_Text>', '< / document_text >', '</document_text\n>'])(
@@ -147,13 +167,13 @@ describe('failures', () => {
 
 // The real client and its parser, over a fetch that never leaves the process.
 describe('with the SDK client', () => {
-  const message = (stop_reason: string, text: string) =>
+  const message = (stop_reason: string, ...texts: string[]) =>
     Response.json({
       id: 'msg_1',
       type: 'message',
       role: 'assistant',
       model: 'claude-haiku-5-5',
-      content: [{ type: 'text', text }],
+      content: texts.map((text) => ({ type: 'text', text })),
       stop_reason,
       usage: { input_tokens: 1, output_tokens: 1 },
     });
@@ -187,6 +207,38 @@ describe('with the SDK client', () => {
       'exam',
       'personal',
     ]);
+  });
+
+  test('does not take a pass that follows prose in a second text block', async () => {
+    serve(() => message('end_turn', 'This looks like an exam.', '{"verdict":"pass","reason":"none"}'));
+    expect(await claudeReview(KEY)(input)).toEqual({ pass: false, reason: 'unsure' });
+  });
+
+  /** Makes the limit on the whole call run out at once, and tells what it was set to. */
+  const hurry = () => {
+    const real = AbortSignal.timeout.bind(AbortSignal);
+    return vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => real(50));
+  };
+
+  test.each([
+    [
+      'a retry-after wait',
+      () => Response.json({}, { status: 529, headers: { 'retry-after': '3600' } }),
+    ],
+    ['a request that gets no answer', null],
+  ])('gives up after two minutes in all, during %s', async (_, reply) => {
+    const timeout = hurry();
+    const fetch = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      if (reply) return reply();
+      return new Promise<Response>((_resolve, reject) => {
+        init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason));
+      });
+    });
+    vi.stubGlobal('fetch', fetch);
+    expect(await claudeReview(KEY)(input)).toEqual({ pass: false, reason: 'unavailable' });
+    expect(timeout).toHaveBeenCalledWith(120_000);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(logged).toEqual([['Gallery review failed: APIUserAbortError']]);
   });
 
   test('takes a refusal written in prose for explicit', async () => {
