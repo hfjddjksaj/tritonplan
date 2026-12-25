@@ -316,7 +316,8 @@ node server/e2e/gallery.mjs http://localhost:8787        # a folder after the UR
 kill %1 %2
 ```
 
-It prints a line for each check and ends with 1 at the first that fails. Without `ANTHROPIC_API_KEY` every upload is
+It prints a line for each check and ends with 1 at the first that fails, also when a file is not converted within 15
+minutes. Without `ANTHROPIC_API_KEY` every upload is
 held and the script approves it as the owner; with one, the documents go to Claude. It removes what it uploaded, so it
 can run again, but only five times an hour: the server takes no more reports from one address. With `--off` instead of
 a folder it checks that a server with the gallery off answers 404 to everything under `/api/gallery`. It talks only to

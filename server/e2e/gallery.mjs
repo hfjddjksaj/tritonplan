@@ -7,8 +7,8 @@
  *
  * The sessions come from the environment, as values of the cookie tp_session: TP_E2E_UCSD and TP_E2E_UCSD_2 of accounts
  * with access, TP_E2E_GMAIL of one without, TP_E2E_OWNER. TP_E2E_NEVER, optional, lists more words, with commas, that
- * no answer may hold, such as the accounts' ids. Prints a line for each check and ends with 1 at the first that fails.
- * What it uploads it removes again.
+ * no answer may hold, such as the accounts' ids. Prints a line for each check and ends with 1 at the first that fails,
+ * also when a file is not converted within 15 minutes, or within TP_E2E_MINUTES. What it uploads it removes again.
  */
 import { lookup } from 'node:dns/promises';
 import { createReadStream, readdirSync, readFileSync, statSync } from 'node:fs';
@@ -129,7 +129,10 @@ function pdf(lines) {
   return Buffer.from(`${out}xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${at.join('')}trailer<</Size ${objects.length + 1}/Root 1 0 R>>\nstartxref\n${out.length}\n%%EOF`);
 }
 
-/** One page of notes. Two of different length hold the same text, as far as the shorter one goes; `more` lines are of another text. */
+/**
+ * One page of notes. Two of different length hold the same text, as far as the shorter one goes; `more` lines are of
+ * another text.
+ */
 const notes = (lines, edit = (line) => line, more = 0) => {
   const text = (count, letters) => Array.from({ length: count }, (_, i) => [...letters].map((letter) => `${letter}${i}`).join(' '));
   return pdf(['MARI 118, notes on tides', ...text(lines, 'abcdefghij').map(edit), ...text(more, 'klmnopqrst')]);
@@ -165,14 +168,18 @@ async function walk() {
     if (sent.status !== 200) throw new CheckFailed(`a file was not taken: ${JSON.stringify(seen(sent))}`);
     return { id: made.json.id, answer: sent.json.status };
   };
+  const minutes = Number(process.env.TP_E2E_MINUTES ?? 15); // the converter gives up on a file after ten
   const outcome = async (as, id) => {
-    for (;;) {
+    for (const until = performance.now() + minutes * 60_000; ; await sleep(500)) {
       const found = await mine(as, id);
       if (found?.status !== 'working') return found;
-      await sleep(500);
+      if (performance.now() > until) throw new CheckFailed(`a file is still "working" after ${minutes} minutes: the converter does not answer. Does it run, on the same TP_GALLERY_QUEUE, with 6 GB free?`);
     }
   };
-  /** Waits until a file has passed its review. One that Claude did not clearly pass, or could not be asked about, the owner approves. */
+  /**
+   * Waits until a file has passed its review. One that Claude did not clearly pass, or could not be asked about, the
+   * owner approves.
+   */
   const settled = async (as, id) => {
     let found = await outcome(as, id);
     if (found?.status === 'review') {
@@ -236,7 +243,7 @@ async function walk() {
     check('another lecture is shown', (await settled(ben, other.id))?.status === 'done');
     check('the lectures are listed once each, in order', (await shelf())?.slides.map((file) => `${file.title}, ${file.pages}`).join('; ') === 'Lecture 9, 1; Lecture 10, 4', await shelf());
     const locked = await settled(ada, (await upload(ada, 'pdf', fixture('locked.pdf'), slides('Locked'))).id);
-    check('a file with a password fails, with the reason', locked?.status === 'failed' && locked.reason === 'locked', locked);
+    check('a file with a password fails, with the reason and its format', locked?.status === 'failed' && locked.reason === 'locked' && locked.format === 'pdf', locked);
 
     // The wrong quarter
     const winter = await upload(ada, 'pdf', pdf(['MARI 118, Winter 2026', 'Odile Farraway', 'Practice sheet for the lecture on tides']), slides('Handout'));
@@ -290,7 +297,16 @@ async function walk() {
     check('the owner restores the first', (await act(syllabus.id, { action: 'restore' })).json?.state === 'shown' && (await shelf())?.syllabi[0]?.id === syllabus.id);
     check('both uploaders read "done" again', (await states()) === 'done,done', await states());
 
-    check('the owner blocks it', (await act(syllabus.id, { action: 'block' })).json?.state === 'blocked');
+    const labels = { ...SYLLABUS, quarter: 'SP26' };
+    const spring = await upload(ada, 'pdf', fixture('syllabus.pdf'), labels);
+    // The document names its own quarter, so this is asked about first.
+    if ((await settled(ada, spring.id))?.status === 'question') await send('POST', `/api/gallery/uploads/${spring.id}/answer`, { as: ada, body: labels });
+    check('the same file in another quarter is a file of its own', (await settled(ada, spring.id))?.status === 'done', await mine(ada, spring.id));
+    const blocks = (await act(syllabus.id, { action: 'block' })).json;
+    check('the owner blocks it', blocks?.state === 'blocked', blocks);
+    check('and is told that it is still shown in the other quarter', blocks.alsoShown?.length === 1 && blocks.alsoShown[0].id === spring.id && blocks.alsoShown[0].quarter === 'SP26', blocks);
+    const hides = (await act(spring.id, { action: 'hide' })).json;
+    check('hiding that one leaves none', hides?.state === 'hidden' && hides.alsoShown?.length === 0, hides);
     check('its pages are gone for everybody', says(await page(ben, syllabus.id, 1), 404) && says(await page(owner, syllabus.id, 1), 404));
     const same = await upload(ben, 'pdf', fixture('syllabus.pdf'), SYLLABUS);
     check('the same file is turned away at once', same.answer === 'refused' && (await mine(ben, same.id)).reason === 'taken_down', same.answer);

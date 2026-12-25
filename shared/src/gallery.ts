@@ -38,7 +38,7 @@ export function isUploadQuarter(code: string, now: Date): boolean {
  */
 const INVISIBLE = /[\p{Default_Ignorable_Code_Point}\u2800]/gu;
 
-/** 'math-020d' and 'MATH 20D' are one course, and so is what a page or a phone makes of them: wider spaces and hyphens. */
+/** 'math-020d' and 'MATH 20D' are one course, also with the other spaces and hyphens a page or a phone makes of them. */
 export function normalizeCourse(raw: string): string | null {
   const m = /^([A-Z]{2,5})[\s\u2010\u2011-]*0*([1-9]\d{0,2})([A-Z]{0,3})$/.exec(raw.replace(INVISIBLE, '').trim().toUpperCase());
   return m ? `${m[1]} ${m[2]}${m[3]}` : null;

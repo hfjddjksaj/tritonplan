@@ -273,7 +273,10 @@ async function fill(buffer: Buffer, file: FileHandle, stop?: AbortSignal): Promi
 // Windows has neither of the last two; there they are undefined, which counts as 0 here.
 const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = constants;
 
-/** Opens a file of a result for `use`. False when there is none; anything but a plain file of at most `limit` bytes is broken. */
+/**
+ * Opens a file of a result for `use`. False when there is none; anything but a plain file of at most `limit` bytes is
+ * broken.
+ */
 async function withFile(
   path: string,
   limit: number,

@@ -268,7 +268,8 @@ describe('stopping while requests are under way', () => {
   const half = `%PDF-1.7${'x'.repeat(2992)}`;
   /** Fails the test instead of hanging it when the server goes on waiting. */
   const stopsSoon = async (running: ReturnType<typeof start>) => {
-    const outcome = await Promise.race([stopped(running).then(() => 'stopped'), sleep(1000, 'still waiting')]);
+    // An upload would be waited for until its half hour is over, so there is room for a busy machine.
+    const outcome = await Promise.race([stopped(running).then(() => 'stopped'), sleep(4000, 'still waiting')]);
     if (outcome !== 'stopped') (running.server as Server).closeAllConnections();
     expect(outcome).toBe('stopped');
   };

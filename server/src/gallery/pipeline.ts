@@ -314,8 +314,8 @@ interface Twin extends StoredPrint {
 
 /**
  * The files with the same bytes or nearly the same text, the oldest first: taken away or refused by the owner from
- * anywhere, also when one is in the other; shown only in the same place. One that was merged into a file taken away counts like it, unless that is the
- * file asked about.
+ * anywhere, also when one is in the other; shown only in the same place. One that was merged into a file taken away
+ * counts like it, unless that is the file asked about.
  */
 function twinsOf(db: Db, file: FileRow, mine: StoredPrint): Twin[] {
   const others = db

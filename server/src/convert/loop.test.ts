@@ -157,9 +157,8 @@ test('stopped while there is nothing to do, it ends at once', async () => {
   start(pdfs().run);
   await vi.waitFor(() => expect(existsSync(join(queue, 'busy'))).toBe(true));
   stop.abort();
-  const started = performance.now();
-  await loop;
-  expect(performance.now() - started).toBeLessThan(500);
+  // Not by the clock, which a busy machine stretches: a wait that a stop does not end is one of a second.
+  expect(await Promise.race([loop!.then(() => 'ended'), sleep(800, 'still waiting')])).toBe('ended');
 });
 
 test('a result that cannot be written ends the converter, and the file stays in busy/ for the next start', async () => {

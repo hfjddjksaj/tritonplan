@@ -1144,6 +1144,17 @@ describe('files whose pages are gone, as after a lost disk', () => {
     expect(ids.map(outcome)).toEqual([['failed', 'broken'], ['failed', 'broken']]);
   });
 
+  test('one that is blocked while the others are looked at stays blocked, although its pages are gone', async () => {
+    const { deps, filesDir, add, to, outcome } = setup();
+    const ids = [await add(), await add({}, { quarter: 'SP25' })] as const;
+    const sweeping = sweep(deps); // has its list by now
+    to(ids[1], 'blocked');
+    lose(filesDir, ids[1]);
+    await sweeping;
+    expect(ids.map(outcome)).toEqual([['shown', null], ['blocked', null]]);
+    expect(error).not.toHaveBeenCalled();
+  });
+
   test('but nothing changes while the whole directory is missing, as on a disk that is mounted late; one line says so', async () => {
     const { deps, clock, filesDir, add, to, arrive, outcome } = setup();
     const ids = [await add(), await add({}, { quarter: 'SP25' })];

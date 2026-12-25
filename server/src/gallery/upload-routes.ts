@@ -144,7 +144,10 @@ async function receive(
   return looksLike(ext, head) ? { sha256: hash.digest('hex') } : { error: 'bad_type' };
 }
 
-/** Decides where a file that has arrived goes: refused, merged into its twin, or on to the converter. Null when it was given up meanwhile. */
+/**
+ * Decides where a file that has arrived goes: refused, merged into its twin, or on to the converter. Null when it was
+ * given up meanwhile.
+ */
 function settle({ db, config }: Deps, file: FileRow, sha256: string, now: Date): GalleryState | null {
   const files = galleryFiles(config.gallery.filesDir);
   return tx(db, () => {

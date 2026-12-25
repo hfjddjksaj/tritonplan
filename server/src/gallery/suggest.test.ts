@@ -116,8 +116,8 @@ describe('a pool that is not a timetable', () => {
         await ask();
         times.push(performance.now() - started);
       }
-      // Under 20 ms on a developer's machine; the room is for a busy one.
-      expect(Math.min(...times)).toBeLessThan(100);
+      // Under 20 ms on a developer's machine. The room is for a busy one: without the limits it was up to minutes.
+      expect(Math.min(...times)).toBeLessThan(1000);
     }
   }, 60_000);
 

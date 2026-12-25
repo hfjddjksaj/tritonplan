@@ -55,7 +55,7 @@ const format: typeof answer = {
   },
 };
 
-/** Text of a stranger's must not be able to close the block it is quoted in or open another, however it writes the tag. */
+/** A stranger's text must not be able to close the block it is quoted in or open another, however it writes the tag. */
 const quoted = (text: string) => text.replaceAll('<', '&lt;');
 
 function documentBlock(text: string): string {
