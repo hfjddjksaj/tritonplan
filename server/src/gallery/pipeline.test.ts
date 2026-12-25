@@ -968,6 +968,36 @@ describe('near-copies of what was taken away', () => {
     });
   });
 
+  describe('inside something much longer', () => {
+    const lecture = (n: number) => words(n * 1000, n * 1000 + 400);
+    const all = Array.from({ length: 10 }, (_, n) => lecture(n)).join(' ');
+    const slides = (title: string) => ({ kind: 'slides' as const, title });
+
+    test.each([
+      ['blocked', 'like_blocked'],
+      ['hidden', 'like_hidden'],
+      ['refused', 'like_refused'],
+    ] as const)('a lecture that is %s, in a file of ten: held for the owner, and so is one lecture out of ten that are', async (state, reason) => {
+      const { deps, add, to, outcome } = setup();
+      to(await add({ text: lecture(4) }, slides('Lecture 5')), state);
+      const ten = await add({ text: all }, slides('All lectures'));
+      const edited = await add({ text: all.replace(' w4200 ', ' tuesday ') }, { ...elsewhere, ...slides('All lectures') });
+      expect([outcome(ten), outcome(edited)]).toEqual([['held', reason], ['held', reason]]);
+      expect(outcome(await add({ text: lecture(3) }, slides('Lecture 4')))).toEqual(['shown', null]);
+      advance(deps, ten, 'owner');
+      expect(outcome(ten)).toEqual(['shown', null]);
+
+      to(ten, state);
+      expect(outcome(await add({ text: lecture(7) }, slides('Lecture 8')))).toEqual(['held', reason]);
+    });
+
+    test('on one shelf, one lecture and all ten in one file are two documents', async () => {
+      const { add, outcome } = setup();
+      const both = [await add({ text: lecture(4) }, slides('Lecture 5')), await add({ text: all }, slides('All lectures'))];
+      expect(both.map(outcome)).toEqual([['shown', null], ['shown', null]]);
+    });
+  });
+
   test('of a hidden and a shown file: held, not merged', async () => {
     const { add, to, outcome } = setup();
     const shown = await add();

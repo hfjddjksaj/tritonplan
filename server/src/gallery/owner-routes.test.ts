@@ -287,6 +287,7 @@ describe('a report', () => {
 describe('the owner alone', () => {
   const routes: [string, string, string][] = [
     ['reads the queue', 'GET', '/owner/queue'],
+    ['lists the files in a state', 'GET', '/owner/files?state=hidden'],
     ['acts on a file', 'POST', '/owner/files/ID'],
     ['closes a report', 'POST', '/owner/reports/ID/close'],
   ];
@@ -433,6 +434,19 @@ describe('the queue', () => {
       for (const id of [copy, repeated]) expect([await acted(id, 'approve'), outcome(id)]).toEqual(['refused', ['refused', 'taken_down']]);
     });
 
+    test('a file that holds one taken away, however much longer it is', async () => {
+      const { acted, upload, queue, outcome } = setup();
+      const lectures = Array.from({ length: 6 }, (_, n) => `Doe ${words(n * 1000, n * 1000 + 400)}`);
+      const [hidden, blocked] = [await upload(lectures[1]!, { quarter: 'SP25' }), await upload(lectures[4]!, { quarter: 'FA25' })];
+      const joined = await upload(lectures.join(' '), {}, failing('unsure'));
+      expect(await marks(queue)).toEqual([[joined, 'unsure', null]]);
+      await acted(hidden, 'hide');
+      expect(await marks(queue)).toEqual([[joined, 'unsure', 'hidden']]);
+      await acted(blocked, 'block');
+      expect(await marks(queue)).toEqual([[joined, 'unsure', 'blocked']]);
+      expect([await acted(joined, 'approve'), outcome(joined)]).toEqual(['shown', ['shown', null]]);
+    });
+
     test('through a file merged into the one decided on, and by the bytes of a scan', async () => {
       const { acted, upload, queue, ids, last } = await versions();
       const scan = await upload('', { quarter: 'SP25' });
@@ -456,6 +470,65 @@ describe('the queue', () => {
       add(0, 'refused', large);
       for (let n = 1; n <= 12; n++) add(n, 'held', large);
       expect((await queue()).held.map((f) => f.like)).toEqual(Array(12).fill('refused'));
+    });
+  });
+
+  describe('beside it, the files in one state', () => {
+    type Listed = { files: { id: string }[]; total: number };
+
+    test.each([
+      ['shown', 'hide', null],
+      ['hidden', 'restore', null],
+      ['blocked', 'remove', null],
+      ['refused', 'remove', 'exam'],
+    ] as const)('%s: as the queue shows a held one, the last to change first', async (state, away, reason) => {
+      const { clock, upload, get, owner, me, to, acted } = setup();
+      const later = (hours: number) => void (clock.t = new Date(clock.t.getTime() + hours * HOUR));
+      const first = await upload(TEXT, { kind: 'slides', title: 'Lecture 1', instructors: ['Jane Doe', 'Leo Porter'] });
+      later(24);
+      const second = await upload(`Doe ${words(3000, 3400)}`, elsewhere);
+      const other = await upload(`Doe ${words(5000, 5400)}`, { quarter: 'WI25' }, { result: { pass: false, reason: 'unsure' } });
+      later(1);
+      to(second, state, reason);
+      later(1);
+      to(first, state, reason);
+      const res = await get(`/owner/files?state=${state}`, owner);
+      const text = await res.text();
+      expect([res.status, JSON.parse(text)]).toEqual([200, {
+        files: [
+          { id: first, course: 'MATH 20D', quarter: 'WI26', kind: 'slides', title: 'Lecture 1', instructors: ['Jane Doe', 'Leo Porter'], pages: 1, reason, addedOn: '2026-01-15' },
+          { id: second, course: 'CHEM 114A', quarter: 'SP25', kind: 'syllabus', title: null, instructors: ['Leo Doe'], pages: 1, reason, addedOn: '2026-01-16' },
+        ],
+        total: 2,
+      }]);
+      for (const secret of [me.id, me.email, 'upload', other]) expect(text).not.toContain(secret);
+      await acted(first, away);
+      expect(((await (await get(`/owner/files?state=${state}`, owner)).json()) as Listed).files.map((file) => file.id)).toEqual([second]);
+    });
+
+    test('a file hidden while it was held says why it was held, which is how it is found again', async () => {
+      const { acted, upload, get, owner } = setup();
+      const id = await upload(TEXT, {}, { result: { pass: false, reason: 'explicit' } });
+      await acted(id, 'hide');
+      const { files, total } = (await (await get('/owner/files?state=hidden', owner)).json()) as Listed;
+      expect([files, total]).toEqual([[expect.objectContaining({ id, reason: 'explicit' })], 1]);
+      expect(await acted(files[0]!.id, 'restore')).toBe('held');
+    });
+
+    test('at most 200, with the number of all', async () => {
+      const { db, me, get, owner } = setup();
+      const ids = Array.from({ length: 201 }, (_, n) => {
+        const id = insertFile(db, { course: 'CSE 12', quarter: 'WI26', kind: 'syllabus', instructors: ['Jane Doe'], title: null, ext: 'pdf', bytes: 1, uploaderId: me.id }, start);
+        setState(db, id, ['uploading'], 'hidden', { pages: 1 }, new Date(start.getTime() + n));
+        return id;
+      });
+      const { files, total } = (await (await get('/owner/files?state=hidden', owner)).json()) as Listed;
+      expect([files.map((file) => file.id), total]).toEqual([ids.slice(1).reverse(), 201]);
+    });
+
+    test.each(['', '?state=', '?state=held', '?state=uploading', '?state=Hidden', '?state=hidden%20', '?status=hidden'])('%j is 400', async (query) => {
+      const { get, owner } = setup();
+      expect(await answer(get(`/owner/files${query}`, owner))).toEqual([400, { error: 'invalid_request' }]);
     });
   });
 
@@ -557,10 +630,14 @@ describe('what the owner does', () => {
     });
 
     test('a held file can be hidden too, and goes back to where it was, never straight into the gallery', async () => {
-      const { acted, upload, get, reader, listed, row, onDisk, outcome, queue } = setup();
+      const { acted, upload, get, reader, me, listed, row, onDisk, outcome, queue, statuses } = setup();
       const id = await upload(TEXT, {}, { result: { pass: false, reason: 'explicit' } });
       const files = onDisk(id);
+      const told = await (await get('/uploads', me)).json();
+      expect(told).toMatchObject({ uploads: [{ id, status: 'review' }] });
       expect(await acted(id, 'hide')).toBe('hidden');
+      // Its uploader reads on what they read before, and no reason: nothing tells them that anybody has looked at it.
+      expect(await (await get('/uploads', me)).json()).toEqual(told);
       expect([outcome(id), onDisk(id)]).toEqual([['hidden', 'explicit'], files]);
       expect((await queue()).held).toEqual([]);
       expect(await answer(get(`/files/${id}/pages/1`, reader))).toEqual(NOT_FOUND);
@@ -572,6 +649,7 @@ describe('what the owner does', () => {
       expect(await acted(id, 'approve')).toBe('shown');
       // Now it has been shown, so it is restored to the gallery.
       await acted(id, 'hide');
+      expect((await statuses())[id]).toBe('removed');
       expect(await acted(id, 'restore')).toBe('shown');
       expect(row(id)).toMatchObject({ state: 'shown', reason: null, course: 'MATH 20E' });
     });

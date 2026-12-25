@@ -12,7 +12,7 @@ import { countToday, timesToday } from './daily';
 import { galleryFiles, isFileId } from './files';
 import { clearOut, importFinished, logFailure } from './import';
 import { sendDigest } from './owner-mail';
-import { betterOf, sameCopy, sameDocument, type Print } from './prints';
+import { betterOf, holdsMost, holdsMostOf, sameCopy, sameDocument, type Print } from './prints';
 import { enqueue, queueTrouble } from './queue';
 import { claudeReview, PAGES_PER_SHEET, SHEET_BYTES_LIMIT, type Review, type ReviewResult } from './review';
 import { mayTry, putOff } from './setbacks';
@@ -208,7 +208,7 @@ function place(db: Db, file: FileRow, now: Date, by?: 'owner'): Leftovers {
   // Blocking a file leaves its copies elsewhere shown. The owner can still move, hide and restore those.
   const kept = by === 'owner' && (state === 'shown' || state === 'hidden');
   // Not even the owner's approval lets a copy in. One that only holds most of the blocked document is theirs to judge:
-  // it can be next year's syllabus, or the same slides with pages added to get past this.
+  // it can be next year's syllabus, or the same slides with pages added to get past this. So is a part of it.
   if (!kept && twins.some((twin) => twin.state === 'blocked' && isCopy(twin, mine))) {
     return move(id, 'refused', { reason: 'taken_down', question: null }, 'all');
   }
@@ -255,7 +255,7 @@ interface Twin extends StoredPrint {
 
 /**
  * The files with the same bytes or nearly the same text, the oldest first: taken away or refused by the owner from
- * anywhere, shown only in the same place. One that was merged into a file taken away counts like it, unless that is the
+ * anywhere, also when one is in the other; shown only in the same place. One that was merged into a file taken away counts like it, unless that is the
  * file asked about.
  */
 function twinsOf(db: Db, file: FileRow, mine: StoredPrint): Twin[] {
@@ -278,9 +278,12 @@ function twinsOf(db: Db, file: FileRow, mine: StoredPrint): Twin[] {
 }
 
 const isCopy = (a: StoredPrint, b: StoredPrint) => a.sha256 === b.sha256 || sameCopy(a, b);
-/** Whether a file counts as the same document as `other`. A copy can be too long for that, by repeating itself. */
+/**
+ * Whether a file is like `other`. What was taken away must not come back inside something longer; but two files that
+ * are shown are one document only when neither is much longer.
+ */
 const isLike = (file: StoredPrint, other: StoredPrint, state: GalleryState) =>
-  file.sha256 === other.sha256 || sameDocument(file, other) || (state === 'blocked' && sameCopy(file, other));
+  file.sha256 === other.sha256 || (state === 'shown' ? sameDocument : holdsMost)(file, other);
 
 /** Of the prints compared at a time. Those of 200 ordinary files are 5 MB; made to be large, they could be 400. */
 const PRINT_BYTES = 20_000_000;
@@ -303,11 +306,16 @@ export async function decidedAlike(db: Db, ids: string[]): Promise<Map<string, D
       if (print) asked.push({ id: ids[next]!, print });
       bytes += print?.shingles?.byteLength ?? 0;
     }
+    const compare = holdsMostOf(asked.map((file) => file.print));
     for (const { id, state } of decided) {
       await nextTurn();
       const other = storedPrint(db, id);
       if (!other) continue; // removed meanwhile
-      for (const file of asked) if (!found.has(file.id) && isLike(file.print, other, state)) found.set(file.id, state);
+      // As isLike says, for all of them together.
+      const isLikeIt = compare(other);
+      for (const file of asked) {
+        if (!found.has(file.id) && (file.print.sha256 === other.sha256 || isLikeIt(file.print))) found.set(file.id, state);
+      }
     }
   }
   return found;

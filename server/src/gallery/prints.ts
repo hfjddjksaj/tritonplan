@@ -112,10 +112,37 @@ export function printOf(text: string): Print {
 }
 
 export function sameDocument(a: Print, b: Print): boolean {
-  if (!a.shingles || !b.shingles) return false;
   // A part is contained in the whole, so containment alone would call them the same.
   if (Math.max(a.words, b.words) > 1.5 * Math.min(a.words, b.words)) return false;
-  return share(a.shingles, b.shingles, SAME_AT, Math.min(a.shingles.length, b.shingles.length));
+  return holdsMost(a, b);
+}
+
+/** Whether one holds nearly all of the other, however much longer it is: a lecture is in the file of all ten. */
+export function holdsMost(a: Print, b: Print): boolean {
+  return !!a.shingles && !!b.shingles && share(a.shingles, b.shingles, SAME_AT, Math.min(a.shingles.length, b.shingles.length));
+}
+
+/**
+ * holdsMost for a few hundred `prints`, each to be compared with every one of hundreds of others. What any of them holds
+ * is marked once, by its upper 24 bits. Only what is marked of another print can be shared with one of them, and for
+ * most that is too little to look any further. The marks take 2 MB, which a processor keeps close; more are slower.
+ */
+export function holdsMostOf(prints: Print[]): (other: Print) => (print: Print) => boolean {
+  const marks = new Uint8Array(1 << 21);
+  for (const { shingles } of prints) {
+    for (let i = 0; i < (shingles?.length ?? 0); i++) marks[shingles![i]! >>> 11]! |= 1 << ((shingles![i]! >>> 8) & 7);
+  }
+  return ({ shingles: theirs }) => {
+    if (!theirs) return () => false;
+    const marked = new Uint32Array(theirs.length);
+    let count = 0;
+    for (let i = 0; i < theirs.length; i++) {
+      const shingle = theirs[i]!;
+      if (marks[shingle >>> 11]! & (1 << ((shingle >>> 8) & 7))) marked[count++] = shingle;
+    }
+    const known = marked.subarray(0, count);
+    return ({ shingles }) => !!shingles && share(shingles, known, SAME_AT, Math.min(shingles.length, theirs.length));
+  };
 }
 
 /** Whether one is the other but for small edits. What is only in the longer one counts too, unlike in sameDocument. */

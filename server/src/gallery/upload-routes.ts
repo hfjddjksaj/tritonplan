@@ -25,7 +25,7 @@ import type { Question } from './mismatch';
 import { enqueue } from './queue';
 import { advance, decide } from './pipeline';
 import {
-  addInstructors, getFile, insertFile, JOIN_TAKEN_AWAY, NO_BLOCKED_COPY, setPlacement, setState, type FileRow, type GalleryState,
+  addInstructors, getFile, insertFile, JOIN_TAKEN_AWAY, NO_BLOCKED_COPY, setPlacement, setState, wasShown, type FileRow, type GalleryState,
 } from './store';
 
 const HOUR = 3_600_000;
@@ -235,8 +235,10 @@ export function uploadRoutes(deps: Deps, limiter: RateLimiter, ucsdOnly: Middlew
       .all(c.get('userId'), new Date(deps.now().getTime() - LISTED_DAYS * DAY).toISOString()) as { id: string; state: GalleryState }[];
     const uploads = rows.map(({ id, state }) => {
       // Field by field: nothing else about a file is for its uploader, above all not that it was merged.
-      const { course, quarter, kind, title, instructors, reason, question } = getFile(db, id)!;
-      const status = uploadStatus(state);
+      const file = getFile(db, id)!;
+      const { course, quarter, kind, title, instructors, reason, question } = file;
+      // One that the owner hid before it was ever shown reads as it did: "removed" would tell that somebody has seen it.
+      const status = state === 'hidden' && !wasShown(file) ? 'review' : uploadStatus(state);
       return {
         id, course, quarter, kind, title,
         instructors: instructors.map((i) => i.name),

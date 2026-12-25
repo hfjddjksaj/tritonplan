@@ -267,6 +267,10 @@ what waits. The routes are under `/api/gallery/owner`; the review page that uses
 them (`/gallery/review`) belongs to the web side of the gallery.
 
 - `GET /queue`: held files and open reports.
+- `GET /files?state=hidden` (or `blocked`, `refused`, `shown`): the files in that
+  state, the last to change first. The queue does not list them, so this is where
+  you find the id of a file to `restore`. A hidden one with a `reason` was hidden
+  while it was held.
 - `POST /files/:id` with `{"action": ...}`:
   - `approve`, `refuse`: show a held file, or delete it. `refuse` also takes a
     shown or hidden file.
@@ -276,8 +280,9 @@ them (`/gallery/review`) belongs to the web side of the gallery.
     among the held ones, not into the gallery.
   - `block`: delete the pages and turn away the same document from then on. For
     an instructor's request, and for exams. A document that only holds most of a
-    blocked one is held as `like_blocked` for you to decide: next year's
-    syllabus, or the same slides with pages added.
+    blocked one, or is a part of it, is held as `like_blocked` for you to decide:
+    next year's syllabus, the same slides with pages added, or one lecture out of
+    a blocked file of ten.
   - `remove`: delete without that. For a file that is wrong or out of date.
   - `move`, with `placement`: correct course, quarter, kind or instructors.
 - `POST /reports/:id/close`.
@@ -291,8 +296,9 @@ explicit.
 - Do not delete it: no `refuse`, `block` or `remove`. Do not copy, mail or
   download it.
 - `hide` it, whether it is shown or held. Nobody but you can open it then, and
-  all there is of it is kept without a time limit. Do not `restore` it: a held
-  file is deleted after 30 days, unless it was held as explicit.
+  all there is of it is kept without a time limit. Whoever uploaded a held one
+  still reads that it is being reviewed. Do not `restore` it: a held file is
+  deleted after 30 days, unless it was held as explicit.
 - Report it to NCMEC's CyberTipline (https://report.cybertip.org). US law
   requires this.
 - After a report to NCMEC the material must be preserved, not deleted or copied

@@ -97,7 +97,7 @@ async function whileOff() {
     ['GET', '/courses'], ['GET', '/courses/MARI-118'], ['GET', '/access'], ['GET', '/suggest?course=MARI+118'], ['GET', '/suggest/instructors?q=fa'],
     ['GET', '/uploads'], ['POST', '/uploads', {}], ['PUT', `/uploads/${NO_ID}/file`, {}], ['POST', `/uploads/${NO_ID}/answer`, {}], ['DELETE', `/uploads/${NO_ID}`, {}],
     ['GET', `/files/${NO_ID}`], ['GET', `/files/${NO_ID}/pages/1`], ['POST', `/files/${NO_ID}/report`, {}],
-    ['GET', '/owner/queue'], ['POST', `/owner/files/${NO_ID}`, {}], ['POST', `/owner/reports/${NO_ID}/close`, {}],
+    ['GET', '/owner/queue'], ['GET', '/owner/files?state=hidden'], ['POST', `/owner/files/${NO_ID}`, {}], ['POST', `/owner/reports/${NO_ID}/close`, {}],
   ];
   const { TP_E2E_OWNER: owner } = process.env;
   for (const as of owner ? [undefined, owner] : [undefined]) {
@@ -129,9 +129,11 @@ function pdf(lines) {
   return Buffer.from(`${out}xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${at.join('')}trailer<</Size ${objects.length + 1}/Root 1 0 R>>\nstartxref\n${out.length}\n%%EOF`);
 }
 
-/** One page of notes. Two of different length hold the same text, as far as the shorter one goes. */
-const notes = (lines, edit = (line) => line) =>
-  pdf(['MARI 118, notes on tides', ...Array.from({ length: lines }, (_, i) => edit([...'abcdefghij'].map((letter) => `${letter}${i}`).join(' ')))]);
+/** One page of notes. Two of different length hold the same text, as far as the shorter one goes; `more` lines are of another text. */
+const notes = (lines, edit = (line) => line, more = 0) => {
+  const text = (count, letters) => Array.from({ length: count }, (_, i) => [...letters].map((letter) => `${letter}${i}`).join(' '));
+  return pdf(['MARI 118, notes on tides', ...text(lines, 'abcdefghij').map(edit), ...text(more, 'klmnopqrst')]);
+};
 
 const SYLLABUS = { course: 'MARI 118', quarter: 'FA26', kind: 'syllabus', instructors: ['Odile Farraway'], newCourse: true };
 /** In the name of every original, which nobody may ever see. */
@@ -304,8 +306,15 @@ async function walk() {
     check('the owner is told that it is like a blocked one', (await inQueue())?.like === 'blocked', await inQueue());
     check('the owner hides it before it was ever shown', (await act(longer.id, { action: 'hide' })).json?.state === 'hidden' && !(await inQueue()));
     check('it opens for the owner alone', says(await page(ben, longer.id, 1), 404) && isPage(await page(owner, longer.id, 1)));
-    check('restored, it waits again and is not shown', (await act(longer.id, { action: 'restore' })).json?.state === 'held' && Boolean(await inQueue()) && says(await page(ben, longer.id, 1), 404));
+    check('its uploader still reads that it is being reviewed', JSON.stringify([(await mine(ben, longer.id)).status, (await mine(ben, longer.id)).reason]) === '["review",null]', await mine(ben, longer.id));
+    const hidden = await send('GET', '/api/gallery/owner/files?state=hidden', { as: owner });
+    const found = hidden.json?.files?.find((file) => file.title === 'Notes with more');
+    check('the owner finds it among the hidden files', says(hidden, 200) && found?.id === longer.id && hidden.json.total === hidden.json.files.length, seen(hidden));
+    check('nobody else can list them', says(await send('GET', '/api/gallery/owner/files?state=hidden', { as: ada }), 404, 'not_found'));
+    check('restored, it waits again and is not shown', (await act(found.id, { action: 'restore' })).json?.state === 'held' && Boolean(await inQueue()) && says(await page(ben, longer.id, 1), 404));
     check('the owner lets it in', (await act(longer.id, { action: 'approve' })).json?.state === 'shown' && isPage(await page(ben, longer.id, 1)));
+    const inside = await upload(ada, 'pdf', notes(20, undefined, 25), slides('All notes'));
+    check('it waits for the owner also inside a file twice as long', (await outcome(ada, inside.id))?.status === 'review' && (await queue()).held.find((file) => file.id === inside.id)?.like === 'blocked');
     const edited = await settled(ben, (await upload(ben, 'pdf', notes(20, (line) => line.replace('d7 ', 'tuesday ')), slides('Notes'))).id);
     check('the blocked one with a word changed is refused, whoever approves it', edited?.status === 'refused' && edited.reason === 'taken_down', edited);
 

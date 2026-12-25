@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { betterOf, printOf, sameCopy, sameDocument, wordsOf } from './prints';
+import { betterOf, holdsMost, holdsMostOf, printOf, sameCopy, sameDocument, wordsOf, type Print } from './prints';
 
 /** `count` words that never repeat a run of four between two different seeds. */
 function prose(seed: string, count: number): string {
@@ -148,6 +148,45 @@ test('a document written out twice is still a copy, and a scan with no text is o
 test('one lecture is not the ten lectures joined', () => {
   const lectures = Array.from({ length: 10 }, (_, n) => prose(`lecture${n}x`, 400));
   expect(same(lectures[0]!, lectures.join(' '))).toBe(false);
+});
+
+test('but the ten joined hold most of it, whichever is asked about, and nothing of another', () => {
+  const lectures = Array.from({ length: 10 }, (_, n) => prose(`lecture${n}x`, 400));
+  const [one, joined] = [printOf(lectures[4]!.replace('lecture4x200 ', 'tuesday ')), printOf(lectures.join(' '))];
+  expect([holdsMost(one, joined), holdsMost(joined, one)]).toEqual([true, true]);
+  expect(holdsMost(printOf(prose('other', 400)), joined)).toBe(false);
+  expect(holdsMost(printOf('a scan'), joined)).toBe(false);
+});
+
+test('what two prints share is counted right, whatever their lengths', () => {
+  let seed = 1;
+  const random = (below: number) => (seed = (seed * 48271) % 2147483647) % below;
+  const some = (count: number, from: number[] = []) => {
+    const set = new Set(from);
+    while (set.size < count) set.add(random(50_000_000));
+    return new Uint32Array(set).sort();
+  };
+  const print = (shingles: Uint32Array): Print => ({ words: 1000, shingles });
+  for (const [few, many] of [[50, 50], [50, 60], [100, 3000], [70, 40_000], [2000, 2100]] as const) {
+    for (const part of [0, 0.5, 0.88, 0.89, 0.9, 0.91, 0.92, 0.95, 1]) {
+      const larger = some(many);
+      const picked = [...larger].sort(() => random(3) - 1).slice(0, Math.round(few * part));
+      const smaller = some(few, picked);
+      const there = new Set(larger);
+      const shared = smaller.filter((shingle) => there.has(shingle)).length;
+      const [a, b] = [print(smaller), print(larger)];
+      // Many at once, among others that have nothing to do with it and one without a print.
+      const [none, other] = [{ words: 5, shingles: null }, print(some(500))];
+      for (const [one, two] of [[a, b], [b, a]] as const) {
+        const like = holdsMostOf([other, one, none])(two);
+        expect([other, one, none].map(like), `${shared} of ${few} and ${many}, at once`).toEqual([false, shared / few >= 0.9, false]);
+      }
+      expect(holdsMostOf([a])(none)(a)).toBe(false);
+      const expected = [shared / few >= 0.9, shared / many >= 0.92];
+      expect([holdsMost(a, b), sameCopy(a, b)], `${shared} of ${few} and ${many}`).toEqual(expected);
+      expect([holdsMost(b, a), sameCopy(b, a)], `${shared} of ${many} and ${few}`).toEqual(expected);
+    }
+  }
 });
 
 test('lectures sharing headers and footers are different documents', () => {

@@ -18,7 +18,7 @@ import { labels, readPlacement, smallBody } from './upload-routes';
 const HOUR = 3_600_000;
 const REPORTS_PER_HOUR = 5;
 const REPORT_MAILS_PER_DAY = 10;
-/** Of the files and of the reports in one answer. */
+/** Of files, and of reports, in one answer. */
 const QUEUE_LENGTH = 200;
 
 const notFound = (c: Context) => c.json({ error: 'not_found' }, 404);
@@ -80,6 +80,14 @@ const FITS: Record<Action, GalleryState[]> = {
 /** Why a file was held that is also why it is refused. The others only say why it had to wait. */
 const TOLD = ['unrelated', 'explicit', 'exam', 'personal'];
 
+/** The states whose files the owner can list. The held ones are in the queue. */
+const listedState = z.enum(['hidden', 'blocked', 'refused', 'shown']);
+
+/** What a list says about a file. Field by field: who sent it is not for the owner either. */
+function listed({ id, course, quarter, kind, title, instructors, pages, reason, created_at }: FileRow) {
+  return { id, course, quarter, kind, title, instructors: instructors.map((i) => i.name), pages, reason, addedOn: created_at.slice(0, 10) };
+}
+
 /** Mounted inside galleryRoutes, behind its switch. */
 export function ownerRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
   const r = new Hono<AppEnv>();
@@ -91,11 +99,7 @@ export function ownerRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
   r.get('/queue', async (c) => {
     const waiting = countWaiting(db);
     const oldest = db.prepare("SELECT id FROM gallery_files WHERE state = 'held' ORDER BY created_at, rowid LIMIT ?").all(QUEUE_LENGTH) as { id: string }[];
-    // Field by field: who sent a file is not for the owner either.
-    const files = oldest.map(({ id }) => {
-      const { course, quarter, kind, title, instructors, pages, reason, created_at } = getFile(db, id)!;
-      return { id, course, quarter, kind, title, instructors: instructors.map((i) => i.name), pages, reason, addedOn: created_at.slice(0, 10) };
-    });
+    const files = oldest.map(({ id }) => listed(getFile(db, id)!));
     const open = db
       .prepare(
         `SELECT r.id, r.file_id, r.reason, r.message, r.contact, r.created_at, f.course, f.quarter, f.kind, f.title, f.state
@@ -116,6 +120,17 @@ export function ownerRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
     const like = await decidedAlike(db, oldest.map(({ id }) => id));
     const held = files.map((file) => ({ ...file, like: like.get(file.id) ?? null }));
     return c.json({ held, heldTotal: waiting.held, reports, reportsTotal: waiting.reports });
+  });
+
+  // Where the owner finds again what they have hidden, and sees what they have ended.
+  r.get('/files', (c) => {
+    const state = listedState.safeParse(c.req.query('state')).data;
+    if (!state) return c.json({ error: 'invalid_request' }, 400);
+    const { total } = db.prepare('SELECT COUNT(*) AS total FROM gallery_files WHERE state = ?').get(state) as { total: number };
+    const latest = db
+      .prepare('SELECT id FROM gallery_files WHERE state = ? ORDER BY updated_at DESC, rowid DESC LIMIT ?')
+      .all(state, QUEUE_LENGTH) as { id: string }[];
+    return c.json({ files: latest.map(({ id }) => listed(getFile(db, id)!)), total });
   });
 
   /**
