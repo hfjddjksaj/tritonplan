@@ -1,4 +1,5 @@
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { open } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -8,7 +9,7 @@ import { convertOne, Failed, Stopped, type Run } from './job';
 const ID = '1b4e28ba-2fa1-41d2-883f-0016d3cca427';
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
-const LIMITS = ['-limit', 'memory', '256MiB', '-limit', 'map', '256MiB'];
+const LIMITS = ['-limit', 'memory', '256MiB', '-limit', 'map', '256MiB', '-limit', 'disk', '1GiB'];
 
 type Ended = Awaited<ReturnType<Run>>;
 type Tool = (args: string[], o: { timeoutMs: number; cwd: string }) => Partial<Ended> | void | Promise<Partial<Ended> | void>;
@@ -177,7 +178,7 @@ describe('the steps', () => {
     const sheets = calls.filter((c) => c.cmd === 'montage');
     expect(sheets.map((c) => c.args.filter((a) => /p-\d+\.jpg$/.test(a)).length)).toEqual([12, 12, 1]);
     for (const { args } of sheets) {
-      expect(args.slice(0, 8)).toEqual([...LIMITS, '-define', 'jpeg:size=768x768']);
+      expect(args.slice(0, 11)).toEqual([...LIMITS, '-define', 'jpeg:size=768x768']);
       expect(args.slice(-9, -1)).toEqual(['-tile', '4x3', '-geometry', '384x384+4+4', '-quality', '75', '-sampling-factor', '4:2:0']);
     }
   });
@@ -237,6 +238,8 @@ describe('the steps', () => {
     const mp3 = Buffer.from([0xff, 0xfb, 0x90, 0x64, 1, 2, 3]);
     const transport = Buffer.alloc(188 * 3, 'x');
     for (const at of [0, 188, 376]) transport[at] = 0x47;
+    const stamped = Buffer.alloc(192 * 3, 'x'); // as cameras write it: a time before each packet
+    for (const at of [4, 196, 388]) stamped[at] = 0x47;
     const gone = {
       'ppt/media/a.mp4': '\0\0\0\x18ftypmp42',
       'ppt/media/a.mov': '\0\0\0\x14ftypqt  ',
@@ -253,6 +256,13 @@ describe('the steps', () => {
       'ppt/media/a.mpg': Buffer.from('000001ba44', 'hex'),
       'ppt/media/b.mpg': Buffer.from('000001b314', 'hex'),
       'ppt/media/a.ts': transport,
+      'ppt/media/a.m2ts': stamped,
+      'ppt/media/a.aac': Buffer.from('fff15080043ffc', 'hex'),
+      'ppt/media/b.aac': Buffer.from('fff94c80', 'hex'),
+      'ppt/media/a.flac': 'fLaC\0\0\0\x22',
+      'ppt/media/a.mid': 'MThd\0\0\0\x06',
+      'ppt/media/a.au': '.snd\0\0\0\x18',
+      'ppt/media/a.flv': 'FLV\x01\x05',
       'ppt/media/picture.jpeg': mp3,
       'elsewhere/a.xml': '\0\0\0\x18ftypisom',
     };
@@ -267,6 +277,9 @@ describe('the steps', () => {
       'ppt/embeddings/a.bin': Buffer.from('d0cf11e0a1b11ae1', 'hex'),
       'ppt/embeddings/note.txt': 'The free lunch',
       'ppt/embeddings/utf16.txt': Buffer.from('\ufefftext', 'utf16le'),
+      'ppt/embeddings/b.bin': Buffer.from('fff1f480', 'hex'), // no such sampling rate
+      'ppt/embeddings/midi.txt': 'MTheory. FLV and fLaC',
+      'ppt/embeddings/packets.txt': 'xxxxG'.padEnd(196, 'x') + 'G'.repeat(100),
     };
     const { found } = await packed({ ...gone, ...kept });
     expect(Object.keys(found)).toEqual(Object.keys(kept));
@@ -276,7 +289,8 @@ describe('the steps', () => {
     let kept: Buffer | undefined;
     const { run } = fake({
       mogrify: (args) => {
-        put(join(args[args.indexOf('-path') + 1]!, basename(args.at(-1)!)), 'half of a pict');
+        // Where the smaller one is looked for, or this proves nothing.
+        put(join(args[args.indexOf('-path') + 1]!, basename(args.at(-1)!).replace('[0]', '')), 'half of a pict');
         return { code: null, signal: 'SIGKILL' };
       },
       zip: (args, { cwd }) => {
@@ -420,6 +434,27 @@ describe('a file that cannot be shown', () => {
       await expect(convertOne(input('pptx'), queue, run, stop)).rejects.toThrow(Stopped);
       expect(ran()).toEqual(['unzip', 'sh', 'sh', 'unzip']);
       expect(readdirSync(join(queue, 'work'))).toEqual([]);
+    });
+
+    test.each([
+      ['for recordings', 0],
+      ['for pictures', 1],
+    ])('a stop counts while their starts are read %s', async (_, passes) => {
+      const files = 200;
+      const tree = Object.fromEntries(Array.from({ length: files }, (_, i) => [`ppt/media/${i}.jpg`, JPEG]));
+      const handle = await open(import.meta.filename);
+      const read = vi.spyOn(Object.getPrototypeOf(handle) as typeof handle, 'read');
+      await handle.close();
+      // Asked before each of the four tools, of each file and directory, and of each file again in every pass.
+      let looks = 0;
+      const stop = { get aborted() { return ++looks > 4 + files + 2 + passes * files + 10; } } as AbortSignal;
+      const { run } = fake({}, tools({ tree }));
+      try {
+        await expect(convertOne(input('pptx'), queue, run, stop)).rejects.toThrow(Stopped);
+        expect(read.mock.calls.length).toBeLessThanOrEqual(passes * files + 10);
+      } finally {
+        read.mockRestore();
+      }
     });
   });
 

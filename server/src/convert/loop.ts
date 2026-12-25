@@ -12,7 +12,7 @@ const LOOK_EVERY_MS = 1000;
 /**
  * Converts what the server puts in in/, one file at a time, until told to stop. A file stays in busy/ while it is
  * worked on, so one found there at the start is one the converter did not survive: it is answered and not tried
- * again. An error that is not about the file ends the converter, and leaves the file there too. While the disk is nearly
+ * again, unless its answer was already there. An error that is not about the file ends the converter, and leaves the file there too. While the disk is nearly
  * full nothing is taken.
  */
 export async function convertQueue(queueDir: string, run: Run, stop: AbortSignal, freeBytes: () => number): Promise<void> {

@@ -126,6 +126,20 @@ test('a file it crashed on is too heavy, what the crash left is removed, and the
   expect(list('out')).toEqual([id(1), id(2)]);
 });
 
+test('a file it had answered before the crash keeps its answer', async () => {
+  mkdirSync(join(queue, 'busy'));
+  writeFileSync(join(queue, 'busy', `${id(1)}.pptx`), 'x');
+  mkdirSync(join(queue, 'out', id(1)), { recursive: true });
+  writeFileSync(join(queue, 'out', id(1), 'result.json'), '{"ok":true,"pages":1,"modifiedAt":null}');
+  mkdirSync(join(queue, 'work', id(1), 'profile'), { recursive: true });
+  waiting(`${id(2)}.pdf`);
+  start(pdfs().run);
+  await answered(2);
+  expect(result(1)).toEqual({ ok: true, pages: 1, modifiedAt: null });
+  await vi.waitFor(() => expect(list('busy')).toEqual([]));
+  expect(list('work')).toEqual([]);
+});
+
 test('stopped during a job: the file waits in in/ again, and there is no result', async () => {
   waiting(`${id(1)}.pdf`, 20);
   waiting(`${id(2)}.pdf`, 10);
