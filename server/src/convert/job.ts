@@ -1,0 +1,269 @@
+import { existsSync } from 'node:fs';
+import { chmod, mkdir, open, readdir, rename, rm, unlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { GALLERY_LIMITS } from '@triton/shared';
+
+export type FailReason = 'locked' | 'broken' | 'too_many_pages' | 'too_heavy' | 'too_slow';
+/** Rejects with Failed('too_slow') at the time limit and with Stopped when the converter is told to stop. */
+export type Run = (
+  cmd: string,
+  args: string[],
+  o: { timeoutMs: number; cwd: string },
+) => Promise<{ code: number | null; signal: string | null; stdout: string; stderr: string }>;
+type Tool = (cmd: string, args: string[], cwd?: string) => ReturnType<Run>;
+export interface QueuedFile {
+  id: string;
+  ext: string;
+  path: string;
+}
+type Result = { ok: true; pages: number; modifiedAt: string | null } | { ok: false; reason: FailReason };
+
+/** The file gets no pages, and this is what its uploader is told. */
+export class Failed extends Error {
+  constructor(readonly reason: FailReason) {
+    super(reason);
+  }
+}
+/** The job was cut short through no fault of the file, which has its turn again at the next start. */
+export class Stopped extends Error {}
+
+const BUDGET_MS = 10 * 60_000;
+const MAX_UNPACKED_BYTES = 2_000_000_000;
+const MAX_ENTRIES = 5000;
+const PAGES_PER_SHEET = 12;
+const PICTURES_AT_ONCE = 2;
+const MAGICK_LIMITS = ['-limit', 'memory', '256MiB', '-limit', 'map', '256MiB'];
+
+/** Turns one file into out/<id>, which holds its pages or the reason why there are none. */
+export function convertOne(file: QueuedFile, queueDir: string, run: Run): Promise<void> {
+  return answer(file, queueDir, (work, out) => convert(file, work, out, run));
+}
+
+/** The answer for a file that took the whole converter down with it. */
+export function answerCrashed(file: QueuedFile, queueDir: string): Promise<void> {
+  return answer(file, queueDir, () => Promise.reject(new Failed('too_heavy')));
+}
+
+async function answer(
+  { id, ext }: QueuedFile,
+  queueDir: string,
+  job: (work: string, out: string) => Promise<Result>,
+): Promise<void> {
+  const started = performance.now();
+  const work = join(queueDir, 'work', id);
+  const out = join(queueDir, 'out', `.${id}.tmp`);
+  try {
+    await emptyDir(work);
+    await emptyDir(out);
+    let result: Result;
+    let cause = '';
+    try {
+      result = await job(work, out);
+    } catch (e) {
+      if (e instanceof Stopped) throw e;
+      result = { ok: false, reason: e instanceof Failed ? e.reason : 'broken' };
+      // A missing tool or a full disk looks like a broken file to the uploader, but should not to us.
+      if (!(e instanceof Failed)) cause = ` (${(e as NodeJS.ErrnoException).code ?? 'error'})`;
+      await emptyDir(out);
+    }
+    await writeFile(join(out, 'result.json'), JSON.stringify(result));
+    // The server is another user of the same group: it reads the files and moves them away.
+    for (const name of await readdir(out)) await chmod(join(out, name), 0o660);
+    await chmod(out, 0o2770);
+    const done = join(queueDir, 'out', id);
+    await rename(done, join(work, 'replaced')).catch(ignoreMissing);
+    await rename(out, done);
+    const seconds = Math.round((performance.now() - started) / 1000);
+    console.log(`${id} ${ext} ${result.ok ? 'ok' : result.reason}${cause} ${seconds}s`);
+  } finally {
+    await remove(work);
+    await remove(out);
+  }
+}
+
+async function convert({ id, ext, path }: QueuedFile, work: string, out: string, run: Run): Promise<Result> {
+  const deadline = performance.now() + BUDGET_MS;
+  const tool: Tool = async (cmd, args, cwd = work) => {
+    const timeoutMs = deadline - performance.now();
+    if (timeoutMs <= 0) throw new Failed('too_slow');
+    return run(cmd, args, { timeoutMs, cwd });
+  };
+  /** A step the file cannot do without. Only the kernel, short of memory, sends SIGKILL; soffice reports it as 137. */
+  const step: Tool = async (...call) => {
+    const ended = await tool(...call);
+    if (ended.signal === 'SIGKILL' || ended.code === 137) throw new Failed('too_heavy');
+    return ended;
+  };
+
+  let modifiedAt: string | null = null;
+  let document = path;
+  if (ext === 'docx' || ext === 'pptx') {
+    const tree = join(work, 'tree');
+    await unpack(path, tree, step);
+    const files = await tidy(Buffer.from(tree)); // before anything in it is opened
+    modifiedAt = await modifiedInside(tree);
+    await shrinkPictures(files, tree, work, tool);
+    document = join(work, `${id}.${ext}`);
+    if ((await step('zip', ['-0', '-q', '-r', document, '.'], tree)).code !== 0) throw new Failed('broken');
+  }
+
+  let pdf = path;
+  if (ext !== 'pdf') {
+    const profile = pathToFileURL(join(work, 'profile')).href;
+    await step('soffice', [`-env:UserInstallation=${profile}`, '--headless', '--convert-to', 'pdf', '--outdir', work, document]);
+    pdf = join(work, `${id}.pdf`);
+    if (!existsSync(pdf)) throw new Failed('broken');
+  }
+
+  const info = await step('pdfinfo', ['-isodates', pdf]);
+  if (info.code !== 0) throw new Failed(info.stderr.includes('Incorrect password') ? 'locked' : 'broken');
+  const pages = Number(lastField(info.stdout, 'Pages'));
+  if (!pages) throw new Failed('broken');
+  if (pages > GALLERY_LIMITS.maxPages) throw new Failed('too_many_pages');
+  if (ext === 'pdf') modifiedAt = pastDate(lastField(info.stdout, 'ModDate'));
+
+  const drawn = await step('pdftocairo', ['-jpeg', '-jpegopt', 'quality=82', '-scale-to', '2000', pdf, join(work, 'p')]);
+  if (drawn.code !== 0) throw new Failed('broken');
+  const images: string[] = [];
+  for (let n = 1; n <= pages; n++) {
+    const image = join(out, `p-${String(n).padStart(4, '0')}.jpg`);
+    // pdftocairo pads the numbers to the length of the last one. A page it left out makes the rename fail.
+    await rename(join(work, `p-${String(n).padStart(String(pages).length, '0')}.jpg`), image);
+    images.push(image);
+  }
+
+  const text = join(work, 'text.txt');
+  if ((await tool('pdftotext', [pdf, text])).code === 0) await rename(text, join(out, 'text.txt'));
+  else await writeFile(join(out, 'text.txt'), '');
+
+  for (let i = 0; i < pages; i += PAGES_PER_SHEET) {
+    const name = `s-${String(i / PAGES_PER_SHEET + 1).padStart(3, '0')}.jpg`;
+    const { code } = await tool('montage', [
+      ...MAGICK_LIMITS,
+      ...['-define', 'jpeg:size=768x768'], // read the pages at a fraction of their size
+      ...images.slice(i, i + PAGES_PER_SHEET),
+      ...['-tile', '4x3', '-geometry', '384x384+4+4'],
+      join(work, name),
+    ]);
+    if (code === 0) await rename(join(work, name), join(out, name));
+  }
+  return { ok: true, pages, modifiedAt };
+}
+
+/** Unpacks a .docx or .pptx, unless it is too much. */
+async function unpack(archive: string, tree: string, step: Tool): Promise<void> {
+  const list = await step('unzip', ['-l', archive]);
+  const total = /(\d+)\s+(\d+) files?\s*$/.exec(list.stdout);
+  if (!total || !unzipped(list.code)) throw new Failed('broken');
+  if (Number(total[1]) > MAX_UNPACKED_BYTES || Number(total[2]) > MAX_ENTRIES) throw new Failed('too_heavy');
+  // Those are the sizes the archive claims. unzip writes whatever comes out, hundreds of times as much if the
+  // archive is made for it, so what comes out is counted before any of it may reach the disk.
+  const count = await step('sh', ['-c', 'unzip -p "$1" | head -c "$2" | wc -c', 'sh', archive, String(MAX_UNPACKED_BYTES + 1)]);
+  if (count.code !== 0) throw new Failed('broken');
+  if (Number(count.stdout) > MAX_UNPACKED_BYTES) throw new Failed('too_heavy');
+
+  if (!unzipped((await step('unzip', ['-q', '-o', archive, '-d', tree])).code)) throw new Failed('broken');
+}
+
+/** unzip ends with 1 when it had something to warn about and went on. */
+const unzipped = (code: number | null) => code === 0 || code === 1;
+
+/**
+ * Removes every link and whatever else is neither a file nor a directory, and opens the rest to us, since an archive
+ * sets the modes too. Returns the files. Paths are bytes: a name in an archive need not be UTF-8.
+ */
+async function tidy(dir: Buffer): Promise<Buffer[]> {
+  const files: Buffer[] = [];
+  await chmod(dir, 0o700);
+  for (const entry of await readdir(dir, { withFileTypes: true, encoding: 'buffer' })) {
+    const path = Buffer.concat([dir, Buffer.from('/'), entry.name]);
+    if (entry.isDirectory()) files.push(...(await tidy(path)));
+    else if (entry.isFile()) {
+      await chmod(path, 0o600);
+      files.push(path);
+    } else await unlink(path);
+  }
+  return files;
+}
+
+/** Large photos are what makes LibreOffice run out of memory. */
+async function shrinkPictures(files: Buffer[], tree: string, work: string, tool: Tool): Promise<void> {
+  const pictures: { path: Buffer; type: 'jpg' | 'png' }[] = [];
+  for (const path of files) {
+    const inTree = path.subarray(Buffer.byteLength(tree) + 1).toString('latin1');
+    const type = /^[^/]+\/media\//.test(inTree) && (await pictureType(path));
+    if (type) pictures.push({ path, type });
+  }
+  const shrunk = join(work, 'shrunk');
+  await mkdir(shrunk);
+
+  let next = 0;
+  const worker = async () => {
+    for (let i = next++; i < pictures.length; i = next++) {
+      const { path, type } = pictures[i]!;
+      // ImageMagick reads more than a path into a file name, so it never sees one from the archive.
+      const original = join(work, `${i}.${type}`);
+      const smaller = join(shrunk, `${i}.${type}`);
+      await rename(path, original);
+      const { code } = await tool('mogrify', [...MAGICK_LIMITS, '-path', shrunk, '-resize', '1600x1600>', original]);
+      await rename(code === 0 && existsSync(smaller) ? smaller : original, path);
+    }
+  };
+  // Both are waited for, also when one fails: the directory is removed next.
+  const ended = await Promise.allSettled(Array.from({ length: PICTURES_AT_ONCE }, worker));
+  for (const e of ended) if (e.status === 'rejected') throw e.reason;
+}
+
+async function pictureType(path: Buffer): Promise<'jpg' | 'png' | null> {
+  const start = await readStart(path, 8);
+  if (start.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return 'jpg';
+  return start.equals(Buffer.from('\x89PNG\r\n\x1a\n', 'latin1')) ? 'png' : null;
+}
+
+/** When a .docx or .pptx was last saved, from its own properties. */
+async function modifiedInside(tree: string): Promise<string | null> {
+  const core = await readStart(join(tree, 'docProps', 'core.xml'), 64 * 1024).catch(() => null);
+  return pastDate(core && /<dcterms:modified[^>]*>([^<]*)</.exec(core.toString())?.[1]);
+}
+
+async function readStart(path: string | Buffer, bytes: number): Promise<Buffer> {
+  const file = await open(path);
+  try {
+    const { buffer, bytesRead } = await file.read(Buffer.alloc(bytes), 0, bytes, 0);
+    return buffer.subarray(0, bytesRead);
+  } finally {
+    await file.close();
+  }
+}
+
+/** A line of pdfinfo's. The last one counts: a title with a line break can add others before it. */
+const lastField = (stdout: string, name: string) =>
+  [...stdout.matchAll(new RegExp(`^${name}: +(\\S+)$`, 'gm'))].at(-1)?.[1];
+
+/** pdfinfo leaves the minutes out of a time zone. A time without a zone is taken as UTC. */
+function pastDate(s: string | null | undefined): string | null {
+  const parts = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?)(?:Z|([+-]\d\d)(:\d\d)?)?$/.exec(s ?? '');
+  if (!parts) return null;
+  const at = new Date(parts[1]! + (parts[2] ? parts[2] + (parts[3] ?? ':00') : 'Z'));
+  return at.getTime() <= Date.now() ? at.toISOString() : null; // NaN is not in the past either
+}
+
+async function emptyDir(dir: string): Promise<void> {
+  await remove(dir);
+  await mkdir(dir);
+}
+
+async function remove(dir: string): Promise<void> {
+  try {
+    await rm(dir, { recursive: true, force: true });
+  } catch {
+    // unzip was cut short, and left directories nobody may enter.
+    await tidy(Buffer.from(dir));
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+function ignoreMissing(e: NodeJS.ErrnoException): void {
+  if (e.code !== 'ENOENT') throw e;
+}
