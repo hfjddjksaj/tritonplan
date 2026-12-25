@@ -214,15 +214,15 @@ test('two percent more words is not yet longer', () => {
   expect(betterOf(at(1000, '2026-10-01'), at(1021, '2026-09-01'))).toBe('fresh');
 });
 
-test('characters that unfold to many are read only as far as a megabyte of ordinary text goes', () => {
+test('characters that unfold to many are read only as far as the longest ordinary text goes, 300 kB', () => {
   // One of these is four Arabic words of 15 letters in all.
   const letters = (text: string) => wordsOf(text).join(' ').length;
   expect(letters('\ufdfa'.repeat(10))).toBeGreaterThan(170);
-  expect(letters('\ufdfa'.repeat(333_333))).toBeLessThanOrEqual(1_000_000);
-  // Every other megabyte is read whole: accents and Korean unfold too, but to no more characters than they have bytes.
-  const korean = '\uac01 '.repeat(250_000);
-  expect(wordsOf(korean)).toHaveLength(250_000);
-  expect(wordsOf('w'.repeat(999_996) + ' end').at(-1)).toBe('end');
+  expect(letters('\ufdfa'.repeat(100_000))).toBeLessThanOrEqual(300_000);
+  // Every other text of that size is read whole: accents and Korean unfold too, but to no more characters than bytes.
+  const korean = '\uac01 '.repeat(75_000);
+  expect(wordsOf(korean)).toHaveLength(75_000);
+  expect(wordsOf('w'.repeat(299_996) + ' end').at(-1)).toBe('end');
 });
 
 // A quarter of a second or so on a developer's machine. The room is for a busy one: quadratic time would be hours.

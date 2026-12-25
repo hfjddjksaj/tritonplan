@@ -30,10 +30,11 @@ const MIN_SHINGLES = 50;
 const STAMPED_PAGES = 3;
 const WORD = /[\p{L}\p{N}]{1,1000}/gu;
 /**
- * A megabyte of text, which is what is read of a document, never unfolds to more characters than this, but for some
- * rare ones: U+FDFA alone becomes 18. Six times as many would hold up every other request.
+ * How much text is read of a document, in bytes. Of 147 real ones the longest, a course textbook, had 232 kB. More would
+ * hold up every other request, and grow the accounts' database: a print can take twice as much as its text, and stays
+ * for as long as the file is known, in every backup too.
  */
-const UNFOLDED_LENGTH = 1_000_000;
+export const TEXT_BYTES = 300_000;
 
 /**
  * Every run of letters and digits, folded to lower case without accents. Marks are dropped before
@@ -46,7 +47,8 @@ export function wordsOf(text: string): string[] {
 
 /** Leaves line and page breaks where they were. */
 function fold(text: string): string {
-  const unfolded = text.replace(/\p{M}{1,1000}/gu, '').normalize('NFKD').slice(0, UNFOLDED_LENGTH);
+  // So much text never unfolds to more characters than it has bytes, but for some rare ones: U+FDFA alone becomes 18.
+  const unfolded = text.replace(/\p{M}{1,1000}/gu, '').normalize('NFKD').slice(0, TEXT_BYTES);
   return unfolded.replace(/\p{M}{1,1000}/gu, '').toLowerCase();
 }
 

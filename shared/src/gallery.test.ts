@@ -11,7 +11,7 @@ describe('normalizeCourse', () => {
   });
 
   it('reads whatever a page or a phone puts between subject and number', () => {
-    for (const raw of ['MATH   20D', 'MATH\u00a020D', 'MATH\t \u202f20D', 'MATH\u201020D', 'MATH\u2011020D', 'MATH - 20D']) {
+    for (const raw of ['MATH   20D', 'MATH\u00a020D', 'MATH\t \u202f20D', 'MATH\u201020D', 'MATH\u2011020D', 'MATH - 20D', 'MATH\u200b20D', '\u202aMATH 20\u00adD\u202c']) {
       expect(normalizeCourse(raw), JSON.stringify(raw)).toBe('MATH 20D');
     }
   });

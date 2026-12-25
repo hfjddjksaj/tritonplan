@@ -488,6 +488,8 @@ describe('room on the disk', () => {
     await tick(deps, pass());
     expect(outcome(over)).toEqual(['failed', 'too_heavy']);
     expect(opened).toEqual([]);
+    // The converter has said "ok", and nobody else would know why the file failed.
+    expect(error.mock.calls).toEqual([[expect.stringMatching(new RegExp(`^Gallery: ${over} .*200000001 bytes`))]]);
     expect([onDisk(over), queue('out')]).toEqual([null, []]);
   });
 
@@ -499,6 +501,7 @@ describe('room on the disk', () => {
     await tick(deps, pass());
     expect(outcome(id)).toEqual(['failed', 'too_heavy']);
     expect(onDisk(id)).toBeNull();
+    expect(error.mock.calls).toEqual([[expect.stringMatching(new RegExp(`^Gallery: ${id} .*210000000 bytes`))]]);
   });
 
   test('with less than 4 GB free, results stay in out/ and nothing is queued again, while reviews go on', async () => {
@@ -860,13 +863,19 @@ describe('near-copies', () => {
     expect(row(there)).toMatchObject({ state: 'merged', merged_into: moved });
   });
 
-  test('text over 1 MB is cut before it is compared', async () => {
+  test('text over 300 kB is cut before it is compared, so that a print stays small', async () => {
     const { add, row, print } = setup();
-    const megabyte = `Doe ${words(1_000_000, 1_120_000)}`.slice(0, 1_000_000);
-    const one = await add({ text: megabyte });
-    const two = await add({ text: megabyte + ` ${words(2_000_000, 2_250_000)}` });
-    expect(print(two).words).toBeLessThan(print(one).words * 1.1);
+    const long = `Doe ${words(1_000_000, 1_040_000)}`.slice(0, 300_000);
+    const one = await add({ text: long });
+    const two = await add({ text: long + ` ${words(2_000_000, 2_250_000)}` });
+    expect(print(two).words).toBe(print(one).words);
     expect(row(one)!.state === 'merged' || row(two)!.state === 'merged').toBe(true);
+    // As many different runs of words as fit.
+    let seed = 1;
+    const letter = () => ((seed = (seed * 48271) % 2147483647) % 36).toString(36);
+    const dense = await add({ text: Array.from({ length: 500_000 }, letter).join(' ') }, { quarter: 'SP25', kind: 'slides', title: 'x' });
+    expect(print(dense).shingles!.byteLength).toBeGreaterThan(400_000);
+    expect(print(dense).shingles!.byteLength).toBeLessThan(600_000);
   });
 });
 

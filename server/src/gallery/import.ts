@@ -13,7 +13,7 @@ import { tx } from '../db/db';
 import { galleryFiles, isFileId } from './files';
 import { knownCourses } from './known-courses';
 import { findMismatch } from './mismatch';
-import { printOf } from './prints';
+import { printOf, TEXT_BYTES } from './prints';
 import { enter, ignoreMissing, type Entered } from './queue';
 import { PAGES_PER_SHEET } from './review';
 import { mayTry, putOff } from './setbacks';
@@ -25,8 +25,8 @@ const PAGE_BYTES = 10_000_000;
 const PAGES_BYTES = 200_000_000;
 const SHEET_BYTES = 3_000_000;
 const RESULT_BYTES = 10_000;
-/** Of the text, which has no limit of its own. Comparing more would hold up every other request. */
-const TEXT_BYTES = 1_000_000;
+/** What is copied at a time. */
+const CHUNK = 1_000_000;
 /** More than twice the names in the largest result. */
 const RESULT_NAMES = 1000;
 const JPEG = Buffer.from([0xff, 0xd8, 0xff]);
@@ -135,7 +135,7 @@ async function importResult(deps: Deps, id: string, from: string, stop?: AbortSi
 async function take(deps: Deps, id: string, from: string, stop?: AbortSignal): Promise<void> {
   const { db, config } = deps;
   const files = galleryFiles(config.gallery.filesDir);
-  const buffer = Buffer.allocUnsafe(TEXT_BYTES);
+  const buffer = Buffer.allocUnsafe(CHUNK);
   const dir = await enter(from).catch((e: unknown) => {
     throw isNoDirectory(e) ? new NoPages('broken') : e;
   });
@@ -146,7 +146,12 @@ async function take(deps: Deps, id: string, from: string, stop?: AbortSignal): P
     // The converter and the gallery give a page the same name.
     const source = (to: string) => join(dir.path, basename(to));
     const weight = pages.reduce((sum, page) => sum + (lstatSync(source(page), { throwIfNoEntry: false })?.size ?? 0), 0);
-    if (weight > PAGES_BYTES) throw new NoPages('too_heavy');
+    /** Said here: in the converter's log the same file is "ok". */
+    const tooHeavy = (bytes: number) => {
+      console.error(`Gallery: ${id} is given up, its pages take ${bytes} bytes`);
+      return new NoPages('too_heavy');
+    };
+    if (weight > PAGES_BYTES) throw tooHeavy(weight);
     for (const made of [files.pagesDir(id), files.sheetsDir(id)]) {
       await rm(made, { recursive: true, force: true }); // an import cut short may have left some
       stop?.throwIfAborted();
@@ -160,7 +165,7 @@ async function take(deps: Deps, id: string, from: string, stop?: AbortSignal): P
       });
     for (const page of pages) {
       if (!(await copy(page, PAGE_BYTES))) throw new NoPages('broken');
-      if (copied > PAGES_BYTES) throw new NoPages('too_heavy'); // they have grown since they were weighed
+      if (copied > PAGES_BYTES) throw tooHeavy(copied); // they have grown since they were weighed
       stop?.throwIfAborted();
     }
     await syncToDisk(pages, files.pagesDir(id), stop);
@@ -171,7 +176,7 @@ async function take(deps: Deps, id: string, from: string, stop?: AbortSignal): P
     let text = '';
     const found = await withFile(join(dir.path, 'text.txt'), Infinity, stop, async (file) => {
       // As a stream, so that a character cut in half at the end is left out.
-      text = new TextDecoder().decode(await fill(buffer, file, stop), { stream: true });
+      text = new TextDecoder().decode(await fill(buffer.subarray(0, TEXT_BYTES), file, stop), { stream: true });
     });
     if (!found) throw new NoPages('broken');
     stop?.throwIfAborted();
