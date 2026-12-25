@@ -297,6 +297,30 @@ The tests that use the real tools (`src/convert/real-tools.test.ts`) are skipped
 `soffice` and `pdftocairo` are not installed. On the server it runs in a unit of its own without
 network; see "Gallery" in `server/deploy/README.md`.
 
+### Driving the gallery end to end
+
+`server/e2e/gallery.mjs` walks through the gallery of a running server over HTTP: uploads, near-copies, the
+question about a wrong quarter, reports, everything the owner can do, and who may see nothing. The bundles, the
+converter's tools, about 9 GB of free disk and the five fixtures in `server/src/convert/fixtures` are all it needs.
+On Linux, from the repo root:
+
+```sh
+npm run build -w @triton/server
+T="$PWD/server/.data/e2e"; rm -rf "$T"; mkdir -p "$T"
+export TP_PORT=8787 TP_ORIGIN=http://localhost:8787 TP_DB_PATH="$T/test.db" TP_MAIL_TRANSPORT=console TP_RMP_REFRESH=off
+export TP_GALLERY=on TP_GALLERY_DIR="$T/files" TP_GALLERY_QUEUE="$T/queue" TP_GALLERY_ADMIN_EMAIL=owner.e2e@example.com
+node server/dist/main.mjs & node server/dist/convert.mjs & sleep 2
+eval "$(node server/e2e/accounts.mjs "$TP_DB_PATH")"     # four accounts with sessions, as TP_E2E_*
+node server/e2e/gallery.mjs http://localhost:8787        # a folder after the URL: its documents go through too
+kill %1 %2
+```
+
+It prints a line for each check and ends with 1 at the first that fails. Without `ANTHROPIC_API_KEY` every upload is
+held and the script approves it as the owner; with one, the documents go to Claude. It removes what it uploaded, so it
+can run again, but only five times an hour: the server takes no more reports from one address. With `--off` instead of
+a folder it checks that a server with the gallery off answers 404 to everything under `/api/gallery`. It talks only to
+an address of this machine or its own network.
+
 ### A local entry
 
 `server/src/start.ts` holds the startup (`start()`); `src/main.ts` only calls it. A checkout may keep an
