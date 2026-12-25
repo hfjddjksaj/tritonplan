@@ -8,7 +8,7 @@ const SEASONS = ['WI', 'SP', 'S1', 'S2', 'FA'] as const;
 type Season = (typeof SEASONS)[number];
 
 const SEASON_NAMES: Record<Season, string> = {
-  WI: 'Winter', SP: 'Spring', S1: 'Summer Session I', S2: 'Summer Session II', FA: 'Fall',
+  WI: 'Winter', SP: 'Spring', S1: 'Summer I', S2: 'Summer II', FA: 'Fall',
 };
 
 /** Reads the school's calendar-year codes: WI27 is January 2027. */

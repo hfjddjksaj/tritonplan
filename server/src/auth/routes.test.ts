@@ -2,7 +2,9 @@ import { expect, test, vi } from 'vitest';
 import { createApp } from '../app';
 import { testDeps } from '../test-helpers';
 import { verifyPassword } from './passwords';
+import { createSession } from './sessions';
 import { newId } from './tokens';
+import { createUser } from './users';
 
 // Pass-through spy: lets a test prove a request never reached argon2.
 vi.mock('./passwords', async (importOriginal) => {
@@ -45,7 +47,7 @@ test('signup → verify with the password signs in → /api/me', async () => {
   expect(await v.json()).toEqual({ ok: true });
   const cookie = cookieOf(v)!;
   expect(cookie).toBeTruthy();
-  expect(await (await me(cookie)).json()).toEqual({ email: 'a@ucsd.edu', hasPassword: true, hasGoogle: false });
+  expect(await (await me(cookie)).json()).toEqual({ email: 'a@ucsd.edu', hasPassword: true, hasGoogle: false, gallery: true });
 });
 
 test('login before verifying is 403 unverified', async () => {
@@ -201,7 +203,7 @@ test('signup on a google-only account: the mail says so, and its link adds the p
   expect((await post('/api/auth/login', { email: 'g@ucsd.edu', password: 'owners-password' })).status).toBe(401);
   const v = await verifyWith(tokenFrom(0), 'owners-password');
   expect(v.status).toBe(200);
-  expect(await (await me(cookieOf(v)!)).json()).toEqual({ email: 'g@ucsd.edu', hasPassword: true, hasGoogle: true });
+  expect(await (await me(cookieOf(v)!)).json()).toEqual({ email: 'g@ucsd.edu', hasPassword: true, hasGoogle: true, gallery: true });
   expect((await post('/api/auth/login', { email: 'g@ucsd.edu', password: 'owners-password' })).status).toBe(200);
 });
 
@@ -393,4 +395,32 @@ test('resend has a per-IP limit of 20 per hour', async () => {
   const { post } = setup();
   for (let i = 0; i < 20; i++) expect((await post('/api/auth/resend', { email: `u${i}@ucsd.edu` })).status).toBe(200);
   expect((await post('/api/auth/resend', { email: 'u99@ucsd.edu' })).status).toBe(429);
+});
+
+// The planner learns from this one answer whether there is a gallery to link to, signed in or not.
+function meTexts(enabled: boolean) {
+  const base = testDeps();
+  const deps = testDeps({ config: { ...base.config, gallery: { ...base.config.gallery, enabled } } });
+  const app = createApp(deps);
+  const at = deps.now();
+  const { id } = createUser(deps.db, { email: 'a@ucsd.edu', verified: true }, at);
+  const cookie = `tp_session=${createSession(deps.db, id, at)}`;
+  const text = async (path: string, headers: Record<string, string> = {}) => {
+    const res = await app.request(path, { headers });
+    return [res.status, await res.text()];
+  };
+  return { me: () => text('/api/me', { Cookie: cookie }), signedOut: () => text('/api/me'), state: () => text('/api/state') };
+}
+
+test('/api/me says that the gallery is open, signed in or not, and no other 401 does', async () => {
+  const { me, signedOut, state } = meTexts(true);
+  expect(await me()).toEqual([200, '{"email":"a@ucsd.edu","hasPassword":false,"hasGoogle":false,"gallery":true}']);
+  expect(await signedOut()).toEqual([401, '{"error":"unauthorized","gallery":true}']);
+  expect(await state()).toEqual([401, '{"error":"unauthorized"}']);
+});
+
+test('with the gallery off /api/me answers as if there were none', async () => {
+  const { me, signedOut } = meTexts(false);
+  expect(await me()).toEqual([200, '{"email":"a@ucsd.edu","hasPassword":false,"hasGoogle":false}']);
+  expect(await signedOut()).toEqual([401, '{"error":"unauthorized"}']);
 });

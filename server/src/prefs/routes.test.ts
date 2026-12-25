@@ -32,7 +32,7 @@ function setup() {
     expect(res.status).toBe(200);
     return (await res.json()) as StateSnapshot;
   };
-  return { deps, mk, send, raw, state };
+  return { deps, mk, get, send, raw, state };
 }
 
 test('a new account has no prefs', async () => {
@@ -103,4 +103,34 @@ test('gone with the account', async () => {
   expect(rows()).toBe(1);
   deps.db.prepare('DELETE FROM users WHERE id = ?').run(a.id);
   expect(rows()).toBe(0);
+});
+
+test('GET answers what is stored, to its own account only', async () => {
+  const { mk, send, get } = setup();
+  const a = mk('a@ucsd.edu');
+  const b = mk('b@ucsd.edu');
+  const read = async (token: string) => {
+    const res = await get('/api/prefs', token);
+    return [res.status, await res.json()];
+  };
+  expect(await read(a.token)).toEqual([200, {}]);
+  await send('PUT', '/api/prefs', { skin: 'winter' }, a.token);
+  expect(await read(a.token)).toEqual([200, { skin: 'winter' }]);
+  await send('PUT', '/api/prefs', { news: 'skins' }, a.token);
+  expect(await read(a.token)).toEqual([200, { skin: 'winter', news: 'skins' }]);
+  expect(await read(b.token)).toEqual([200, {}]);
+});
+
+test('GET reads a damaged row as empty', async () => {
+  const { deps, mk, get } = setup();
+  const a = mk('a@ucsd.edu');
+  deps.db.prepare("INSERT INTO user_docs (user_id, kind, data, updated_at) VALUES (?, 'prefs', '{oops', 'x')").run(a.id);
+  expect(await (await get('/api/prefs', a.token)).json()).toEqual({});
+});
+
+test('GET is 401 signed out', async () => {
+  const { get } = setup();
+  const res = await get('/api/prefs');
+  expect(res.status).toBe(401);
+  expect(await res.json()).toEqual({ error: 'unauthorized' });
 });

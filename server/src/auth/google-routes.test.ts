@@ -133,7 +133,7 @@ test('new google user is created verified and signed in, back to returnTo', asyn
   expect(cb.status).toBe(302);
   expect(cb.headers.get('location')).toBe('/migrate');
   expect(cookies.tp_g_state).toBe('');
-  expect(await (await me(cookies.tp_session!)).json()).toEqual({ email: 'new@ucsd.edu', hasPassword: false, hasGoogle: true });
+  expect(await (await me(cookies.tp_session!)).json()).toEqual({ email: 'new@ucsd.edu', hasPassword: false, hasGoogle: true, gallery: true });
   const b = calls[0]!.body;
   expect(calls[0]!.url).toBe('https://oauth2.googleapis.com/token');
   expect(b.get('code')).toBe('thecode');
@@ -177,7 +177,7 @@ test('google sign-in on an email someone pre-registered unverified clears their 
   const login = await post('/api/auth/login', { email: 'victim@ucsd.edu', password: 'attacker-pass1' });
   expect(login.status).toBe(401);
   expect(await login.json()).toEqual({ error: 'invalid_credentials' });
-  expect(await (await me(cookies.tp_session!)).json()).toEqual({ email: 'victim@ucsd.edu', hasPassword: false, hasGoogle: true });
+  expect(await (await me(cookies.tp_session!)).json()).toEqual({ email: 'victim@ucsd.edu', hasPassword: false, hasGoogle: true, gallery: true });
   expect((await me(attackerSession)).status).toBe(401);
   expect(deps.db.prepare('SELECT COUNT(*) n FROM email_tokens WHERE user_id = ?').get(user.id)).toEqual({ n: 0 });
   expect(deps.db.prepare('SELECT email_verified v FROM users WHERE id = ?').get(user.id)).toEqual({ v: 1 });

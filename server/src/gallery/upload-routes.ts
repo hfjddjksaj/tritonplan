@@ -175,6 +175,15 @@ function settle({ db, config }: Deps, file: FileRow, sha256: string, now: Date):
   });
 }
 
+/** How many of this account's files wait for an answer, counted over the same days as its list, so the two agree. */
+export function countQuestions({ db, now }: Deps, userId: string): number {
+  const since = new Date(now().getTime() - LISTED_DAYS * DAY).toISOString();
+  const { n } = db
+    .prepare("SELECT COUNT(*) AS n FROM gallery_files WHERE uploader_id = ? AND created_at > ? AND state = 'asking'")
+    .get(userId, since) as { n: number };
+  return n;
+}
+
 /** Mounted inside galleryRoutes, behind its switch. */
 export function uploadRoutes(deps: Deps, limiter: RateLimiter, ucsdOnly: MiddlewareHandler<AppEnv>): Hono<AppEnv> {
   const r = new Hono<AppEnv>();

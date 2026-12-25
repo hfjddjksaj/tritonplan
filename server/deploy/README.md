@@ -344,6 +344,17 @@ In this order:
 
 Upload one file on the site and check that it shows.
 
+### What the pages ask first
+
+- `GET /api/me`: while the gallery is on it has `"gallery": true`, also in the 401 of somebody signed out.
+- `GET /api/gallery/access` (signed in): `access` and `owner`; `questions`, how many of the caller's files wait
+  for an answer; for the owner also `waiting`, held files and open reports together.
+- `GET /api/prefs` (signed in): the account's preferences, for the skin. Not part of the gallery, so it answers
+  with the gallery off too.
+
+Browsing (`/api/gallery/courses`, `/api/gallery/courses/:slug`) and reports share 3,000 requests in 15 minutes per
+address; reports also stop at 5 an hour.
+
 ### The owner's actions
 
 A report changes nothing by itself. Only the owner acts, signed in with the

@@ -37,7 +37,10 @@ export function prefsRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
   const { db } = deps;
   const auth = requireUser(deps, limiter);
 
-  // Merges: only the keys in the body change. GET /api/state reads the document back.
+  // For a page that needs the skin and nothing else of the account.
+  r.get('/prefs', auth, (c) => c.json(readPrefs(db, c.get('userId'))));
+
+  // Merges: only the keys in the body change. GET /api/state carries the document too.
   r.put('/prefs', auth, bodyLimit({ maxSize: BODY_LIMIT, onError: (c) => c.json({ error: 'too_large' }, 413) }), async (c) => {
     let raw: unknown;
     try {

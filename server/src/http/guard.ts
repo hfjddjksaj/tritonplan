@@ -49,17 +49,21 @@ const QUARTER = 900_000;
 // The planner saves at most about once a second and reads far less, so only a script gets near this.
 const USER_REQUESTS_PER_QUARTER = 3000;
 
-/** A budget of its own takes the place of the shared one, for a route that is called far more often. */
+/**
+ * A budget of its own takes the place of the shared one, for a route that is called far more often. `signedOut` is
+ * what a route says beside the error to a caller without a session.
+ */
 export function requireUser(
   deps: Deps,
   limiter: RateLimiter,
   budget?: { name: string; limit: number; windowMs: number },
+  signedOut: object = {},
 ): MiddlewareHandler<AppEnv> {
   const { name, limit, windowMs } = budget ?? { name: 'user', limit: USER_REQUESTS_PER_QUARTER, windowMs: QUARTER };
   return async (c, next) => {
     const token = getCookie(c, SESSION_COOKIE);
     const session = token ? readSession(deps.db, token, deps.now()) : null;
-    if (!token || !session) return c.json({ error: 'unauthorized' }, 401);
+    if (!token || !session) return c.json({ error: 'unauthorized', ...signedOut }, 401);
     c.set('userId', session.userId);
     c.set('sessionToken', token);
     if (session.refreshed) c.header('Set-Cookie', sessionCookie(token, deps.config), { append: true });

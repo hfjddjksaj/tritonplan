@@ -79,26 +79,52 @@ describe('browsing', () => {
     }
   });
 
-  test('the two public routes share 300 requests per address', async () => {
+  test('the two public routes share 3,000 requests per address', async () => {
     const { get } = setup();
-    for (let i = 0; i < 150; i++) {
+    for (let i = 0; i < 1500; i++) {
       expect((await get('/courses', undefined, '1.2.3.4')).status).toBe(200);
       expect((await get('/courses/CSE-12', undefined, '1.2.3.4')).status).toBe(404);
     }
     for (const path of ['/courses', '/courses/CSE-12']) {
       const res = await get(path, undefined, '1.2.3.4');
       expect(res.status).toBe(429);
-      expect(await res.json()).toMatchObject({ error: 'rate_limited' });
+      expect(await res.json()).toEqual({ error: 'rate_limited', retryAfter: 900 });
     }
     expect((await get('/courses', undefined, '5.6.7.8')).status).toBe(200);
-  });
+  }, 30_000);
 
   test('/access says who may open files', async () => {
     const { get, owner, gmail, ucsd } = setup();
     expect(await answer(await get('/access'))).toEqual([401, { error: 'unauthorized' }]);
-    expect(await answer(await get('/access', gmail))).toEqual([200, { access: false, owner: false }]);
-    expect(await answer(await get('/access', ucsd))).toEqual([200, { access: true, owner: false }]);
-    expect(await answer(await get('/access', owner))).toEqual([200, { access: true, owner: true }]);
+    expect(await answer(await get('/access', gmail))).toEqual([200, { access: false, owner: false, questions: 0 }]);
+    expect(await answer(await get('/access', ucsd))).toEqual([200, { access: true, owner: false, questions: 0 }]);
+    expect(await answer(await get('/access', owner))).toEqual([200, { access: true, owner: true, questions: 0, waiting: 0 }]);
+  });
+
+  test("/access counts the caller's own questions, inside the 30 days that their list reaches back", async () => {
+    const { deps, add, get, uploader, ucsd } = setup();
+    const made = (id: string, days: number, userId = uploader.id) =>
+      deps.db
+        .prepare('UPDATE gallery_files SET created_at = ?, uploader_id = ? WHERE id = ?')
+        .run(new Date(now.getTime() - days * 86_400_000).toISOString(), userId, id);
+    made(add('asking'), 1);
+    made(add('asking'), 31);
+    made(add('asking'), 1, ucsd.id);
+    made(add('held'), 1);
+    expect(await answer(await get('/access', uploader))).toEqual([200, { access: true, owner: false, questions: 1 }]);
+  });
+
+  test('/access tells the owner, and nobody else, how much waits for them', async () => {
+    const { deps, add, get, owner, ucsd } = setup();
+    const id = add('held');
+    add('held');
+    add('shown');
+    const report = deps.db.prepare(
+      "INSERT INTO gallery_reports (id, file_id, reason, message, contact, created_at, closed_at) VALUES (?, ?, 'other', '', NULL, ?, ?)",
+    );
+    for (const [n, closed] of [null, null, null, now.toISOString()].entries()) report.run(`r${n}`, id, now.toISOString(), closed);
+    expect(await answer(await get('/access', owner))).toEqual([200, { access: true, owner: true, questions: 0, waiting: 5 }]);
+    expect(await answer(await get('/access', ucsd))).toEqual([200, { access: true, owner: false, questions: 0 }]);
   });
 });
 

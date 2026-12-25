@@ -208,10 +208,10 @@ async function walk() {
     check('signed out: no access', says(await send('GET', '/api/gallery/access'), 401, 'unauthorized'));
     check('signed out: no upload', says(await create(undefined, 'pdf', 10, SYLLABUS), 401, 'unauthorized'));
     const access = async (as) => (await send('GET', '/api/gallery/access', { as })).json;
-    check('a UCSD account has access', JSON.stringify([await access(ada), await access(ben)]) === '[{"access":true,"owner":false},{"access":true,"owner":false}]');
-    check('another account has none', JSON.stringify(await access(outsider)) === '{"access":false,"owner":false}');
+    check('a UCSD account has access', JSON.stringify([await access(ada), await access(ben)]) === '[{"access":true,"owner":false,"questions":0},{"access":true,"owner":false,"questions":0}]');
+    check('another account has none', JSON.stringify(await access(outsider)) === '{"access":false,"owner":false,"questions":0}');
     check('another account: no upload', says(await create(outsider, 'pdf', 10, SYLLABUS), 403, 'ucsd_only'));
-    check('the owner is known', JSON.stringify(await access(owner)) === '{"access":true,"owner":true}');
+    check('the owner is known', JSON.stringify(await access(owner)) === '{"access":true,"owner":true,"questions":0,"waiting":0}');
     check('only the owner sees the queue', says(await send('GET', '/api/gallery/owner/queue', { as: ada }), 404, 'not_found'));
     check('nothing is left of an earlier run', (await listing('MARI-118'))?.error === 'not_found', 'MARI 118 has files: begin with an empty database');
 

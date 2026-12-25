@@ -217,10 +217,13 @@ export function authRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
 
 export function meRoute(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
   const r = new Hono<AppEnv>();
-  r.get('/', requireUser(deps, limiter), (c) => {
+  // Every page asks this first, so it is where the planner learns of the gallery. Off, nothing is added: the answers
+  // cannot be told from those of a server without one.
+  const open = deps.config.gallery.enabled ? { gallery: true as const } : {};
+  r.get('/', requireUser(deps, limiter, undefined, open), (c) => {
     const user = findUserById(deps.db, c.get('userId'));
-    if (!user) return c.json({ error: 'unauthorized' }, 401);
-    return c.json({ email: user.email, hasPassword: user.password_hash !== null, hasGoogle: user.google_sub !== null });
+    if (!user) return c.json({ error: 'unauthorized', ...open }, 401);
+    return c.json({ email: user.email, hasPassword: user.password_hash !== null, hasGoogle: user.google_sub !== null, ...open });
   });
   return r;
 }

@@ -7,10 +7,11 @@ import { clientIp, requireUser, type AppEnv } from '../http/guard';
 import type { RateLimiter } from '../http/rate-limit';
 import { hasUcsdAccess, isOwner } from './access';
 import { galleryFiles, isFileId } from './files';
+import { countWaiting } from './owner-mail';
 import { ownerRoutes, reportRoutes } from './owner-routes';
 import { getFile, listCourse, listCourses, type FileRow } from './store';
 import { suggestRoutes } from './suggest';
-import { uploadRoutes } from './upload-routes';
+import { countQuestions, uploadRoutes } from './upload-routes';
 
 const HOUR = 3_600_000;
 const FIFTEEN_MINUTES = 900_000;
@@ -32,8 +33,9 @@ export function galleryRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
   const ucsdOnly: MiddlewareHandler<AppEnv> = async (c, next) =>
     mayOpen(c.get('userId')) ? next() : c.json({ error: 'ucsd_only' }, 403);
 
+  // Per address, and the whole campus may come from one. Reports have their own, much smaller limit on top.
   const publicBudget: MiddlewareHandler = async (c, next) => {
-    const hit = limiter.hit(`gallery:ip:${clientIp(c)}`, 300, FIFTEEN_MINUTES);
+    const hit = limiter.hit(`gallery:ip:${clientIp(c)}`, 3000, FIFTEEN_MINUTES);
     return hit.ok ? next() : c.json({ error: 'rate_limited', retryAfter: hit.retryAfterSec }, 429);
   };
 
@@ -55,7 +57,11 @@ export function galleryRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
 
   r.get('/access', requireUser(deps, limiter), (c) => {
     const userId = c.get('userId');
-    return c.json({ access: mayOpen(userId), owner: isOwner(db, userId, config) });
+    const owner = isOwner(db, userId, config);
+    const answer = { access: mayOpen(userId), owner, questions: countQuestions(deps, userId) };
+    if (!owner) return c.json(answer);
+    const { held, reports } = countWaiting(db);
+    return c.json({ ...answer, waiting: held + reports });
   });
 
   r.route('/uploads', uploadRoutes(deps, limiter, ucsdOnly));
