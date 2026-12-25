@@ -21,9 +21,13 @@
 - **每周日历**——每节 Lecture、Discussion、Lab 按天和时段排布，今天所在列有实时的"当前时间线"。
 - **时间冲突检测**——相互重叠的上课时段会亮起，一眼看清撞在哪。
 - **期末视图**——期末考试按日期排列，另有一张 finals 周日历（含周六周日），并单独检测期末冲突。
+- **期中视图**——期中考试也有同样的视图，前提是 TSS 里能看到这门课的期中时间。
 - **切换 Section**——对比一门课的各套 Lecture / Discussion / Lab 组合（标注 LEC / DIS / LAB 和剩余名额），在排课表里直接换掉冲突的那套。
 - **跳回 TSS**——点日历上的课程代码回到 TSS 中的那门课，也可以直接跳到该 Section 的 booking 页面。
-- **教学楼查询**——点上课地点，弹窗显示这是哪栋楼，附 Google Maps 和 UCSD 校园地图链接。
+- **校园地图**——站内自带校园地图，2D、3D 都有，标出你的上课、期中和期末地点。选两个地点，能看到步行路线和大概要走多久。
+- **教学楼查询**——点上课地点，弹窗显示这是哪栋楼，可以在校园地图上查看，或打开 Google Maps。
+- **多个方案和学期**——一个学期可以存几个方案，复制一份来试改动，也可以切换学期。
+- **选课要求**——在 TSS 里打开过的课，课程卡片上能看到 TSS 列出的先修要求。
 - **选课时间**——从 TSS "My Appointment Times" 被动捕获的 First Pass / Second Pass 等窗口常驻 planner 顶栏，随时知道自己什么时候能选课。完全私有：只在你自己的账号里。
 - **放进日历**——点 **Share** → 选一个方案 → Apple 或 Google 日历。课程、教室、期末考试和期中考试都会出现在日历里，改方案后日历跟着更新。日历链接是私密的（拿到链接的人能看到这些方案），可随时在账号菜单的 **Calendar subscription** 里重置。
 - **分享给朋友**——账号菜单 → **Share with friends** → 选一个方案生成链接。拿到链接的人不用账号就能在这份方案的副本里切换 Section，所有人实时看到变化，还可以把里面的课存进自己的方案。你自己的方案不会被改动，副本 7 天后删除。
@@ -75,7 +79,7 @@ TritonPlan 需要的仅此而已。扩展在这些响应**到达你浏览器时�
 
 </details>
 
-**平台支持：** 扩展在任意操作系统的 Chrome / Edge（MV3）上运行；排课网站支持任何现代浏览器。
+**平台支持：** 扩展在任意操作系统的 Chrome / Edge（MV3）上运行；排课网站支持任何现代浏览器，手机上有专门的布局。
 
 ---
 
@@ -87,6 +91,10 @@ TritonPlan 需要的仅此而已。扩展在这些响应**到达你浏览器时�
 
 Monorepo 结构：`shared/`（数据模型与冲突逻辑）、`server/`（tritonplan.cn 的 API 服务器）、`web/`（React 排课网站）、`extension/`（MV3 扩展）。环境搭建、常用命令与架构说明见 [docs/development.md](./docs/development.md)。
 
+## 安全
+
+发现漏洞请私下报告，方法见 [SECURITY.md](./SECURITY.md)。
+
 ## 致谢
 
 在 **Claude AI**——Anthropic 的 **Claude Code**——的协助下构建。
@@ -97,4 +105,4 @@ TritonPlan 是一款**非官方、学生自制的工具**，与 UC San Diego 无
 
 ## 许可证
 
-MIT——见 [`package.json`](./package.json) 中的 `license` 字段。
+MIT——见 [LICENSE](./LICENSE)。仓库里的第三方内容沿用各自的许可：地图数据来自 UCSD 的公开 GIS 服务和 © OpenStreetMap contributors（ODbL），Inter 字体（SIL OFL 1.1），以及[高程瓦片](./web/public/map/terrain/README.md)。
