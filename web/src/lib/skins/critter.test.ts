@@ -121,6 +121,19 @@ describe('spawn', () => {
     const tiny: Card = { id: 'tiny', box: { x: 0, y: 0, w: BODY.w + 4, h: BODY.h + 4 }, busy: [] }; // no room inside its edges
     expect(spawn([tiny], BODY, rng(1))).toBeNull();
   });
+
+  it('is not born on a strip too low to leave while another card will do; it is where that strip is all there is', () => {
+    const [a, b, c] = rail();
+    const born = (cards: Card[], body: Body) =>
+      new Set(Array.from({ length: 200 }, (_, seed) => spawn(cards, body, rng(seed))!.card));
+    for (const body of BODIES) {
+      const least = body.h + 2 * KEEP.y + STANDOFF; // what a card must show for the run that takes it out again
+      const thin = cut(c, least - 1, 'foot'), deep = cut(c, least, 'foot');
+      expect(born([a, b, thin], body)).toEqual(new Set(['c0', 'c1']));
+      expect(born([a, b, deep], body)).toEqual(new Set(['c0', 'c1', 'c2']));
+      expect(born([thin], body)).toEqual(new Set(['c2'])); // a free place is a free place
+    }
+  });
 });
 
 describe('nextLeg', () => {
@@ -390,22 +403,24 @@ describe('nextLeg', () => {
   });
 
   describe('a card cut by the edge of the view', () => {
-    /** How often it goes onto the cut card of three, over a few journeys, and how often it leaves it. */
+    /** How it comes to be on the cut card of three, over a few journeys, and how often it leaves it. */
     function visits(whole: Card[], shows: number, by: 'foot' | 'top', body: Body) {
       const [a, b, c] = whole;
       const cards = by === 'foot' ? [a, b, cut(c, shows, by)] : [cut(a, shows, by), b, c];
       const strip = by === 'foot' ? 'c2' : 'c0';
-      let entered = 0, left = 0;
+      let entered = 0, left = 0, bornThere = 0;
       for (let seed = 0; seed < 3; seed++) {
-        for (const { from, leg } of journey(seed, 50, cards, body)) {
+        const steps = journey(seed, 50, cards, body);
+        if (steps[0].from.card === strip) bornThere++;
+        for (const { from, leg } of steps) {
           if (leg.card === strip && from.card !== strip) entered++;
           if (leg.card !== strip && from.card === strip) left++;
         }
       }
-      return { entered, left, trapped: entered > 0 && left === 0 };
+      return { entered, left, bornThere, trapped: entered + bornThere > 0 && left === 0 };
     }
 
-    it('on a rail of course cards it never goes onto the strip without a way off it', () => {
+    it('on a rail of course cards it is never on the strip without a way off it', () => {
       for (const body of BODIES) {
         // what shows of a card at the foot of the view is its top, with the title; at the top of the view, its foot
         const least = body.h + 2 * KEEP.y;
@@ -418,7 +433,7 @@ describe('nextLeg', () => {
       }
     });
 
-    it('goes onto the strip only where the strip leaves room for the run back out', () => {
+    it('goes onto the strip, and is born on it, only where the strip leaves room for the run back out', () => {
       /** A bare card, narrow and so quick to search, with a free place beside its words at every height. */
       const bare = (i: number): Card => {
         const y = i * 172;
@@ -430,7 +445,7 @@ describe('nextLeg', () => {
             const seen = visits([bare(0), bare(1), bare(2)], body.h + 2 * KEEP.y + room, by, body);
             const where = { body, by, room };
             expect({ ...where, trapped: seen.trapped }).toEqual({ ...where, trapped: false });
-            if (room < STANDOFF) expect({ ...where, in: seen.entered }).toEqual({ ...where, in: 0 });
+            if (room < STANDOFF) expect({ ...where, on: seen.entered + seen.bornThere }).toEqual({ ...where, on: 0 });
             else expect({ ...where, in: seen.entered > 0, out: seen.left > 0 }).toEqual({ ...where, in: true, out: true });
           }
         }

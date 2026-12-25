@@ -111,11 +111,16 @@ function restingPlaces(card: Card, body: Body, one = false): Point[] {
 }
 const restful = (card: Card, body: Body) => restingPlaces(card, body, true).length > 0;
 
-/** A free spot on one of the cards, any of them as likely as another; null when there is nowhere free to stand. */
+/**
+ * A free spot on one of the cards, any of them as likely as another; null when there is nowhere free to stand. On a
+ * card it could never leave it is born only when no other has a free place.
+ */
 export function spawn(cards: Card[], body: Body, r: Dice): Spot | null {
   const homes = cards.map((card) => ({ card, places: restingPlaces(card, body) })).filter((home) => home.places.length > 0);
-  if (homes.length === 0) return null;
-  const { card, places } = pick(homes, r);
+  const open = homes.filter((home) => runway(room(home.card, body)));
+  const choice = open.length > 0 ? open : homes;
+  if (choice.length === 0) return null;
+  const { card, places } = pick(choice, r);
   return { card: card.id, ...pick(places, r), flip: false };
 }
 
