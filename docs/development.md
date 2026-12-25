@@ -294,7 +294,8 @@ TP_GALLERY_QUEUE="$PWD/server/.data/convert" npx tsx server/src/convert/main.ts
 ```
 
 The tests that use the real tools (`src/convert/real-tools.test.ts`) are skipped where
-`soffice` and `pdftocairo` are not installed. On the server it runs in a unit of its own without
+`soffice` and `pdftocairo` are not installed; where they are, some fail without the other packages
+that `server/deploy/provision.sh` installs for the converter. On the server it runs in a unit of its own without
 network; see "Gallery" in `server/deploy/README.md`.
 
 ### Driving the gallery end to end

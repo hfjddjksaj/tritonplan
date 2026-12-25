@@ -73,11 +73,14 @@ function withEntries(zip: Buffer, entries: Entry[]): Buffer {
 
 /** A PDF of empty pages. */
 function emptyPdf(pages: number): string {
-  const objects = [
+  return pdfOf([
     '<</Type/Catalog/Pages 2 0 R>>',
     `<</Type/Pages/Count ${pages}/Kids[${Array.from({ length: pages }, (_, i) => `${i + 3} 0 R`).join(' ')}]>>`,
     ...Array<string>(pages).fill('<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]>>'),
-  ];
+  ]);
+}
+
+function pdfOf(objects: string[]): string {
   let pdf = '%PDF-1.4\n';
   const offsets = objects.map((object, i) => {
     const offset = pdf.length;
@@ -176,6 +179,29 @@ describe.skipIf(!installed)('with the real tools (runs only where soffice and pd
     const names = readdirSync(out());
     expect(names.filter((n) => n.startsWith('p-'))).toHaveLength(13);
     expect(names).toEqual(expect.arrayContaining(['p-0001.jpg', 'p-0013.jpg', 's-001.jpg', 's-002.jpg']));
+  });
+
+  // Needs the packages poppler-data and fonts-urw-base35. Nothing depends on them, so provision.sh has to name them.
+  const cjk = (encoding: string) => `Type0/BaseFont/Any/Encoding/${encoding}/DescendantFonts[6 0 R]`;
+  test.each([
+    ['Chinese', cjk('GBK-EUC-H'), 'GB1', 'bfceb3cc', '课程'],
+    ['Traditional Chinese', cjk('ETen-B5-H'), 'CNS1', 'bdd2b57b', '課程'],
+    ['Japanese', cjk('90ms-RKSJ-H'), 'Japan1', '8ef68bc6', '授業'],
+    ['Korean', cjk('KSCms-UHC-H'), 'Korea1', 'b0adc0c7', '강의'],
+    ['a black square', 'Type1/BaseFont/ZapfDingbats', 'None', '6e', '■'],
+  ])('%s in a font that a PDF names and does not bring along', async (_, font, ordering, code, words) => {
+    const content = `BT /F 90 Tf 10 20 Td <${code}> Tj ET`;
+    await convert('pdf', pdfOf([
+      '<</Type/Catalog/Pages 2 0 R>>',
+      '<</Type/Pages/Count 1/Kids[3 0 R]>>',
+      '<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]/Contents 4 0 R/Resources<</Font<</F 5 0 R>>>>>>',
+      `<</Length ${content.length}>>stream\n${content}\nendstream`,
+      `<</Type/Font/Subtype/${font}>>`,
+      `<</Type/Font/Subtype/CIDFontType0/BaseFont/Any/CIDSystemInfo<</Registry(Adobe)/Ordering(${ordering})/Supplement 2>>/DW 1000/FontDescriptor 7 0 R>>`,
+      '<</Type/FontDescriptor/FontName/Any/Flags 6/FontBBox[0 -200 1000 900]/ItalicAngle 0/Ascent 800/Descent -200/CapHeight 700/StemV 80>>',
+    ]));
+    expect(text()).toContain(words);
+    expect(light(out('p-0001.jpg'), 'r')).toBeLessThan(0.9); // a missing sign is an empty box, or nothing
   });
 
   test('over 400 pages', async () => {

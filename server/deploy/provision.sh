@@ -47,11 +47,12 @@ fi
 apt_install caddy
 
 echo "== gallery converter tools"
-# Without recommends: a desktop's worth of extras would come along. libreoffice-math: without it the equations of
-# a Word file vanish.
+# Without recommends: a desktop's worth of extras would come along. Three of them are needed: without
+# libreoffice-math the equations of a Word file vanish. Without poppler-data so does Chinese, Japanese and Korean text
+# in a PDF that only names its fonts, and without fonts-urw-base35 its check marks and bullets become empty boxes.
 apt_install --no-install-recommends libreoffice-impress-nogui libreoffice-writer-nogui libreoffice-math-nogui \
-  poppler-utils imagemagick zip unzip \
-  fonts-liberation fonts-crosextra-carlito fonts-crosextra-caladea fonts-noto-core fonts-noto-cjk
+  poppler-utils poppler-data imagemagick zip unzip \
+  fonts-liberation fonts-crosextra-carlito fonts-crosextra-caladea fonts-noto-core fonts-noto-cjk fonts-urw-base35
 
 echo "== user and directories"
 id tritonplan >/dev/null 2>&1 ||
