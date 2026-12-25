@@ -3,8 +3,8 @@
    app.css. */
 
 /* ================================================================= the layer */
-/* Fills its host and never takes a press. The scene stands on the layer's bottom edge, against the right one:
-   narrower or wider than the layer, it keeps its right end where it was. */
+/* Fills its host and takes no press, its landmark aside. The scene stands on the layer's bottom edge, against the
+   right one: narrower or wider than the layer, it keeps its right end where it was. */
 .skinlayer {
   position: absolute;
   inset: 0;
@@ -44,6 +44,13 @@
 }
 .skinlayer__strip > [data-part] {
   position: absolute;
+}
+/* The button over the landmark (placed inline). The picture is its face: the pointer and a tooltip tell it apart. */
+.skinlayer__mark {
+  position: absolute;
+  border: none;
+  background: none;
+  pointer-events: auto;
 }
 /* Particles cover the whole layer, and scroll with it where the scene does not. */
 .skinlayer__field {
@@ -324,6 +331,15 @@
   }
 }
 
+/* -- the block columns of a calendar lie over the whole scene: a press goes through their empty parts to the landmark,
+      and a block standing over it takes its own */
+.skinlayer + .cal-cols--blocks {
+  pointer-events: none;
+}
+.skinlayer + .cal-cols--blocks .block {
+  pointer-events: auto;
+}
+
 /* -- the week calendar */
 /* The scene rides the bottom edge of what the calendar shows; the grid, and the particles with it, scroll past. */
 .cal-scroll .skinlayer__scene {
@@ -351,6 +367,7 @@
 .cal-wrap > .skinlayer + .empty {
   position: relative;
   isolation: isolate; /* keeps the mist, which is under the words, over the scene */
+  pointer-events: none; /* as tall as the card, with nothing in it to press: the landmark is behind it */
 }
 .cal-wrap > .skinlayer + .empty::before {
   --mist: 16px;
@@ -362,6 +379,11 @@
   border-radius: calc(2.5 * var(--mist));
   background: var(--surface);
   filter: blur(var(--mist));
+}
+@media (forced-colors: active) {
+  .cal-wrap > .skinlayer + .empty::before {
+    content: none; /* no scene to stand out from */
+  }
 }
 
 /* -- the exam calendars: the card scrolls with its page, so the scene simply stands at the card's bottom, over the

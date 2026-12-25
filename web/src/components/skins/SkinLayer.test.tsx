@@ -8,13 +8,16 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { loadArt } from '../../lib/skins/art';
+import { AVAILABLE, loadArt } from '../../lib/skins/art';
 import { Px } from '../../lib/skins/art/px';
 import type { Part, SkinArt } from '../../lib/skins/art/types';
 import { art as winter } from '../../lib/skins/art/winter';
 import { particleCount, scatter } from '../../lib/skins/field';
 import { LAYER_OPACITY } from '../../lib/skins/look';
-import { createPrefsStore, fixedPrefsStore, type PrefsStore } from '../../lib/skins/store';
+import { skinOptions } from '../../lib/skins/options';
+import { createPrefsStore, fixedPrefsStore, type PrefsPatch, type PrefsStore } from '../../lib/skins/store';
+import { menuOptions, menuPick } from '../../test/menu-select';
+import { TIP_DELAY, TooltipLayer } from '../Tooltip';
 import { SkinLayer } from './SkinLayer';
 import { SkinProvider } from './SkinProvider';
 
@@ -359,7 +362,118 @@ describe('SkinLayer', () => {
   });
 });
 
+describe('the landmark', () => {
+  let sent: PrefsPatch[];
+  let account: PrefsStore;
+  beforeEach(() => {
+    sent = [];
+    account = createPrefsStore({ initial: null, send: async (patch) => { sent.push(patch); return true; } });
+    box = SIZE;
+  });
+  afterEach(() => account.dispose());
+
+  const mark = () => one<HTMLButtonElement>('.skinlayer button');
+  const list = () => document.body.querySelector('[role="listbox"]');
+
+  it('a signed-in student gets a button over the landmark', async () => {
+    show(<><SkinLayer landmark /><TooltipLayer /></>, account);
+    await until(scene);
+    expect(all('button')).toEqual([mark()]);
+    expect(mark()!.className).toBe('skinlayer__mark');
+    expect(mark()!.type).toBe('button');
+    expect(mark()!.getAttribute('aria-label')).toBe('Appearance');
+    expect(mark()!.getAttribute('aria-haspopup')).toBe('listbox');
+    expect(mark()!.getAttribute('aria-expanded')).toBe('false');
+    expect(mark()!.tabIndex).toBe(-1);
+
+    // over the cabin: the art says where it stands on the strip, and the scene's own box is the strip's
+    const [x, y, w, h] = winter.strip(501, 7).box;
+    const { left, top, width, height } = mark()!.style;
+    expect([left, top, width, height]).toEqual([x, y, w, h].map((art) => `${art * 2}px`));
+    expect(mark()!.parentElement).toBe(scene());
+    expect(mark()!.closest('[aria-hidden]')).toBeNull();
+    // in a layer that takes no press, it does
+    expect(declared('.skinlayer__mark')).toMatch(/position:\s*absolute/);
+    expect(declared('.skinlayer__mark')).toMatch(/pointer-events:\s*auto/);
+
+    vi.useFakeTimers();
+    act(() => { mark()!.dispatchEvent(new MouseEvent('pointerover', { bubbles: true })); });
+    act(() => { vi.advanceTimersByTime(TIP_DELAY); });
+    expect(document.body.querySelector('[role="tooltip"]')!.textContent).toBe('Change skin');
+    act(() => { mark()!.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })); });
+    expect(document.body.querySelector('[role="tooltip"]')).toBeNull();
+  });
+
+  it('choosing a skin there stores it; choosing Off removes the layer', async () => {
+    show(<SkinLayer landmark />, account);
+    await until(mark);
+    expect(menuOptions(mark()!)).toEqual(skinOptions(AVAILABLE).map((o) => ({
+      value: o.value, label: o.label, disabled: false, selected: o.value === 'auto', // the stored choice, not the skin it comes to
+    })));
+
+    act(() => mark()!.click());
+    expect(list()!.getAttribute('aria-label')).toBe('Skin');
+    expect(mark()!.getAttribute('aria-expanded')).toBe('true');
+    act(() => mark()!.click()); // pressed again, it puts the list away
+    expect(list()).toBeNull();
+    expect(mark()!.getAttribute('aria-expanded')).toBe('false');
+    expect(account.get()).toEqual({});
+
+    menuPick(mark()!, 'spring');
+    expect(account.get()).toEqual({ skin: 'spring' });
+    expect(list()).toBeNull();
+    expect(layer()!.dataset.skin).toBe('spring');
+    await until(mark); // the new scene has a landmark of its own, the tree
+    expect(menuOptions(mark()!).find((o) => o.selected)!.value).toBe('spring');
+
+    menuPick(mark()!, 'off');
+    expect(container.innerHTML).toBe('');
+    expect(list()).toBeNull();
+    await account.flush();
+    expect(sent).toEqual([{ skin: 'off' }]); // both within the store's delay: one save
+  });
+
+  it('a scene drawn anew takes its landmark along, and puts away a list that was open on the old one', async () => {
+    show(<SkinLayer landmark />, account);
+    await until(mark);
+    act(() => mark()!.click());
+    vi.useFakeTimers();
+    resize(400);
+    act(() => { vi.advanceTimersByTime(200); });
+    expect(list()).toBeNull();
+    expect(mark()!.style.left).toBe(`${winter.strip(200, 7).box[0] * 2}px`);
+    act(() => mark()!.click());
+    expect(list()).not.toBeNull();
+  });
+
+  it('no button for a visitor, in the preview, or on the sign-in page', async () => {
+    show(<SkinLayer landmark />); // signed out, or someone else's shared plan: nothing to save a choice to
+    await until(scene);
+    expect(mark()).toBeNull();
+
+    show(<SkinLayer />, account); // hosts that show the scene and no more, whoever is looking
+    await until(() => layer() && scene());
+    expect(mark()).toBeNull();
+  });
+
+  it('is within reach through whatever lies over the scene, and a course block keeps its own press', () => {
+    const takes = (selector: string) => /pointer-events:\s*(\w+)/.exec(declared(selector))?.[1];
+    expect(takes('.skinlayer + .cal-cols--blocks')).toBe('none');
+    expect(takes('.skinlayer + .cal-cols--blocks .block')).toBe('auto');
+    expect(takes('.cal-wrap > .skinlayer + .empty')).toBe('none'); // and with it the mist, which is its ::before
+  });
+});
+
 describe('skins.css', () => {
+  it('draws nothing in a forced palette, the mist behind the empty week included', () => {
+    const mist = '.cal-wrap > .skinlayer + .empty::before';
+    const forced = [...sheet.matchAll(/@media \(forced-colors: active\)\s*\{((?:[^{}]*\{[^{}]*\})*)[^{}]*\}/g)];
+    const off = forced.find(([, rules]) => rules.includes(mist));
+    expect(off?.[1]).toMatch(/content:\s*none/);
+    // the same selector draws it: the later rule wins
+    expect(off!.index).toBeGreaterThan(sheet.indexOf(`${mist} {`));
+  });
+
   it('moves only transform and opacity, and stops everything under reduced motion', () => {
     const keyframes = [...sheet.matchAll(/@keyframes\s+([\w-]+)\s*\{((?:[^{}]*\{[^{}]*\})*)[^{}]*\}/g)];
     // the three the boards moved by `top` and `left` are among them

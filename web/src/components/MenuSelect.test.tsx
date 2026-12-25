@@ -146,3 +146,122 @@ describe('MenuSelect', () => {
     expect(list()).toBeNull();
   });
 });
+
+describe('MenuSelect on an anchor its caller owns', () => {
+  const closed = vi.fn();
+
+  /** A picture that opens the list and shuts it again, the way a caller would wire it up. */
+  function Anchored() {
+    const [el, setEl] = useState<HTMLElement | null>(null);
+    const [open, setOpen] = useState(false);
+    const [value, setValue] = useState('a');
+    return (
+      <>
+        <button type="button" className="picture" ref={setEl} onClick={() => setOpen((was) => !was)}>A cabin</button>
+        <MenuSelect
+          label="Plan"
+          value={value}
+          options={OPTIONS}
+          onChange={(v) => {
+            onChange(v);
+            setValue(v);
+          }}
+          anchor={{ el, open, onClose: () => { closed(); setOpen(false); } }}
+        />
+      </>
+    );
+  }
+
+  const picture = () => container.querySelector<HTMLButtonElement>('.picture')!;
+  const row = (value: string) => document.body.querySelector<HTMLButtonElement>(`[role="option"][data-value="${value}"]`)!;
+  const press = (el: Element) => act(() => { el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); });
+  const openList = () => {
+    act(() => picture().click());
+    expect(list()).not.toBeNull();
+  };
+
+  beforeEach(() => {
+    closed.mockClear();
+    act(() => root.render(<Anchored />));
+  });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('opens from a caller-owned anchor and renders no button of its own', () => {
+    expect(menuSelects()).toEqual([]);
+    expect([...container.querySelectorAll('button')]).toEqual([picture()]);
+    expect(list()).toBeNull();
+
+    // 260 px wide, near the foot of the window (jsdom's is 1024 by 768): the list goes over it, lined up with it
+    vi.spyOn(picture(), 'getBoundingClientRect').mockReturnValue({ left: 300, right: 560, top: 600, bottom: 752, width: 260, height: 152 } as DOMRect);
+    openList();
+    expect(menuSelects()).toEqual([]);
+    expect(list()!.getAttribute('aria-label')).toBe('Plan');
+    const { left, width, top, bottom, maxHeight } = (list() as HTMLElement).style;
+    expect({ left, width, top, bottom, maxHeight }).toEqual({ left: '300px', width: '260px', top: '', bottom: '174px', maxHeight: '586px' });
+    expect(document.activeElement).toBe(row('a'));
+    expect(row('a').getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('a pick, Escape, Tab and an outside press all close through onClose; a press on the anchor does not', () => {
+    const ways: [string, () => void][] = [
+      ['a pick', () => act(() => row('b').click())],
+      ['Escape', () => key(document.activeElement!, 'Escape')],
+      ['Tab', () => key(document.activeElement!, 'Tab')],
+      ['an outside press', () => press(document.body)],
+    ];
+    ways.forEach(([way, close], i) => {
+      openList();
+      expect(closed, `before ${way}`).toHaveBeenCalledTimes(i);
+      close();
+      expect(closed, way).toHaveBeenCalledTimes(i + 1);
+      expect(list(), way).toBeNull();
+    });
+    // of these only the pick chose something, and the row that is chosen already is no choice
+    expect(onChange.mock.calls).toEqual([['b']]);
+    openList();
+    act(() => row('b').click());
+    expect(list()).toBeNull();
+    expect(onChange).toHaveBeenCalledTimes(1);
+
+    // The anchor's press is its owner's to answer: were it to close the list, the click that follows would open it again.
+    closed.mockClear();
+    openList();
+    press(picture());
+    expect(list()).not.toBeNull();
+    act(() => picture().click());
+    expect(list()).toBeNull();
+    // nor does a press inside the list
+    openList();
+    press(row('b'));
+    expect(list()).not.toBeNull();
+    expect(closed).not.toHaveBeenCalled();
+  });
+
+  // A browser gives no focus to what is not visible, which the list is not until it has been placed (jsdom does not mind).
+  // The anchor has no keys of its own: were the focus left there, Escape and the arrows would do nothing.
+  it('moves focus into the list once it can be seen, the first time too', () => {
+    const seen: string[] = [];
+    const onFocus = () => seen.push((list() as HTMLElement).style.visibility || 'visible');
+    document.addEventListener('focusin', onFocus);
+    openList();
+    document.removeEventListener('focusin', onFocus);
+    expect(seen).toEqual(['visible']);
+    expect(document.activeElement).toBe(row('a'));
+  });
+
+  it('returns focus to the anchor', () => {
+    const focus = vi.spyOn(picture(), 'focus');
+    for (const leave of [
+      () => act(() => row('b').click()),
+      () => key(document.activeElement!, 'Escape'),
+      () => key(document.activeElement!, 'Tab'),
+    ]) {
+      openList();
+      expect(document.activeElement).not.toBe(picture());
+      leave();
+      expect(document.activeElement).toBe(picture());
+    }
+    // which may be half out of view: the page is not to scroll for it
+    expect(focus.mock.calls).toEqual(Array(3).fill([{ preventScroll: true }]));
+  });
+});

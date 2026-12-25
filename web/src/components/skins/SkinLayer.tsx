@@ -1,22 +1,27 @@
 // The seasonal scene behind a calendar or the sign-in card: a far backdrop and a ground strip with small moving pieces
 // along the bottom of what its host shows, and sparse particles over the whole of it. It draws the skin SkinProvider
-// names, at the width it finds itself with, and never takes a press. Where it sits and how its pieces move is
-// styles/skins.css.
+// names, at the width it finds itself with, and takes no press but the one on its landmark, where its host allows it and
+// the student has an account: that opens the list of skins. Where it sits and how its pieces move is styles/skins.css.
 import {
   memo, useEffect, useLayoutEffect, useMemo, useRef, useState,
   type CanvasHTMLAttributes, type CSSProperties, type RefObject,
 } from 'react';
-import { loadArt } from '../../lib/skins/art';
+import { AVAILABLE, loadArt } from '../../lib/skins/art';
 import type { Px } from '../../lib/skins/art/px';
-import type { Part, SkinArt } from '../../lib/skins/art/types';
+import type { Part, SkinArt, Strip } from '../../lib/skins/art/types';
 import type { SkinId } from '../../lib/skins/calendar';
 import type { Speck } from '../../lib/skins/field';
 import { ART_SCALE, LAYER_OPACITY, artWidth } from '../../lib/skins/look';
+import { skinOptions } from '../../lib/skins/options';
+import { MenuSelect } from '../MenuSelect';
+import { tip } from '../Tooltip';
 import { SkinBoundary } from './SkinBoundary';
 import { useSkin } from './SkinProvider';
 
 /** How long the layer's size must hold still before the scene is drawn again for it. */
 const SETTLE_MS = 150;
+
+const SKINS = skinOptions(AVAILABLE);
 
 /** What it takes to draw a skin: its art, and the way its particles are scattered. */
 interface Kit {
@@ -155,8 +160,42 @@ function floating(s: Speck): CSSProperties {
   });
 }
 
+/**
+ * The thing the skin is known by, made pressable: the same list of skins as in the Appearance dialog, right there.
+ * Pointer only. The keyboard has that dialog, and would gain nothing from a stop in the middle of the calendar.
+ */
+function Landmark({ box: [x, y, w, h] }: { box: Strip['box'] }) {
+  const state = useSkin();
+  const [button, setButton] = useState<HTMLButtonElement | null>(null);
+  const [open, setOpen] = useState(false);
+  if (!state) return null;
+  return (
+    <>
+      <button
+        ref={setButton}
+        type="button"
+        className="skinlayer__mark"
+        style={{ left: x * ART_SCALE, top: y * ART_SCALE, width: w * ART_SCALE, height: h * ART_SCALE }}
+        aria-label="Appearance"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        tabIndex={-1}
+        onClick={() => setOpen((was) => !was)}
+        {...tip('Change skin')}
+      />
+      <MenuSelect
+        label="Skin"
+        value={state.appearance.skin}
+        options={SKINS}
+        onChange={(choice) => state.setPrefs({ skin: choice })}
+        anchor={{ el: button, open, onClose: () => setOpen(false) }}
+      />
+    </>
+  );
+}
+
 /** Memoised: its host may render every minute, and the scene has a hundred-odd pieces to go over each time. */
-const Layer = memo(function Layer({ skin, seed }: { skin: SkinId; seed: number }) {
+const Layer = memo(function Layer({ skin, seed, pressable }: { skin: SkinId; seed: number; pressable: boolean }) {
   const root = useRef<HTMLDivElement>(null);
   const size = useSettledSize(root);
   const artW = size && artWidth(size.w); // the width to compose at, in art px; null: no room for a scene
@@ -184,6 +223,8 @@ const Layer = memo(function Layer({ skin, seed }: { skin: SkinId; seed: number }
                 {scene.strip.parts.map((part, i) => <Pic key={i} px={part.px} {...moving(part)} />)}
               </div>
             </div>
+            {/* Keyed by width: drawn anew, the landmark stands elsewhere, and a list left open would stay behind. */}
+            {pressable && <Landmark key={artW} box={scene.strip.box} />}
           </div>
           <div
             className="skinlayer__field"
@@ -204,16 +245,16 @@ const Layer = memo(function Layer({ skin, seed }: { skin: SkinId; seed: number }
 
 /**
  * Fills its host (which must be the containing block) with the skin that is on; nothing at all without a
- * SkinProvider or with the skin off. `landmark` marks a host whose scene may be pressed to change the skin;
- * nothing acts on it yet.
+ * SkinProvider or with the skin off. `landmark` marks a host where pressing the scene's landmark changes the skin, for
+ * a student who can save one.
  */
-export function SkinLayer(_props: { landmark?: boolean }): JSX.Element | null {
+export function SkinLayer({ landmark = false }: { landmark?: boolean }): JSX.Element | null {
   const state = useSkin();
   if (!state?.skin) return null;
   // Keyed by skin: a new one starts clean, whatever became of the last.
   return (
     <SkinBoundary key={state.skin}>
-      <Layer skin={state.skin} seed={state.seed} />
+      <Layer skin={state.skin} seed={state.seed} pressable={landmark && state.canEdit} />
     </SkinBoundary>
   );
 }

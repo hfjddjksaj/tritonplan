@@ -3,7 +3,8 @@
  * is drawn by the OS (system font, blue highlight, a wheel on phones) and looks
  * like nothing else here. This is the topbar plan menu's panel and rows instead —
  * a gold-ink check on the chosen row, an optional icon or colour swatch, a mono
- * count on the right — opened from a button that shows the current choice.
+ * count on the right — opened from a button that shows the current choice, or from
+ * an element the caller owns (`anchor`), which then does the opening.
  *
  * The list is portaled to <body> with fixed coordinates, so a scrolling dialog or
  * the campus map's island can't clip it. Keyboard: ↓/↑/Enter/Space open it; inside,
@@ -51,6 +52,8 @@ interface Props {
   /** Which edge the list lines up with. */
   align?: 'start' | 'end';
   id?: string;
+  /** Open the list from an element the caller owns instead of the built-in button. */
+  anchor?: { el: HTMLElement | null; open: boolean; onClose: () => void };
 }
 
 const GAP = 6;
@@ -66,25 +69,34 @@ interface Place {
 }
 
 export function MenuSelect({
-  value, options, onChange, label, placeholder, disabled, fill = false, align = 'start', id,
+  value, options, onChange, label, placeholder, disabled, fill = false, align = 'start', id, anchor,
 }: Props) {
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
   const [place, setPlace] = useState<Place | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const listId = useId();
+
+  // What the list hangs from and whether it is out: the caller's to say with an anchor, this button's without.
+  const anchored = anchor !== undefined;
+  const anchorEl = anchor?.el ?? null;
+  const onAnchorClose = anchor?.onClose;
+  const open = anchor ? anchor.open : ownOpen;
+  const trigger = useCallback(() => (anchored ? anchorEl : triggerRef.current), [anchored, anchorEl]);
 
   const current = options.find((o) => o.value === value);
   const shown = current?.short ?? current?.label ?? placeholder ?? '';
   const empty = !current || current.faint === true;
 
   const close = useCallback((refocus: boolean) => {
-    setOpen(false);
-    if (refocus) triggerRef.current?.focus();
-  }, []);
+    if (onAnchorClose) onAnchorClose();
+    else setOwnOpen(false);
+    // An anchor can be a large thing, half out of view: the page stays where it is.
+    if (refocus) trigger()?.focus({ preventScroll: anchored });
+  }, [onAnchorClose, trigger, anchored]);
 
   const measure = useCallback(() => {
-    const t = triggerRef.current;
+    const t = trigger();
     if (!t) return;
     const r = t.getBoundingClientRect();
     const vw = window.innerWidth;
@@ -100,7 +112,7 @@ export function MenuSelect({
         ? { left, width, top: r.bottom + GAP, maxHeight: Math.max(below, 120) }
         : { left, width, bottom: vh - r.top + GAP, maxHeight: above },
     );
-  }, [align]);
+  }, [align, trigger]);
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -113,24 +125,26 @@ export function MenuSelect({
     };
   }, [open, measure]);
 
-  // On open, focus the chosen row (or the first that can be picked).
+  // On open, focus the chosen row (or the first that can be picked). With an anchor, once the list is placed: until
+  // then it is hidden and no row takes focus, and an anchor has no keys of its own that would close the list.
+  const ready = open && (!anchored || place !== null);
   useEffect(() => {
-    if (!open) return;
+    if (!ready) return;
     const rows = enabledRows(listRef.current);
     (rows.find((b) => b.getAttribute('aria-selected') === 'true') ?? rows[0])?.focus();
-  }, [open]);
+  }, [ready]);
 
-  // A press anywhere but the button or the list closes it.
+  // A press anywhere but the button (or anchor) or the list closes it.
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
       const t = e.target as Node;
-      if (triggerRef.current?.contains(t) || listRef.current?.contains(t)) return;
-      setOpen(false);
+      if (trigger()?.contains(t) || listRef.current?.contains(t)) return;
+      close(false);
     };
     document.addEventListener('mousedown', onDown);
     return () => document.removeEventListener('mousedown', onDown);
-  }, [open]);
+  }, [open, trigger, close]);
 
   const pick = (o: MenuOption) => {
     if (o.disabled) return;
@@ -141,7 +155,7 @@ export function MenuSelect({
   const onTriggerKey = (e: ReactKeyboardEvent) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
-      setOpen(true);
+      setOwnOpen(true);
     } else if (e.key === 'Escape' && open) {
       e.stopPropagation();
       close(true);
@@ -164,25 +178,27 @@ export function MenuSelect({
 
   return (
     <>
-      <button
-        ref={triggerRef}
-        id={id}
-        type="button"
-        className={`msel${fill ? ' msel--fill' : ''}${empty ? ' msel--empty' : ''}`}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-controls={open ? listId : undefined}
-        aria-label={label}
-        data-value={value}
-        disabled={disabled}
-        onClick={() => setOpen((v) => !v)}
-        onKeyDown={onTriggerKey}
-      >
-        {current?.swatch && <span className="menu__swatch" style={{ background: current.swatch }} aria-hidden="true" />}
-        {current?.icon && <span className="menu__icon" aria-hidden="true">{current.icon}</span>}
-        <span className="msel__text">{shown}</span>
-        <ChevronDown size={12} strokeWidth={2.2} className="msel__chev" aria-hidden="true" />
-      </button>
+      {!anchor && (
+        <button
+          ref={triggerRef}
+          id={id}
+          type="button"
+          className={`msel${fill ? ' msel--fill' : ''}${empty ? ' msel--empty' : ''}`}
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          aria-controls={open ? listId : undefined}
+          aria-label={label}
+          data-value={value}
+          disabled={disabled}
+          onClick={() => setOwnOpen((v) => !v)}
+          onKeyDown={onTriggerKey}
+        >
+          {current?.swatch && <span className="menu__swatch" style={{ background: current.swatch }} aria-hidden="true" />}
+          {current?.icon && <span className="menu__icon" aria-hidden="true">{current.icon}</span>}
+          <span className="msel__text">{shown}</span>
+          <ChevronDown size={12} strokeWidth={2.2} className="msel__chev" aria-hidden="true" />
+        </button>
+      )}
       {open &&
         createPortal(
           <div
