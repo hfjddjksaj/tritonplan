@@ -58,9 +58,9 @@ test('accounts and plans from before the gallery schema survive it', () => {
 
     db = openDb(path);
     expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: MIGRATIONS.length });
-    expect(db.prepare('SELECT id, email, created_at, ucsd_ok_at, ucsd_sub FROM users ORDER BY id').all()).toEqual([
-      { id: 'u1', email: 'a@ucsd.edu', created_at: 'now', ucsd_ok_at: null, ucsd_sub: null },
-      { id: 'u2', email: 'b@gmail.com', created_at: 'now', ucsd_ok_at: null, ucsd_sub: null },
+    expect(db.prepare('SELECT id, email, created_at, ucsd_sub FROM users ORDER BY id').all()).toEqual([
+      { id: 'u1', email: 'a@ucsd.edu', created_at: 'now', ucsd_sub: null },
+      { id: 'u2', email: 'b@gmail.com', created_at: 'now', ucsd_sub: null },
     ]);
     expect(db.prepare('SELECT * FROM term_docs').all()).toEqual([{ user_id: 'u1', term_key: '2026-FA', version: 3, data: doc, updated_at: 'now' }]);
   } finally {

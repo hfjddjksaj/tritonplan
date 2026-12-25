@@ -26,10 +26,9 @@ export function galleryRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
   // The switch comes before everything, so a gallery that is off cannot be told from one that was never built.
   r.use('*', async (c, next) => (config.gallery.enabled ? next() : notFound(c)));
 
-  const mayOpen = (userId: string) => isOwner(db, userId, config) || hasUcsdAccess(db, userId, deps.now());
+  const mayOpen = (userId: string) => isOwner(db, userId, config) || hasUcsdAccess(db, userId);
 
-  // Always behind requireUser: an account without access makes hasUcsdAccess read all its documents, so the
-  // request budget has to be spent first.
+  /** Goes behind requireUser, which says whose account it is. */
   const ucsdOnly: MiddlewareHandler<AppEnv> = async (c, next) =>
     mayOpen(c.get('userId')) ? next() : c.json({ error: 'ucsd_only' }, 403);
 

@@ -119,11 +119,7 @@ export function googleRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
         // The account that is signed in gets the mark and stays signed in; the UCSD account signs in to nothing.
         const renewed = session.refreshed ? token : undefined;
         try {
-          db.prepare('UPDATE users SET ucsd_sub = ?, ucsd_ok_at = COALESCE(ucsd_ok_at, ?) WHERE id = ?').run(
-            g.sub,
-            deps.now().toISOString(),
-            session.userId,
-          );
+          db.prepare('UPDATE users SET ucsd_sub = ? WHERE id = ?').run(g.sub, session.userId);
         } catch (err) {
           // The unique index on ucsd_sub: this UCSD account has already checked another account.
           if (!(err instanceof Error && err.message.includes('UNIQUE constraint failed'))) throw err;

@@ -327,19 +327,19 @@ test('a UCSD account checks the personal account that stays signed in', async ()
   expect(r.cookies.tp_session).toBeUndefined();
   expect(r.cookies.tp_g_for).toBe('');
   expect(await (await s.me(session)).json()).toMatchObject({ email: 'me@gmail.com' });
-  expect(hasUcsdAccess(s.deps.db, id, now)).toBe(true);
+  expect(hasUcsdAccess(s.deps.db, id)).toBe(true);
   expect(users(s.deps)).toEqual([
-    expect.objectContaining({ id, email: 'me@gmail.com', google_sub: 'sub-of-me@gmail.com', ucsd_sub: 'sub-1', ucsd_ok_at: now.toISOString() }),
+    expect.objectContaining({ id, email: 'me@gmail.com', google_sub: 'sub-of-me@gmail.com', ucsd_sub: 'sub-1' }),
   ]);
 });
 
-test('a second check is ok, takes the newer UCSD account and keeps the first date', async () => {
+test('a second check is ok and takes the newer UCSD account', async () => {
   const s = setup(claims({ sub: 'other-ucsd', email: 'h@eng.ucsd.edu', hd: 'eng.ucsd.edu' }));
   const { id, session } = personal(s.deps);
-  s.deps.db.prepare("UPDATE users SET ucsd_sub = 'sub-1', ucsd_ok_at = 'earlier' WHERE id = ?").run(id);
+  s.deps.db.prepare("UPDATE users SET ucsd_sub = 'sub-1' WHERE id = ?").run(id);
   expect((await s.check(session)).to).toBe('/gallery/f/x?ucsd=ok');
   expect((await s.check(session)).to).toBe('/gallery/f/x?ucsd=ok');
-  expect(users(s.deps)).toEqual([expect.objectContaining({ ucsd_sub: 'other-ucsd', ucsd_ok_at: 'earlier' })]);
+  expect(users(s.deps)).toEqual([expect.objectContaining({ ucsd_sub: 'other-ucsd' })]);
 });
 
 test.each([

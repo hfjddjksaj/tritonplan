@@ -59,7 +59,6 @@ CREATE INDEX shared_by_expiry ON shared_plans(expires_at);
 `,
   // The syllabus gallery. A file outlives the account that uploaded it, so uploader_id is cleared, not cascaded.
   `
-ALTER TABLE users ADD COLUMN ucsd_ok_at TEXT;
 ALTER TABLE users ADD COLUMN ucsd_sub TEXT;
 CREATE UNIQUE INDEX users_by_ucsd_sub ON users(ucsd_sub) WHERE ucsd_sub IS NOT NULL;
 CREATE TABLE gallery_files (id TEXT PRIMARY KEY,
