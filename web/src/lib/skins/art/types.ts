@@ -1,0 +1,67 @@
+// What a skin's art is made of. Sizes and positions are in art pixels unless they say otherwise.
+import type { Px } from './px';
+
+/**
+ * How a piece moves:
+ *   sway   side to side, `amp` in screen px (1 or 2)
+ *   drop   lets go at (x, y), lands `fall` lower and `drift` aside, rests, fades
+ *   puff   climbs `rise` from (x, y), leaning `drift` aside; `at` (0..1) is how far up it sits when still
+ *   hop    two little jumps, then a long rest
+ *   bob    drops 1 art px and comes back, on the beat
+ *   pace   a few px left and right
+ *   blink  twinkles
+ *   frame  drawing number `of` in an `n`-drawing loop
+ */
+export type PartType = 'sway' | 'drop' | 'puff' | 'hop' | 'bob' | 'pace' | 'blink' | 'frame';
+
+/** A small sprite laid over the strip, in strip pixels. `dur` and `delay` are seconds. */
+export interface Part {
+  type: PartType;
+  px: Px;
+  x: number;
+  y: number;
+  dur: number;
+  delay?: number;
+  amp?: number;
+  fall?: number;
+  drift?: number;
+  rise?: number;
+  at?: number;
+  of?: number;
+  n?: number;
+}
+
+/**
+ * The ground strip. `px` is everything that stands still; `landmark` is the x of the thing the skin is known by
+ * (cabin, tree, palm, gate) and `box` is the room it takes, in strip pixels: the part of the picture a student can
+ * press to change the skin.
+ */
+export interface Strip {
+  px: Px;
+  landmark: number;
+  box: [x: number, y: number, w: number, h: number];
+  parts: Part[];
+}
+
+export type ParticleMode = 'fall' | 'twinkle' | 'still';
+
+/** What floats in the empty space: weighted items, each drawn by a roll of the dice. */
+export interface ParticleSet {
+  speed: [number, number];
+  items: [weight: number, make: (r: () => number) => Px, mode: ParticleMode][];
+}
+
+/** The creature that wanders the course cards. `faces`: which way the drawing looks (1 right, -1 left). */
+export interface Critter {
+  px: Px;
+  faces: 1 | -1;
+}
+
+/** One skin. `strip` and `backdrop` are functions of (width, seed) alone. */
+export interface SkinArt {
+  stripH: number;
+  strip(w: number, seed: number): Strip;
+  backdrop(w: number, seed: number): Px;
+  particles: ParticleSet;
+  critter: Critter;
+}

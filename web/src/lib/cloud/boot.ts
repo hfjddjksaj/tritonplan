@@ -1,12 +1,16 @@
 /**
  * What the planner starts from once signed in: the account, the server
- * snapshot assembled into planner state, and the sync engine that owns saving
- * it. One boot per mounted App; replacing the boot means disposing its engine.
+ * snapshot assembled into planner state, the sync engine that owns saving it,
+ * and the appearance preferences, which save apart from it. One boot per
+ * mounted App; replacing the boot means disposing its engine. The prefs store
+ * goes on to the same account's next boot, and is disposed on leaving the account.
  */
 import type { ApptTimes, CourseOffering, SyncOp } from '@triton/shared';
 import type { TermsState } from '../terms-state';
 import { mirrorTokenFromHash } from '../share';
-import { postSync, type Me } from './api';
+import { guestSeed, readLocalPrefs, rememberSeed, seedOf, writeLocalPrefs } from '../skins/local';
+import { createPrefsStore, fixedPrefsStore, type PrefsPatch, type PrefsStore } from '../skins/store';
+import { postSync, putPrefs, type Me } from './api';
 import { createSyncEngine, idleEngine, type SendResult, type SyncEngine } from './engine';
 import { termsFromSnapshot, type WebSnapshot } from './records';
 
@@ -18,14 +22,28 @@ export interface CloudBoot {
   terms: TermsState | null;
   pool: CourseOffering[];
   appt: ApptTimes[] | null;
+  prefs: PrefsStore;
+  /** What the student's seasonal picture is drawn from: the same one on every visit. */
+  seed: number;
 }
 
-/** `send` is a test seam; the app always saves through POST /api/sync. */
+/**
+ * `send` and `sendPrefs` are test seams; the app always saves through POST /api/sync and PUT /api/prefs.
+ * `keptPrefs` is the store of the boot this one replaces, for the same account: two stores could save out of
+ * order, so it carries on, with what it still has to send. It is newer than the snapshot, and so is the local copy.
+ */
 export function makeBoot(
   me: Me,
   snapshot: WebSnapshot,
   send: (ops: SyncOp[]) => Promise<SendResult> = postSync,
+  sendPrefs: (patch: PrefsPatch) => Promise<boolean> = putPrefs,
+  keptPrefs?: PrefsStore,
 ): CloudBoot {
+  const prefs = keptPrefs
+    ?? createPrefsStore({ initial: snapshot.prefs ?? null, send: sendPrefs, onChange: writeLocalPrefs });
+  if (!keptPrefs) writeLocalPrefs(prefs.get());
+  const seed = seedOf(me.email);
+  rememberSeed(seed);
   return {
     me,
     snapshot,
@@ -33,10 +51,12 @@ export function makeBoot(
     terms: termsFromSnapshot(snapshot),
     pool: snapshot.pool,
     appt: snapshot.appt,
+    prefs,
+    seed,
   };
 }
 
-/** The planner for a visitor who is not signed in: a new account's empty start, saved nowhere. */
+/** The planner for a visitor who is not signed in: a new account's empty start, saved nowhere, in the look this browser remembers. */
 export function makeGuestBoot(): CloudBoot {
   return {
     me: null,
@@ -45,6 +65,8 @@ export function makeGuestBoot(): CloudBoot {
     terms: null,
     pool: [],
     appt: null,
+    prefs: fixedPrefsStore(readLocalPrefs()),
+    seed: guestSeed(),
   };
 }
 

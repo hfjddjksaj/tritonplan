@@ -6,6 +6,9 @@ import App from './App';
 import { makeTestBoot } from './test/boot';
 import { makeGuestBoot } from './lib/cloud/boot';
 import { clearRmpCache } from './lib/cloud/api';
+import { nav } from './lib/nav';
+import { resetLocalAppearanceForTests } from './lib/skins/local';
+import { createPrefsStore } from './lib/skins/store';
 import { makeCourse, makePlan } from './lib/fixtures';
 import type { TermsState } from './lib/terms-state';
 import { fakeMapLibreModule } from './test/fake-maplibre';
@@ -185,6 +188,79 @@ describe('App → extension update note', () => {
     } finally {
       vi.restoreAllMocks();
     }
+  });
+});
+
+describe('App → appearance settings', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+  beforeEach(() => {
+    localStorage.clear();
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    resetLocalAppearanceForTests(); // one of these signs out
+  });
+  const toast = () => container.querySelector('.toast');
+
+  it('says so when they could not be saved, without the tick a finished action gets', async () => {
+    const boot = { ...makeTestBoot(), prefs: createPrefsStore({ initial: null, send: async () => false }) };
+    await act(async () => root.render(<App boot={boot} />));
+    expect(toast()).toBeNull();
+    boot.prefs.set({ skin: 'off' });
+    await act(() => boot.prefs.flush());
+    expect(toast()?.textContent?.trim()).toBe("Couldn't save your appearance settings. Try again.");
+    expect(toast()?.querySelector('.toast__check')).toBeNull();
+    boot.engine.dispose();
+  });
+
+  it('hiding the page sends a setting still waiting to go out; showing it does not, nor does a page that is gone', async () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get');
+    const pageIs = (state: DocumentVisibilityState) => act(async () => {
+      visibility.mockReturnValue(state);
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    const boot = makeTestBoot({ prefs: { skin: 'winter' } });
+    await act(async () => root.render(<App boot={boot} />));
+    act(() => boot.prefs.set({ skin: 'spring' }));
+    await pageIs('visible');
+    expect(boot.sentPrefs).toEqual([]);
+    await pageIs('hidden'); // a reload, a closed tab, a phone put away: often the last a page hears
+    expect(boot.sentPrefs).toEqual([{ skin: 'spring' }]);
+    expect(boot.prefs.hasPending()).toBe(false);
+
+    act(() => root.unmount());
+    root = createRoot(container);
+    boot.prefs.set({ skin: 'off' });
+    await pageIs('hidden');
+    expect(boot.sentPrefs).toHaveLength(1);
+    boot.prefs.dispose();
+    boot.engine.dispose();
+  });
+
+  it('signing out saves a setting still waiting to go out, along with the plans', async () => {
+    const assign = vi.spyOn(nav, 'assign').mockImplementation(() => {});
+    const boot = makeTestBoot({ prefs: { skin: 'winter' } });
+    await act(async () => root.render(<App boot={boot} />));
+    await act(async () => container.querySelector<HTMLButtonElement>('.acctbtn')!.click());
+    const flushPlans = vi.spyOn(boot.engine, 'flush');
+    boot.prefs.set({ glassBlur: 9 });
+    const signOut = [...container.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Sign out')!;
+    await act(async () => {
+      signOut.click();
+      for (let i = 0; i < 40 && assign.mock.calls.length === 0; i++) await new Promise((r) => setTimeout(r, 5));
+    });
+    expect(assign).toHaveBeenCalledWith('/');
+    expect(boot.sentPrefs).toEqual([{ glassBlur: 9 }]);
+    expect(flushPlans).toHaveBeenCalledTimes(1);
+    boot.engine.dispose();
   });
 });
 

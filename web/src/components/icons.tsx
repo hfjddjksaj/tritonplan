@@ -150,6 +150,13 @@ export const ChevronRight = (p: P) => (
     <path d="m9 6 6 6-6 6" />
   </svg>
 );
+/** Account menu: appearance. */
+export const Palette = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M12 22a10 10 0 0 1 0-20c5.5 0 10 4 10 9a5 5 0 0 1-5 5h-2.3a1.7 1.7 0 0 0-1.3 2.8l.3.4A1.7 1.7 0 0 1 12.3 22Z" />
+    <path d="M6.5 12.5h.01M8.5 7.5h.01M13.5 6.5h.01M17.5 10.5h.01" />
+  </svg>
+);
 /** Account menu: password. */
 export const Key = (p: P) => (
   <svg {...base(p)}>

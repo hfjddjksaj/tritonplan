@@ -19,7 +19,8 @@ export function snapshotJson(db: Db, userId: string): string {
   const pool = (db.prepare('SELECT data FROM pool_courses WHERE user_id = ? ORDER BY course_id').all(userId) as { data: string }[])
     .map((r) => r.data);
   const appt = db.prepare(`SELECT data FROM user_docs WHERE user_id = ? AND kind = 'appt'`).get(userId) as { data: string } | undefined;
-  return `{"terms":{${terms.join(',')}},"plans":{${plans.join(',')}},"pool":[${pool.join(',')}],"appt":${appt ? appt.data : 'null'}}`;
+  const prefs = db.prepare(`SELECT data FROM user_docs WHERE user_id = ? AND kind = 'prefs'`).get(userId) as { data: string } | undefined;
+  return `{"terms":{${terms.join(',')}},"plans":{${plans.join(',')}},"pool":[${pool.join(',')}],"appt":${appt ? appt.data : 'null'},"prefs":${prefs ? prefs.data : 'null'}}`;
 }
 
 class Conflict extends Error {}

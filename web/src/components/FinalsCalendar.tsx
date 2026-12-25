@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, type CSSProperties } from 'react';
 import { examDisplay, formatDisplay } from '@triton/shared';
 import {
   FINALS_GRID,
@@ -13,6 +13,8 @@ import {
 import { dateParts, shortHour } from '../lib/format';
 import type { FinalItem } from '../lib/plan';
 import { CourseBlock } from './CourseBlock';
+import { useGlass } from './skins/glass';
+import { SkinLayer } from './skins/SkinLayer';
 
 interface Props {
   finals: FinalItem[];
@@ -60,6 +62,7 @@ export function FinalsCalendar({
   }, [finals, cfg, examLabel]);
   const marks = useMemo(() => hourMarks(cfg), [cfg]);
   const height = gridHeightPx(cfg);
+  const glass = useGlass(variant === 'desktop');
 
   if (dates.length === 0) return null;
 
@@ -70,7 +73,8 @@ export function FinalsCalendar({
 
   return (
     <section
-      className={`fincal${variant !== 'desktop' ? ` cal--${variant}` : ''}`}
+      className={`fincal${variant !== 'desktop' ? ` cal--${variant}` : ''}${glass.className ? ` ${glass.className}` : ''}`}
+      style={glass.style}
       aria-label={ariaLabel}
     >
       <div className="cal-head">
@@ -105,7 +109,8 @@ export function FinalsCalendar({
           ))}
         </div>
 
-        <div className="cal-canvas" style={{ height }}>
+        {/* --day-cols: how many columns it holds, which in the Days view may run wider than it does */}
+        <div className="cal-canvas" style={{ height, '--day-cols': dates.length } as CSSProperties}>
           <div className="cal-cols" style={{ gridTemplateColumns: colTemplate }}>
             {dates.map((date) => {
               const wd = isoWeekday(date);
@@ -128,7 +133,10 @@ export function FinalsCalendar({
             ))}
           </div>
 
-          <div className="cal-cols" style={{ gridTemplateColumns: colTemplate }}>
+          {/* the seasonal scene: over the hour lines, under the blocks */}
+          <SkinLayer landmark />
+
+          <div className="cal-cols cal-cols--blocks" style={{ gridTemplateColumns: colTemplate }}>
             {dates.map((date) => (
               <div key={date} className="cal-col" style={{ position: 'relative' }}>
                 {byDate[date]?.map((block) => (

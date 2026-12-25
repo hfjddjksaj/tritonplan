@@ -1,0 +1,41 @@
+// The numbers of the seasonal look, and stored appearance preferences turned into the values the app uses.
+import type { UserPrefs } from '@triton/shared';
+import { toSkinPref, type SkinPref } from './calendar';
+
+export const ART_SCALE = 2; // CSS px per art px
+export const ART_MIN_W = 110, ART_MAX_W = 1600; // art px a scene is composed at
+export const BACKDROP_H = 196; // art px
+export const LAYER_OPACITY = { backdrop: 0.6, strip: 0.55, particles: 1, critter: 0.6 } as const;
+export const PARTICLES = { area: 18_000, min: 8, max: 90, gap: 44 } as const; // one per `area` CSS px², `gap` px apart
+// From blurMin up, a block's words stay above the design's readability line at every fill, over every skin.
+export const GLASS = { fill: 0.52, blur: 7, fillMin: 0.3, fillMax: 1, blurMin: 4, blurMax: 20 } as const;
+// % black mixed into a course block's text per unit of transparency.
+const INK = { text: 55, tag: 43 } as const;
+
+export interface Appearance { skin: SkinPref; glassFill: number; glassBlur: number; glassCustom: boolean }
+
+const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
+const round2 = (v: number) => Math.round(v * 100) / 100;
+
+/** Stored preferences made usable: an unusable value is the default, an out-of-range one is clamped. */
+export function readAppearance(prefs: UserPrefs | null | undefined): Appearance {
+  const { skin, glassFill, glassBlur } = prefs ?? {};
+  return {
+    skin: toSkinPref(skin),
+    glassFill: finite(glassFill) ? clamp(glassFill, GLASS.fillMin, GLASS.fillMax) : GLASS.fill,
+    glassBlur: finite(glassBlur) ? Math.round(clamp(glassBlur, GLASS.blurMin, GLASS.blurMax)) : GLASS.blur,
+    glassCustom: finite(glassFill) || finite(glassBlur),
+  };
+}
+
+/** How much black to mix into a course block's text at this fill: the clearer the glass, the darker the ink. */
+export function glassInk(fill: number): { text: number; tag: number } {
+  return { text: round2(INK.text * (1 - fill)), tag: round2(INK.tag * (1 - fill)) };
+}
+
+/** The width to compose a scene at, in art px, or null when the space is too narrow to draw one. */
+export function artWidth(cssWidth: number): number | null {
+  const width = Math.floor(cssWidth / ART_SCALE);
+  return width >= ART_MIN_W ? Math.min(width, ART_MAX_W) : null;
+}

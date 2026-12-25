@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { formatDisplay } from '@triton/shared';
 import {
   DEFAULT_GRID,
@@ -16,6 +16,9 @@ import {
 import { shortHour, todayWeekday, weekdayLong } from '../lib/format';
 import { CourseBlock } from './CourseBlock';
 import { Calendar } from './icons';
+import { CalendarFoot } from './skins/CalendarFoot';
+import { useGlass } from './skins/glass';
+import { SkinLayer } from './skins/SkinLayer';
 
 /** Current wall-clock time, refreshed once a minute (drives the now-line + today highlight). */
 function useNow(): Date {
@@ -59,6 +62,7 @@ export function CalendarGrid({
   const nowInWindow = nowOffsetMin >= 0 && nowOffsetMin <= gridTotalMinutes(cfg);
   const nowTop = nowOffsetMin * cfg.pxPerMinute;
   const scrollRef = useRef<HTMLDivElement>(null);
+  const glass = useGlass(variant === 'desktop');
 
   const colTemplate =
     variant === 'scroll' ? `repeat(${days.length}, var(--day-col-w))` : `repeat(${days.length}, 1fr)`;
@@ -82,6 +86,7 @@ export function CalendarGrid({
   if (instances.length === 0) {
     return (
       <div className="cal-wrap">
+        <SkinLayer landmark />
         <div className="empty">
           <Calendar size={40} className="empty__mark" strokeWidth={1.4} />
           <div className="empty__title">Your week is open</div>
@@ -95,7 +100,10 @@ export function CalendarGrid({
   }
 
   return (
-    <div className={`cal-wrap${variant !== 'desktop' ? ` cal--${variant}` : ''}`}>
+    <div
+      className={`cal-wrap${variant !== 'desktop' ? ` cal--${variant}` : ''}${glass.className ? ` ${glass.className}` : ''}`}
+      style={glass.style}
+    >
       <div className="cal-scroll" ref={scrollRef}>
         {/* Sticky header INSIDE the scroll container: it then shares the scrollbar
             gutter with the body, so header and body columns always align (classic
@@ -131,8 +139,8 @@ export function CalendarGrid({
             ))}
           </div>
 
-          {/* day canvas */}
-          <div className="cal-canvas" style={{ height }}>
+          {/* day canvas. --day-cols: how many columns it holds, which in the Days view run wider than it does */}
+          <div className="cal-canvas" style={{ height, '--day-cols': days.length } as CSSProperties}>
             {/* background columns */}
             <div className="cal-cols" style={{ gridTemplateColumns: colTemplate }}>
               {days.map((d) => (
@@ -163,8 +171,11 @@ export function CalendarGrid({
               ))}
             </div>
 
+            {/* the seasonal scene: over the hour lines, under the blocks */}
+            <SkinLayer landmark />
+
             {/* blocks, one absolutely-positioned lane grid per visible day */}
-            <div className="cal-cols" style={{ gridTemplateColumns: colTemplate }}>
+            <div className="cal-cols cal-cols--blocks" style={{ gridTemplateColumns: colTemplate }}>
               {days.map((d) => (
                 <div key={d} className="cal-col" style={{ position: 'relative' }}>
                   {byDay[d].map((block) => (
@@ -187,6 +198,7 @@ export function CalendarGrid({
           </div>
         </div>
       </div>
+      <CalendarFoot scroller={scrollRef} />
     </div>
   );
 }

@@ -36,6 +36,7 @@ test('puts read back with the versions the sync returned; versions are positive,
     plans: { p1: { version: v.plans.p1, termKey: 'FA26', data: [1] } },
     pool: [{ id: 'c1' }, { id: 'c2' }],
     appt: [],
+    prefs: null,
   });
   const v2 = ok(applyOps(db, u, [{ op: 'putPlan', planId: 'p1', termKey: 'SP27', baseVersion: v.plans.p1!, data: [2] }], T));
   expect(v2.plans.p1).toBeGreaterThan(v.plans.p1!);
@@ -76,7 +77,7 @@ test('a non-conflict error mid-batch rolls everything back, including the versio
     { op: 'putPlan', planId: 'p', termKey: 'FA26', baseVersion: 0, data: 1 },
     { op: 'putCourses', courses: [bad as never] },
   ], T)).toThrow();
-  expect(getSnapshot(db, u)).toEqual({ terms: {}, plans: {}, pool: [], appt: null });
+  expect(getSnapshot(db, u)).toEqual({ terms: {}, plans: {}, pool: [], appt: null, prefs: null });
   expect((db.prepare('SELECT version_seq FROM users WHERE id = ?').get(u) as { version_seq: number }).version_seq).toBe(0);
 });
 
@@ -90,7 +91,7 @@ test('__proto__ keys stay plain entries', () => {
 
 test('empty account: appt is null', () => {
   const { db, mk } = setup();
-  expect(getSnapshot(db, mk('a@ucsd.edu'))).toEqual({ terms: {}, plans: {}, pool: [], appt: null });
+  expect(getSnapshot(db, mk('a@ucsd.edu'))).toEqual({ terms: {}, plans: {}, pool: [], appt: null, prefs: null });
 });
 
 test('any conflict rolls back the whole batch and lists every conflict', () => {
@@ -158,7 +159,7 @@ test('users are fully isolated', () => {
     { op: 'putPlan', planId: 'p', termKey: 'FA26', baseVersion: 0, data: 'A' },
     { op: 'putCourses', courses: [course('c')] }, { op: 'putAppt', data: [] },
   ], T);
-  expect(getSnapshot(db, b)).toEqual({ terms: {}, plans: {}, pool: [], appt: null });
+  expect(getSnapshot(db, b)).toEqual({ terms: {}, plans: {}, pool: [], appt: null, prefs: null });
   // B's put with the same id creates B's own row at version 1; A's row is untouched.
   const vb = ok(applyOps(db, b, [{ op: 'putPlan', planId: 'p', termKey: 'FA26', baseVersion: 0, data: 'B' }], T)).plans.p!;
   expect(applyOps(db, b, [{ op: 'putPlan', planId: 'p', termKey: 'FA26', baseVersion: vb, data: 'B2' }, { op: 'deleteCourses', ids: ['c'] }, { op: 'deleteTerm', termKey: 'FA26', baseVersion: 1 }], T).ok).toBe(true);
@@ -250,7 +251,7 @@ test('an account that is already over the cap can shrink and delete, but not gro
 
 test('an empty account is this exact text', () => {
   const { db, mk } = setup();
-  expect(snapshotJson(db, mk('a@ucsd.edu'))).toBe('{"terms":{},"plans":{},"pool":[],"appt":null}');
+  expect(snapshotJson(db, mk('a@ucsd.edu'))).toBe('{"terms":{},"plans":{},"pool":[],"appt":null,"prefs":null}');
 });
 
 test('a stored doc goes into the answer as it is stored: reading an account never parses its docs', () => {
@@ -261,12 +262,14 @@ test('a stored doc goes into the answer as it is stored: reading an account neve
   const plan = '[ 1,2 ,3 ]';
   const pool = '{ "id" : "c1" }';
   const appt = '[ ]';
+  const prefs = '{ "skin" : "winter" }';
   db.prepare('INSERT INTO term_docs (user_id, term_key, version, data, updated_at) VALUES (?, ?, 7, ?, ?)').run(u, 'FA26', term, T);
   db.prepare('INSERT INTO plan_docs (user_id, plan_id, term_key, version, data, updated_at) VALUES (?, ?, ?, 9, ?, ?)').run(u, 'p1', 'FA26', plan, T);
   db.prepare('INSERT INTO pool_courses (user_id, course_id, data, updated_at) VALUES (?, ?, ?, ?)').run(u, 'c1', pool, T);
   db.prepare("INSERT INTO user_docs (user_id, kind, data, updated_at) VALUES (?, 'appt', ?, ?)").run(u, appt, T);
+  db.prepare("INSERT INTO user_docs (user_id, kind, data, updated_at) VALUES (?, 'prefs', ?, ?)").run(u, prefs, T);
   expect(snapshotJson(db, u)).toBe(
-    `{"terms":{"FA26":{"version":7,"data":${term}}},"plans":{"p1":{"version":9,"termKey":"FA26","data":${plan}}},"pool":[${pool}],"appt":${appt}}`,
+    `{"terms":{"FA26":{"version":7,"data":${term}}},"plans":{"p1":{"version":9,"termKey":"FA26","data":${plan}}},"pool":[${pool}],"appt":${appt},"prefs":${prefs}}`,
   );
 });
 
@@ -287,6 +290,7 @@ test('keys that need escaping, and several rows of each kind in key order, still
     plans: { a: { version: v.plans.a, termKey: 'B', data: 'x' }, 'z"p': { version: v.plans['z"p'], termKey: odd, data: null } },
     pool: [{ id: 'c1' }, { id: 'c2' }],
     appt: null,
+    prefs: null,
   });
   expect(Object.keys(getSnapshot(db, u).terms)).toEqual(['B', odd]);
 });

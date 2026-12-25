@@ -248,9 +248,10 @@ function SignInGate({ notice }: { notice?: string }) {
    */
   const refresh = useCallback(
     async (s: PlannerScreen, opts?: { force?: boolean }) => {
-      const { engine } = s.boot;
-      // Unsaved edits would be lost by a remount; they save first and the next visit compares.
-      if (busy.current || engine.hasPending()) return;
+      const { engine, prefs } = s.boot;
+      // Unsaved edits would be lost by a remount; they save first and the next visit compares. An unsaved setting
+      // survives one, but its save could finish while the GET is out, and the older answer would then be adopted.
+      if (busy.current || engine.hasPending() || prefs.hasPending()) return;
       if (!opts?.force && Date.now() - lastFresh.current < REFRESH_MIN_GAP_MS) return;
       busy.current = true;
       // A save that starts and finishes while the GET is out can make the answer older than our acks.
@@ -258,6 +259,11 @@ function SignInGate({ notice }: { notice?: string }) {
       const off = engine.subscribe(() => {
         saved = true;
       });
+      const prefsBefore = prefs.get();
+      const leaveAccount = () => {
+        engine.dispose();
+        prefs.dispose();
+      };
       try {
         let fresh: WebSnapshot;
         let me: Me | null;
@@ -266,7 +272,7 @@ function SignInGate({ notice }: { notice?: string }) {
           if (me === null) throw new UnauthorizedError();
         } catch (err) {
           if (err instanceof UnauthorizedError && alive.current && current.current === s) {
-            engine.dispose();
+            leaveAccount();
             dropAddressHash();
             show({ kind: 'signed-out' });
           }
@@ -276,14 +282,16 @@ function SignInGate({ notice }: { notice?: string }) {
         if (!alive.current || current.current !== s) return;
         if (me.email !== s.boot.me?.email) {
           // Another tab signed in as someone else: this page's state, unsaved edits included, is not theirs to keep.
-          engine.dispose();
+          leaveAccount();
           nav.reload();
           return;
         }
+        // Appearance needs no remount. One changed here while the GET was out is newer than the answer.
+        if (prefs.get() === prefsBefore) prefs.adopt(fresh.prefs ?? null);
         if (saved || engine.hasPending() || engine.matchesServer(fresh)) return;
         engine.dispose();
         dropAddressHash();
-        show({ kind: 'planner', boot: makeBoot(me, fresh), nonce: nonce.current++ });
+        show({ kind: 'planner', boot: makeBoot(me, fresh, undefined, undefined, prefs), nonce: nonce.current++ });
       } finally {
         off();
         busy.current = false;

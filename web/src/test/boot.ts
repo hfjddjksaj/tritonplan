@@ -1,13 +1,14 @@
 /**
  * A CloudBoot for tests: the real boot assembly and sync engine, talking to an
  * in-memory server that acks every put with a fresh version and records each
- * request in `sent`. Nothing reaches fetch.
+ * request in `sent` (appearance saves in `sentPrefs`). Nothing reaches fetch.
  */
-import type { ApptTimes, CourseOffering, SyncOp, SyncVersions } from '@triton/shared';
+import type { ApptTimes, CourseOffering, SyncOp, SyncVersions, UserPrefs } from '@triton/shared';
 import type { Me } from '../lib/cloud/api';
 import { makeBoot, type CloudBoot } from '../lib/cloud/boot';
 import type { SendResult } from '../lib/cloud/engine';
 import { splitTerms, type WebSnapshot } from '../lib/cloud/records';
+import type { PrefsPatch } from '../lib/skins/store';
 import type { TermsState } from '../lib/terms-state';
 
 export const TEST_ME: Me = { email: 'student@ucsd.edu', hasPassword: true, hasGoogle: false };
@@ -28,9 +29,10 @@ export function snapshotOf(terms?: TermsState, pool: CourseOffering[] = []): Web
 }
 
 export function makeTestBoot(
-  o: { terms?: TermsState; pool?: CourseOffering[]; appt?: ApptTimes[] } = {},
-): CloudBoot & { sent: SyncOp[][] } {
+  o: { terms?: TermsState; pool?: CourseOffering[]; appt?: ApptTimes[]; prefs?: UserPrefs } = {},
+): CloudBoot & { sent: SyncOp[][]; sentPrefs: PrefsPatch[] } {
   const sent: SyncOp[][] = [];
+  const sentPrefs: PrefsPatch[] = [];
   let counter = 1000;
   const send = async (ops: SyncOp[]): Promise<SendResult> => {
     sent.push(ops);
@@ -41,5 +43,10 @@ export function makeTestBoot(
     }
     return { ok: true, versions };
   };
-  return { ...makeBoot(TEST_ME, { ...snapshotOf(o.terms, o.pool), appt: o.appt ?? null }, send), sent };
+  const sendPrefs = async (patch: PrefsPatch): Promise<boolean> => {
+    sentPrefs.push(patch);
+    return true;
+  };
+  const snapshot = { ...snapshotOf(o.terms, o.pool), appt: o.appt ?? null, prefs: o.prefs ?? null };
+  return { ...makeBoot(TEST_ME, snapshot, send, sendPrefs), sent, sentPrefs };
 }

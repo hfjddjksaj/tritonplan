@@ -8,6 +8,7 @@ import { googleRoutes } from './auth/google-routes';
 import { dataRoutes } from './data/routes';
 import { shareRoutes } from './share/routes';
 import { calendarRoutes } from './calendar/routes';
+import { prefsRoutes } from './prefs/routes';
 import { rmpRoutes } from './rmp/routes';
 import { galleryRoutes } from './gallery/routes';
 import { createRateLimiter } from './http/rate-limit';
@@ -60,6 +61,7 @@ export function createApp(deps: Deps, ahead?: Mount): Hono<AppEnv> {
   app.route('/api', dataRoutes(deps, limiter));
   app.route('/api', shareRoutes(deps, limiter));
   app.route('/api', calendarRoutes(deps, limiter));
+  app.route('/api', prefsRoutes(deps, limiter));
   app.route('/api', rmpRoutes(deps, limiter));
   app.route('/api/gallery', galleryRoutes(deps, limiter));
 

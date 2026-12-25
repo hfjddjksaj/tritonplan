@@ -1807,6 +1807,104 @@ p {
   }
 }
 
+/* A MenuSelect under a field's label is as wide as a text box there. */
+.field > .msel {
+  max-width: none;
+}
+
+/* --- Slider: a caps label, a recessed track with a round thumb, the value in mono. Sliders under one another line up:
+   the label and the value each keep a column. --- */
+.slider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.slider .field__label {
+  flex: none;
+  min-width: 56px;
+  padding-top: 3px; /* capitals sit high in their line; this puts their middle on the track's */
+}
+.slider__value {
+  flex: none;
+  min-width: 34px;
+  font-size: 11.5px;
+  text-align: right;
+  color: var(--ink);
+}
+.slider__input {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  height: 24px; /* the thumb and its focus ring, and what a finger needs; the track alone is a thin thing to hit */
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+/* A rule for each browser's spelling: one it does not know would void a shared selector list. */
+.slider__input::-webkit-slider-runnable-track {
+  box-sizing: border-box;
+  height: 6px;
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+}
+.slider__input::-moz-range-track {
+  box-sizing: border-box;
+  height: 6px;
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+}
+.slider__input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  margin-top: -6px; /* centred on the track, from inside its border */
+  background: var(--surface);
+  border: 1px solid var(--text-faint);
+  border-radius: 50%;
+  box-shadow: var(--shadow-sm);
+  transition: border-color 0.14s ease;
+}
+.slider__input::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  background: var(--surface);
+  border: 1px solid var(--text-faint);
+  border-radius: 50%;
+  box-shadow: var(--shadow-sm);
+  transition: border-color 0.14s ease;
+}
+.slider__input:hover:not(:disabled):not(:focus)::-webkit-slider-thumb {
+  border-color: var(--text-muted);
+}
+.slider__input:hover:not(:disabled):not(:focus)::-moz-range-thumb {
+  border-color: var(--text-muted);
+}
+/* The text box's focus mark, on the thumb. The outline is for a forced palette, which drops the ring and gives this a
+   colour. */
+.slider__input:focus {
+  outline: 2px solid transparent;
+}
+.slider__input:focus::-webkit-slider-thumb {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 3px var(--gold-soft);
+}
+.slider__input:focus::-moz-range-thumb {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 3px var(--gold-soft);
+}
+.slider__input:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.slider__input:disabled + .slider__value {
+  color: var(--text-faint);
+}
+
 /* --- msg: an inline server answer or notice. --- */
 .msg {
   padding: 8px 10px;
@@ -2001,7 +2099,10 @@ p {
 
 /* ============================================================== calendar shell */
 .cal-wrap {
-  margin: 0 18px 18px;
+  /* From the edge of the pane to the card's inner edge: its margin and its 1px border. Phones have narrower sides
+     (below), and the same foot. */
+  --cal-inset: 19px;
+  margin: 0 calc(var(--cal-inset) - 1px) calc(var(--cal-inset) - 1px);
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
@@ -2068,8 +2169,10 @@ p {
   display: grid;
   grid-template-columns: var(--hour-gutter-w) 1fr;
   position: relative;
-  /* breathing room so the first/last hour labels (centered on their lines) aren't clipped */
-  padding: 9px 0 12px;
+  /* breathing room so the first/last hour labels (centered on their lines) aren't clipped; the room at the foot has
+     a name because the exam card's scene (skins.css) stands at the bottom of it */
+  --cal-grid-foot: 12px;
+  padding: 9px 0 var(--cal-grid-foot);
 }
 .cal-gutter {
   position: relative;
@@ -2906,6 +3009,10 @@ p {
   }
 }
 /* --------------------------------------------------------------- mobile shell */
+:root {
+  /* The bottom tab bar, its 1px top border included, without the safe area under it. */
+  --tabbar-h: 55px;
+}
 .tabbar {
   display: none;
 }
@@ -2961,6 +3068,7 @@ p {
     z-index: 35;
     display: grid;
     grid-template-columns: repeat(4, 1fr);
+    min-height: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); /* the buttons fill it: 46px each */
     background: var(--surface);
     border-top: 1px solid var(--line-strong);
     padding: 4px 6px calc(4px + env(safe-area-inset-bottom));
@@ -2970,7 +3078,6 @@ p {
     flex-direction: column;
     align-items: center;
     gap: 2px;
-    min-height: 46px;
     padding: 5px 0 3px;
     font-size: 10.5px;
     font-weight: 600;
@@ -3005,7 +3112,7 @@ p {
     padding-bottom: calc(70px + env(safe-area-inset-bottom));
   }
   .cal-grid {
-    padding-bottom: calc(70px + env(safe-area-inset-bottom));
+    --cal-grid-foot: calc(70px + env(safe-area-inset-bottom));
   }
   /* The bar covers the bottom of the rail: a card dragged down meets the
      autoscroll band above the bar, not under it. */

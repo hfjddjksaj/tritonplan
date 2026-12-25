@@ -2,17 +2,20 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { apiPost, fetchCalendar, type CalendarState, type Me } from '../lib/cloud/api';
 import { nav } from '../lib/nav';
 import { clearPendingMigration } from '../lib/migration';
+import { forgetLocalAppearance } from '../lib/skins/local';
 import { useClickAway } from '../hooks/useClickAway';
 import { BUG_REPORT_URL } from '../lib/brand';
-import { Bug, Calendar, ChevronDown, Download, External, Key, Link, SignOut, Trash, Unlink } from './icons';
+import { Bug, Calendar, ChevronDown, Download, External, Key, Link, Palette, SignOut, Trash, Unlink } from './icons';
 import { ShareFriendsDialog, type SharablePlan } from './share/ShareFriendsDialog';
 import { ChangePasswordDialog } from './ChangePasswordDialog';
 import { DeleteAccountDialog } from './DeleteAccountDialog';
 import { CalendarDialog, calendarNeedsPick, calendarRow } from './CalendarDialog';
+import { AppearanceDialog } from './skins/AppearanceDialog';
+import { useSkin } from './skins/SkinProvider';
 import type { TermsState } from '../lib/terms-state';
 import { failureText } from './auth/copy';
 
-type Dialog = 'password' | 'calendar' | 'share' | 'delete' | null;
+type Dialog = 'password' | 'calendar' | 'share' | 'appearance' | 'delete' | null;
 
 /** How long leaving the planner (sign-out, import) waits for unsaved edits to reach the account before going anyway. */
 const LEAVE_SAVE_MS = 3000;
@@ -30,7 +33,7 @@ export function AccountMenu({
   /** The plans of the term on screen, which New share offers. */
   sharePlans: SharablePlan[];
   onFlash: (msg: string) => void;
-  /** Sends unsaved edits now (the sync engine's flush). */
+  /** Sends unsaved edits and appearance settings now. */
   flush: () => Promise<void>;
 }) {
   // Local copy: disconnecting Google changes what the menu may offer, and the
@@ -39,6 +42,7 @@ export function AccountMenu({
   const [open, setOpen] = useState(false);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [cal, setCal] = useState<CalendarState | null>(null);
+  const canRestyle = useSkin()?.canEdit ?? false;
   const ref = useRef<HTMLDivElement>(null);
   useClickAway(open, ref, () => setOpen(false));
 
@@ -91,7 +95,9 @@ export function AccountMenu({
     // After logout an unsaved edit would go out and be refused.
     await saveBeforeLeaving();
     await apiPost('/api/auth/logout', {}); // a failed logout still leaves: the next load re-checks the session
-    clearPendingMigration(); // the old site's plans are this student's, not the next person's on a shared browser
+    // The old site's plans and the look are this student's, not the next person's on a shared browser.
+    clearPendingMigration();
+    forgetLocalAppearance();
     nav.assign('/');
   }
 
@@ -133,6 +139,11 @@ export function AccountMenu({
             <MenuRow icon={<Link size={13} />} onClick={choose(() => setDialog('share'))}>
               Share with friends
             </MenuRow>
+            {canRestyle && (
+              <MenuRow icon={<Palette size={13} />} onClick={choose(() => setDialog('appearance'))}>
+                Appearance
+              </MenuRow>
+            )}
             <div className="menu__div" role="separator" />
             <MenuRow icon={<Download size={13} />} onClick={choose(importBackup)}>
               Import from old TritonPlan
@@ -178,6 +189,7 @@ export function AccountMenu({
       {dialog === 'share' && (
         <ShareFriendsDialog plans={sharePlans} onClose={() => setDialog(null)} onCopied={onFlash} />
       )}
+      {dialog === 'appearance' && <AppearanceDialog onClose={() => setDialog(null)} />}
       {dialog === 'delete' && <DeleteAccountDialog me={me} onClose={() => setDialog(null)} />}
     </>
   );

@@ -14,6 +14,7 @@ import { PlannerBody, type CampusOpen } from './components/PlannerBody';
 import { TermSwitcher } from './components/TermSwitcher';
 import { Check } from './components/icons';
 import { TooltipLayer } from './components/Tooltip';
+import { SkinProvider } from './components/skins/SkinProvider';
 import { displayTermLabel, termKey } from './lib/terms';
 import { TermOpenBanner } from './components/TermOpenBanner';
 import type { CloudBoot } from './lib/cloud/boot';
@@ -22,6 +23,9 @@ import { installUnloadGuard } from './lib/cloud/engine';
 const noop = () => {};
 
 const OLD_LINK = 'That link is from an older version of TritonPlan and no longer opens.';
+const PREFS_NOT_SAVED = "Couldn't save your appearance settings. Try again.";
+/** Toasts that are not good news: no tick beside them. */
+const UNTICKED = new Set([OLD_LINK, PREFS_NOT_SAVED]);
 
 export default function App({
   boot,
@@ -49,6 +53,16 @@ export default function App({
   // Once per boot: Root remounts App with a new boot on refocus, and the old
   // engine's listeners must not outlive it.
   useEffect(() => installUnloadGuard(boot.engine), [boot.engine]);
+  useEffect(() => boot.prefs.onSaveFailed(() => flash(PREFS_NOT_SAVED)), [boot.prefs, flash]);
+  // The unload guard sends waiting plan edits as the page is hidden, which may be the last it hears; so does this.
+  useEffect(() => {
+    const onHidden = () => { if (document.visibilityState === 'hidden') void boot.prefs.flush(); };
+    document.addEventListener('visibilitychange', onHidden);
+    return () => document.removeEventListener('visibilitychange', onHidden);
+  }, [boot.prefs]);
+  const flushAll = useCallback(async () => {
+    await Promise.all([boot.engine.flush(), boot.prefs.flush()]);
+  }, [boot]);
 
   useEffect(() => {
     if (!toast) return;
@@ -65,76 +79,78 @@ export default function App({
   }, [ctl, flash]);
 
   return (
-    <div className={`app${isMobile ? ' app--mobile' : ''}`}>
-      <Topbar
-        termSlot={
-          <TermSwitcher
-            terms={ctl.termList}
-            activeKey={ctl.activeTermKey}
-            activeLabel={displayTermLabel(ctl.viewPlan.term)}
-            archived={ctl.archived}
-            onSwitch={ctl.switchTerm}
-            onCreate={ctl.createTerm}
-          />
-        }
-        units={ctl.units}
-        readOnly={ctl.readOnly || ctl.guest}
-        planSwitcher={
-          !ctl.guest && (
-          <PlanSwitcher
-            plans={ctl.plans.map((p) => ({ id: p.id, name: p.name, count: p.plan.entries.length }))}
-            activeId={ctl.activePlanId}
-            onSwitch={ctl.switchPlan}
-            onCreate={ctl.createNewPlan}
-            onRename={ctl.renamePlan}
-            onDuplicate={ctl.duplicatePlan}
-            onDelete={ctl.deletePlan}
-          />
-          )
-        }
-        apptSlot={<ApptCapsule appt={appt} term={ctl.viewPlan.term} />}
-        accountSlot={
-          // Signed out, the banner under the top bar carries the Sign in button.
-          boot.me && <AccountMenu me={boot.me} terms={ctl.termsState} sharePlans={ctl.plans} onFlash={flash} flush={boot.engine.flush} />
-        }
-        shareSlot={
-          // Into the calendar go the account's own plans: not signed out.
-          !ctl.guest && (
-            <ShareMenu
-              term={ctl.viewPlan.term}
+    <SkinProvider store={boot.prefs} seed={boot.seed}>
+      <div className={`app${isMobile ? ' app--mobile' : ''}`}>
+        <Topbar
+          termSlot={
+            <TermSwitcher
+              terms={ctl.termList}
+              activeKey={ctl.activeTermKey}
+              activeLabel={displayTermLabel(ctl.viewPlan.term)}
+              archived={ctl.archived}
+              onSwitch={ctl.switchTerm}
+              onCreate={ctl.createTerm}
+            />
+          }
+          units={ctl.units}
+          readOnly={ctl.readOnly || ctl.guest}
+          planSwitcher={
+            !ctl.guest && (
+            <PlanSwitcher
               plans={ctl.plans.map((p) => ({ id: p.id, name: p.name, count: p.plan.entries.length }))}
               activeId={ctl.activePlanId}
-              archived={ctl.archived}
-              flush={boot.engine.flush}
-              onFlash={flash}
+              onSwitch={ctl.switchPlan}
+              onCreate={ctl.createNewPlan}
+              onRename={ctl.renamePlan}
+              onDuplicate={ctl.duplicatePlan}
+              onDelete={ctl.deletePlan}
             />
-          )
-        }
-        onReset={handleReset}
-        onOpenMap={() => setCampus({})}
-      />
-      <SyncBanner engine={boot.engine} />
-      {/* For students upgrading from the old extension, who all have an account to sign in to. */}
-      {!ctl.guest && <ExtensionUpdateNote />}
-      {upcoming && !ctl.guest && !ctl.termsState.terms[termKey(upcoming)] && (
-        <TermOpenBanner
-          term={upcoming}
-          activeLabel={displayTermLabel(ctl.viewPlan.term)}
-          onCreate={() => ctl.createTerm(upcoming)}
+            )
+          }
+          apptSlot={<ApptCapsule appt={appt} term={ctl.viewPlan.term} />}
+          accountSlot={
+            // Signed out, the banner under the top bar carries the Sign in button.
+            boot.me && <AccountMenu me={boot.me} terms={ctl.termsState} sharePlans={ctl.plans} onFlash={flash} flush={flushAll} />
+          }
+          shareSlot={
+            // Into the calendar go the account's own plans: not signed out.
+            !ctl.guest && (
+              <ShareMenu
+                term={ctl.viewPlan.term}
+                plans={ctl.plans.map((p) => ({ id: p.id, name: p.name, count: p.plan.entries.length }))}
+                activeId={ctl.activePlanId}
+                archived={ctl.archived}
+                flush={boot.engine.flush}
+                onFlash={flash}
+              />
+            )
+          }
+          onReset={handleReset}
+          onOpenMap={() => setCampus({})}
         />
-      )}
-      {ctl.guest && <GuestBanner onSignIn={onSignIn} />}
-      <PlannerBody ctl={ctl} campus={campus} setCampus={setCampus} />
+        <SyncBanner engine={boot.engine} />
+        {/* For students upgrading from the old extension, who all have an account to sign in to. */}
+        {!ctl.guest && <ExtensionUpdateNote />}
+        {upcoming && !ctl.guest && !ctl.termsState.terms[termKey(upcoming)] && (
+          <TermOpenBanner
+            term={upcoming}
+            activeLabel={displayTermLabel(ctl.viewPlan.term)}
+            onCreate={() => ctl.createTerm(upcoming)}
+          />
+        )}
+        {ctl.guest && <GuestBanner onSignIn={onSignIn} />}
+        <PlannerBody ctl={ctl} campus={campus} setCampus={setCampus} />
 
-      {toast && (
-        <div className="toast" role="status">
-          {toast !== OLD_LINK && <Check size={16} className="toast__check" />} {toast}
-        </div>
-      )}
+        {toast && (
+          <div className="toast" role="status">
+            {!UNTICKED.has(toast) && <Check size={16} className="toast__check" />} {toast}
+          </div>
+        )}
 
-      {/* One bubble for the whole app — every `tip(...)` in the tree renders here.
-          Last, so it portals out from above everything else that mounted. */}
-      <TooltipLayer />
-    </div>
+        {/* One bubble for the whole app — every `tip(...)` in the tree renders here.
+            Last, so it portals out from above everything else that mounted. */}
+        <TooltipLayer />
+      </div>
+    </SkinProvider>
   );
 }

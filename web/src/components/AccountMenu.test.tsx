@@ -5,8 +5,12 @@ import { createRoot, type Root } from 'react-dom/client';
 import type { PlanState } from '@triton/shared';
 import type { Me } from '../lib/cloud/api';
 import { nav } from '../lib/nav';
+import { LOCAL_PREFS_KEY, resetLocalAppearanceForTests, SKIN_SEED_KEY } from '../lib/skins/local';
+import { fixedPrefsStore, type PrefsStore } from '../lib/skins/store';
 import type { TermsState } from '../lib/terms-state';
+import { makeTestBoot } from '../test/boot';
 import { AccountMenu } from './AccountMenu';
+import { SkinProvider } from './skins/SkinProvider';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -30,6 +34,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock);
   assign = vi.spyOn(nav, 'assign').mockImplementation(() => {});
   localStorage.clear();
+  resetLocalAppearanceForTests();
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -46,6 +51,14 @@ const both: Me = { email: 'Student@ucsd.edu', hasPassword: true, hasGoogle: true
 const noPlans: { id: string; name: string; plan: PlanState }[] = [];
 async function render(me: Me = both) {
   await act(async () => root.render(<AccountMenu me={me} terms={noTerms} sharePlans={noPlans} onFlash={flash} flush={flush} />));
+}
+/** The menu as the planner has it: inside a skin provider over these preferences. */
+async function renderWithSkins(store: PrefsStore) {
+  await act(async () => root.render(
+    <SkinProvider store={store} seed={7} now={() => new Date(2027, 0, 20)}>
+      <AccountMenu me={both} terms={noTerms} sharePlans={noPlans} onFlash={flash} flush={flush} />
+    </SkinProvider>,
+  ));
 }
 const q = (sel: string) => document.body.querySelector<HTMLElement>(sel);
 const buttons = () => [...document.body.querySelectorAll('button')].map((b) => b.textContent?.trim());
@@ -65,6 +78,12 @@ function type(sel: string, value: string) {
     el.dispatchEvent(new Event('input', { bubbles: true }));
   });
 }
+/** What a signed-in planner left in this browser for pages without an account. */
+function rememberAppearance() {
+  localStorage.setItem(LOCAL_PREFS_KEY, '{"skin":"off"}');
+  localStorage.setItem(SKIN_SEED_KEY, '7');
+}
+const rememberedAppearance = () => [localStorage.getItem(LOCAL_PREFS_KEY), localStorage.getItem(SKIN_SEED_KEY)];
 const bodies = (url: string) =>
   fetchMock.mock.calls.filter((c) => c[0] === url).map((c) => JSON.parse((c[1] as RequestInit).body as string));
 
@@ -172,6 +191,34 @@ describe('AccountMenu items', () => {
   });
 });
 
+describe('Appearance', () => {
+  it('opens Appearance from its row, under Share with friends', async () => {
+    await renderWithSkins(makeTestBoot().prefs);
+    await openMenu();
+    const rows = [...q('[role="menu"]')!.querySelectorAll('[role="menuitem"], [role="separator"]')].map((el) =>
+      el.getAttribute('role') === 'separator' ? '—' : el.textContent?.trim(),
+    );
+    expect(rows.slice(0, 5)).toEqual(['—', 'Calendar subscription', 'Share with friends', 'Appearance', '—']);
+    await click('Appearance');
+    expect(q('[role="menu"]')).toBeNull();
+    expect(q('[role="dialog"][aria-label="Appearance"]')).not.toBeNull();
+    await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
+    expect(q('[role="dialog"]')).toBeNull();
+  });
+
+  it('has no Appearance row without an editable skin provider', async () => {
+    await render();
+    await openMenu();
+    expect(buttons()).toContain('Share with friends');
+    expect(buttons()).not.toContain('Appearance');
+    act(() => root.render(null));
+    await renderWithSkins(fixedPrefsStore(null));
+    await openMenu();
+    expect(buttons()).toContain('Share with friends');
+    expect(buttons()).not.toContain('Appearance');
+  });
+});
+
 describe('sign out', () => {
   it('ends the session and leaves the page', async () => {
     answers['POST /api/auth/logout'] = () => json(200, { ok: true });
@@ -189,6 +236,15 @@ describe('sign out', () => {
     await openMenu();
     await click('Sign out');
     expect(localStorage.getItem(MIGRATION_PENDING_KEY)).toBeNull();
+  });
+
+  it('the next person on this browser does not get this student\'s appearance either', async () => {
+    rememberAppearance();
+    answers['POST /api/auth/logout'] = () => json(200, { ok: true });
+    await render();
+    await openMenu();
+    await click('Sign out');
+    expect(rememberedAppearance()).toEqual([null, null]);
   });
 
   it('saves pending edits before ending the session', async () => {
@@ -270,8 +326,9 @@ describe('delete account', () => {
     expect(assign).toHaveBeenCalledWith('/');
   });
 
-  it('a deleted account leaves no pending migration behind on this browser', async () => {
+  it('a deleted account leaves no pending migration or appearance behind on this browser', async () => {
     localStorage.setItem(MIGRATION_PENDING_KEY, '{"x":1}');
+    rememberAppearance();
     answers['DELETE /api/account'] = () => json(200, { ok: true });
     await render();
     await openMenu();
@@ -279,11 +336,13 @@ describe('delete account', () => {
     type('input[type="email"]', 'student@ucsd.edu');
     await click('Delete account');
     expect(localStorage.getItem(MIGRATION_PENDING_KEY)).toBeNull();
+    expect(rememberedAppearance()).toEqual([null, null]);
     expect(assign).toHaveBeenCalledWith('/');
   });
 
   it('a 400 shows the generic copy and stays', async () => {
     localStorage.setItem(MIGRATION_PENDING_KEY, '{"x":1}');
+    rememberAppearance();
     answers['DELETE /api/account'] = () => json(400, { error: 'confirm_mismatch' });
     await render();
     await openMenu();
@@ -293,6 +352,7 @@ describe('delete account', () => {
     expect(q('[role="alert"]')!.textContent).toBe('Something went wrong. Please try again.');
     expect(assign).not.toHaveBeenCalled();
     expect(localStorage.getItem(MIGRATION_PENDING_KEY)).toBe('{"x":1}'); // nothing was deleted, so nothing is cleared
+    expect(rememberedAppearance()).toEqual(['{"skin":"off"}', '7']);
   });
 
   it('Escape closes the dialog', async () => {

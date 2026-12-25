@@ -1,0 +1,533 @@
+/* Seasonal skins: where the decoration layer (components/skins/SkinLayer.tsx) sits in each host, how its pieces
+   move, the creature on the course cards (components/skins/SkinCritter.tsx), and the glass that course blocks turn
+   to over a scene. The pixel art brings its own colours. Loaded after app.css. */
+
+/* ================================================================= the layer */
+/* Fills its host and takes no press, its landmark aside. The scene stands on the layer's bottom edge, against the
+   right one: narrower or wider than the layer, it keeps its right end where it was. */
+.skinlayer {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: flex-end;
+  /* clip, never hidden: a hidden box is a scroll container, and a pinned scene would be pinned to it instead of
+     to the host's scroller. */
+  overflow: clip;
+  pointer-events: none;
+}
+/* One art pixel is two on screen, with hard edges. */
+.skinlayer canvas,
+.skincritter canvas {
+  display: block;
+  image-rendering: pixelated;
+}
+/* The ground strip's own box (sized inline): strip coordinates, doubled, are offsets inside it. */
+.skinlayer__scene {
+  position: relative;
+  flex: none;
+}
+.skinlayer__pics {
+  position: absolute;
+  inset: 0;
+  animation: skin-in 0.4s ease;
+}
+/* The far scenery rises behind the strip from the same bottom edge. */
+.skinlayer__back {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+}
+.skinlayer__strip {
+  position: absolute;
+  inset: 0;
+}
+.skinlayer__strip > [data-part] {
+  position: absolute;
+}
+/* The button over the landmark (placed inline). The picture is its face: the pointer and a tooltip tell it apart. */
+.skinlayer__mark {
+  position: absolute;
+  border: none;
+  background: none;
+  pointer-events: auto;
+}
+/* Particles cover the whole layer, and scroll with it where the scene does not. */
+.skinlayer__field {
+  position: absolute;
+  inset: 0;
+  animation: skin-in 0.4s ease;
+}
+.skinlayer__field > [data-mode] {
+  position: absolute;
+}
+@keyframes skin-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* A forced palette is for reading: no decoration at all, and nothing to preview. */
+@media (forced-colors: active) {
+  .skinlayer,
+  .skinpreview,
+  .skincritter {
+    display: none;
+  }
+}
+/* Paper gets the week alone: pictures would print, and the fills of the blocks over them would not. */
+@media print {
+  .skinlayer,
+  .skincritter {
+    display: none;
+  }
+}
+/* Where nothing can be clipped without becoming a scroll container (Safari before 16), the particles would lengthen
+   the host's scroll on their way in and out. */
+@supports not (overflow: clip) {
+  .skinlayer {
+    display: none;
+  }
+}
+
+/* ==================================================================== motion */
+/* Only transforms and opacity move, and only on real elements. A piece brings its timing, and the distance it
+   travels, as custom properties on its own element; the paths and the beats are the ones on the approved boards. */
+
+/* -- particles: the fall is the outer element's, the sideways drift its canvas's */
+.skinlayer__field > [data-mode='fall'] {
+  animation: skin-fall var(--skin-dur) linear var(--skin-delay) infinite;
+}
+.skinlayer__field > [data-mode='fall'] > canvas {
+  animation: skin-drift var(--skin-sway) ease-in-out var(--skin-sway-delay) infinite alternate;
+}
+.skinlayer__field > [data-mode='twinkle'] {
+  animation: skin-twinkle var(--skin-sway) ease-in-out var(--skin-sway-delay) infinite alternate;
+}
+/* From 4% above the field to 4% below it, counted from where the speck rests (--skin-y percent of the way down).
+   lib/skins/field.ts works out from the same travel how late a speck must start to be at its place. */
+@keyframes skin-fall {
+  from {
+    transform: translateY(calc((-4 - var(--skin-y)) * var(--skin-field-h) / 100));
+  }
+  to {
+    transform: translateY(calc((104 - var(--skin-y)) * var(--skin-field-h) / 100));
+  }
+}
+@keyframes skin-drift {
+  from {
+    transform: translateX(-6px);
+  }
+  to {
+    transform: translateX(6px);
+  }
+}
+@keyframes skin-twinkle {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.15;
+  }
+}
+
+/* -- pieces on the strip */
+.skinlayer__strip > [data-part='sway'][data-amp='1'] {
+  animation: skin-sway1 var(--skin-dur) step-end var(--skin-delay) infinite;
+}
+.skinlayer__strip > [data-part='sway'][data-amp='2'] {
+  animation: skin-sway2 var(--skin-dur) step-end var(--skin-delay) infinite;
+}
+.skinlayer__strip > [data-part='hop'] {
+  animation: skin-hop var(--skin-dur) ease-out var(--skin-delay) infinite;
+}
+.skinlayer__strip > [data-part='bob'] {
+  animation: skin-bob var(--skin-dur) step-end var(--skin-delay) infinite;
+}
+.skinlayer__strip > [data-part='pace'] {
+  animation: skin-pace var(--skin-dur) step-end var(--skin-delay) infinite;
+}
+.skinlayer__strip > [data-part='blink'] {
+  animation: skin-twinkle var(--skin-dur) ease-in-out var(--skin-delay) infinite alternate;
+}
+/* One drawing of a loop of three; its place in the loop is its delay. */
+.skinlayer__strip > [data-part='frame'][data-frames='3'] {
+  animation: skin-frame3 var(--skin-dur) step-end var(--skin-delay) infinite;
+}
+/* A drop sits at the top left of the box it falls through (--skin-span-x by --skin-span-y). Still, it lies where
+   it lands. */
+.skinlayer__strip > [data-part='drop'] {
+  transform: translate(calc(var(--skin-span-x) * 0.4), var(--skin-span-y));
+  animation: skin-drop var(--skin-dur) linear var(--skin-delay) infinite;
+}
+/* A puff sits at the top left of the box it climbs through, from the bottom right corner to this one. Still, it
+   hangs --skin-rest of the way back down, fainter the higher it is. */
+.skinlayer__strip > [data-part='puff'] {
+  transform: translate(calc(var(--skin-span-x) * var(--skin-rest)), calc(var(--skin-span-y) * var(--skin-rest)));
+  opacity: calc(0.2 + var(--skin-rest) * 0.6);
+  animation: skin-puff var(--skin-dur) linear var(--skin-delay) infinite;
+}
+
+@keyframes skin-sway1 {
+  0% {
+    transform: translateX(-1px);
+  }
+  30% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(1px);
+  }
+  80% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-1px);
+  }
+}
+@keyframes skin-sway2 {
+  0% {
+    transform: translateX(-2px);
+  }
+  20% {
+    transform: translateX(-1px);
+  }
+  30% {
+    transform: translateX(0);
+  }
+  40% {
+    transform: translateX(1px);
+  }
+  50% {
+    transform: translateX(2px);
+  }
+  70% {
+    transform: translateX(1px);
+  }
+  80% {
+    transform: translateX(0);
+  }
+  90% {
+    transform: translateX(-1px);
+  }
+  100% {
+    transform: translateX(-2px);
+  }
+}
+/* Fades in where it let go, swings down in four strokes, lies on the ground, fades out. */
+@keyframes skin-drop {
+  0% {
+    transform: translate(0, 0);
+    opacity: 0;
+  }
+  3% {
+    transform: translate(0, 0);
+    opacity: 1;
+  }
+  11% {
+    transform: translate(calc(var(--skin-span-x) * 0.7), calc(var(--skin-span-y) * 0.26));
+    opacity: 1;
+  }
+  19% {
+    transform: translate(calc(var(--skin-span-x) * 0.15), calc(var(--skin-span-y) * 0.5));
+    opacity: 1;
+  }
+  27% {
+    transform: translate(calc(var(--skin-span-x) * 0.85), calc(var(--skin-span-y) * 0.76));
+    opacity: 1;
+  }
+  34% {
+    transform: translate(calc(var(--skin-span-x) * 0.4), var(--skin-span-y));
+    opacity: 1;
+  }
+  88% {
+    transform: translate(calc(var(--skin-span-x) * 0.4), var(--skin-span-y));
+    opacity: 1;
+  }
+  100% {
+    transform: translate(calc(var(--skin-span-x) * 0.4), var(--skin-span-y));
+    opacity: 0;
+  }
+}
+/* Climbs corner to corner, swelling and thinning out. */
+@keyframes skin-puff {
+  0% {
+    transform: translate(var(--skin-span-x), var(--skin-span-y)) scale(0.6);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate(0, 0) scale(1.6);
+    opacity: 0;
+  }
+}
+@keyframes skin-hop {
+  0% {
+    transform: translateY(0);
+  }
+  3% {
+    transform: translateY(-4px);
+  }
+  6% {
+    transform: translateY(0);
+  }
+  9% {
+    transform: translateY(-3px);
+  }
+  12% {
+    transform: translateY(0);
+  }
+  100% {
+    transform: translateY(0);
+  }
+}
+@keyframes skin-bob {
+  0% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(2px);
+  }
+  100% {
+    transform: translateY(0);
+  }
+}
+@keyframes skin-pace {
+  0% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(4px);
+  }
+  40% {
+    transform: translateX(8px);
+  }
+  60% {
+    transform: translateX(4px);
+  }
+  80% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(0);
+  }
+}
+@keyframes skin-frame3 {
+  0% {
+    opacity: 1;
+  }
+  33.334% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* The global rule in app.css only cuts an animation short, which would leave every loop on its last frame. Here
+   each piece stands in its rest pose instead: a dropped piece on the ground, a puff part of the way up, the first
+   drawing of a loop, every speck where it was scattered. The creature on the course cards is simply there, with no
+   fading in; SkinCritter.tsx keeps it from walking. */
+@media (prefers-reduced-motion: reduce) {
+  .skinlayer__pics,
+  .skinlayer__field,
+  .skinlayer__field *,
+  .skinlayer__strip *,
+  .skincritter canvas {
+    animation: none !important;
+  }
+}
+
+/* =============================================================== the creature */
+/* A layer over the course cards, laid on them by their own list (.rail__cards, which is its containing block). Last
+   in that list and with no z-index of its own, it lies over the cards and under everything that has one: dialogs,
+   menus, tooltips, a card in the hand. It takes no press: every button, link and grip under it keeps its own. The
+   creature is placed from the layer's top left corner, and SkinCritter.tsx moves it; the picture inside takes the
+   bob of its walk. */
+.skincritter {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.skincritter__body {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+/* Each time it turns up, here or on another card. */
+.skincritter canvas {
+  animation: skin-in 0.4s ease;
+}
+/* Not while a card is in the hand: the list is folding and unfolding under it. */
+.rail__cards[data-dragging] > .skincritter {
+  visibility: hidden;
+}
+
+/* ================================================================== the hosts */
+/* Phones: the tab bar lies over the foot of the week's card. How far up inside the card it reaches, for a scene that
+   has to stop at the bar's top edge. */
+@media (max-width: 760px) {
+  .cal-wrap {
+    --cal-covered: calc(var(--tabbar-h) + env(safe-area-inset-bottom) - var(--cal-inset));
+  }
+}
+
+/* -- the block columns of a calendar lie over the whole scene: a press goes through their empty parts to the landmark,
+      and a block standing over it takes its own */
+.skinlayer + .cal-cols--blocks {
+  pointer-events: none;
+}
+.skinlayer + .cal-cols--blocks .block {
+  pointer-events: auto;
+}
+
+/* -- the week calendar */
+/* The scene rides the bottom edge of what the calendar shows; the grid, and the particles with it, scroll past. */
+.cal-scroll .skinlayer__scene {
+  position: sticky;
+  bottom: var(--cal-covered, 0px);
+}
+/* The calendar goes on a little under its day canvas: to the end of the scroll (the last hour label hangs out of
+   the grid) or, where the card is taller than the grid, to the card's bottom edge. CalendarFoot measures how far
+   (--cal-foot) and the layer runs on by exactly that: the scene stands on the card's inner edge at the end of the
+   scroll and in a tall window alike, and the scroll is no longer than without a skin. */
+.cal-scroll .skinlayer {
+  bottom: calc(-1 * var(--cal-foot, 0px));
+}
+
+/* -- the empty week: the layer fills the card, under the message */
+.cal-wrap {
+  position: relative;
+}
+.cal-wrap > .skinlayer {
+  bottom: var(--cal-covered, 0px);
+}
+/* The message keeps the contrast it has on a bare card: it stands in mist, the card's own colour, solid behind the
+   words and gone a little way out from them. A box blurred by --mist is solid again 2.5 times that far inside its
+   edge, so it reaches that much further than the message. */
+.cal-wrap > .skinlayer + .empty {
+  position: relative;
+  isolation: isolate; /* keeps the mist, which is under the words, over the scene */
+  pointer-events: none; /* as tall as the card, with nothing in it to press: the landmark is behind it */
+}
+.cal-wrap > .skinlayer + .empty::before {
+  --mist: 16px;
+  content: '';
+  position: absolute;
+  z-index: -1;
+  grid-area: 1 / 1 / 4 / 2; /* the rows of the message (icon, title, text), wherever they come to stand */
+  inset: calc(-2.5 * var(--mist));
+  border-radius: calc(2.5 * var(--mist));
+  background: var(--surface);
+  filter: blur(var(--mist));
+}
+@media (forced-colors: active) {
+  .cal-wrap > .skinlayer + .empty::before {
+    content: none; /* no scene to stand out from */
+  }
+}
+
+/* -- the exam calendars: the card scrolls with its page, so the scene simply stands at the card's bottom, over the
+      room its grid leaves under the day canvas */
+.fincal .skinlayer {
+  bottom: calc(-1 * var(--cal-grid-foot));
+}
+
+/* -- Days view, of the week and of the exams: the day columns may run wider than the canvas that holds them. The
+      layer takes the wider of the two, so the scene is composed for all of the days and slides sideways with them. */
+.cal--scroll .skinlayer {
+  right: auto;
+  width: max(100%, calc(var(--day-cols) * var(--day-col-w)));
+}
+
+/* -- the full-page sign-in card: the layer fills the page behind it */
+.auth {
+  position: relative;
+}
+.auth > .auth__card {
+  position: relative;
+}
+
+/* -- the Appearance dialog, and its preview: a small window on the foot of the scene, not to be pressed */
+.skindlg {
+  width: min(400px, calc(100vw - 40px));
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
+}
+.skinpreview {
+  position: relative;
+  height: 170px;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  pointer-events: none;
+}
+
+/* ============================================================= glass blocks */
+/* While a skin shows, the course blocks of a desktop calendar let a blurred view of it through. The calendar brings
+   the student's settings (components/skins/glass.ts): --glass-fill, how solid a block's own colour stays; its blur,
+   as a class; and --glass-ink and --glass-tag, how much black goes into its words, so that they stay above the
+   design's readability line. It has them as soon as a skin is chosen; its blocks turn to glass once the scene is
+   drawn in it, and are solid for as long as the art is on its way or cannot be had. See-through without the blur would
+   be unreadable, so a browser that lacks any part of this keeps the blocks of app.css. So does a full section
+   everywhere: its grey is the message. */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and (color: color-mix(in srgb, red, blue)) and selector(:has(*)) {
+  .glass:has(.skinlayer__scene) .block:not(.block--full) {
+    --rim: inset 0 1px 0 rgba(255, 255, 255, 0.7), inset 0 0 0 1px rgba(255, 255, 255, 0.3);
+    background: color-mix(in srgb, var(--b-fill) var(--glass-fill), transparent);
+    box-shadow: var(--rim);
+  }
+  /* One rule for each blur the student can choose, with the number written out. Some Safaris (18 and later on macOS
+     14, by the reports) drop a backdrop-filter that has var() anywhere in it, and @supports cannot tell: the blocks
+     would be see-through and not blurred. WebKit bugs 289800 and 297620. */
+  .glass--b4:has(.skinlayer__scene) .block:not(.block--full) { -webkit-backdrop-filter: blur(4px) saturate(1.2); backdrop-filter: blur(4px) saturate(1.2); }
+  .glass--b5:has(.skinlayer__scene) .block:not(.block--full) { -webkit-backdrop-filter: blur(5px) saturate(1.2); backdrop-filter: blur(5px) saturate(1.2); }
+  .glass--b6:has(.skinlayer__scene) .block:not(.block--full) { -webkit-backdrop-filter: blur(6px) saturate(1.2); backdrop-filter: blur(6px) saturate(1.2); }
+  .glass--b7:has(.skinlayer__scene) .block:not(.block--full) { -webkit-backdrop-filter: blur(7px) saturate(1.2); backdrop-filter: blur(7px) saturate(1.2); }
+  .glass--b8:has(.skinlayer__scene) .block:not(.block--full) { -webkit-backdrop-filter: blur(8px) saturate(1.2); backdrop-filter: blur(8px) saturate(1.2); }
+  .glass--b9:has(.skinlayer__scene) .block:not(.block--full) { -webkit-backdrop-filter: blur(9px) saturate(1.2); backdrop-filter: blur(9px) saturate(1.2); }
+  .glass--b10:has(.skinlayer__scene) .block:not(.block--full) { -webkit-backdrop-filter: blur(10px) saturate(1.2); backdrop-filter: blur(10px) saturate(1.2); }
+  .glass--b11:has(.skinlayer__scene) .block:not(.block--full) { -webkit-backdrop-filter: blur(11px) saturate(1.2); backdrop-filter: blur(11px) saturate(1.2); }
+  .glass--b12:has(.skinlayer__scene) .block:not(.block--full) { -webkit-backdrop-filter: blur(12px) saturate(1.2); backdrop-filter: blur(12px) saturate(1.2); }
+  .glass--b13:has(.skinlayer__scene) .block:not(.block--full) { -webkit-backdrop-filter: blur(13px) saturate(1.2); backdrop-filter: blur(13px) saturate(1.2); }
+  .glass--b14:has(.skinlayer__scene) .block:not(.block--full) { -webkit-backdrop-filter: blur(14px) saturate(1.2); backdrop-filter: blur(14px) saturate(1.2); }
+  .glass--b15:has(.skinlayer__scene) .block:not(.block--full) { -webkit-backdrop-filter: blur(15px) saturate(1.2); backdrop-filter: blur(15px) saturate(1.2); }
+  .glass--b16:has(.skinlayer__scene) .block:not(.block--full) { -webkit-backdrop-filter: blur(16px) saturate(1.2); backdrop-filter: blur(16px) saturate(1.2); }
+  .glass--b17:has(.skinlayer__scene) .block:not(.block--full) { -webkit-backdrop-filter: blur(17px) saturate(1.2); backdrop-filter: blur(17px) saturate(1.2); }
+  .glass--b18:has(.skinlayer__scene) .block:not(.block--full) { -webkit-backdrop-filter: blur(18px) saturate(1.2); backdrop-filter: blur(18px) saturate(1.2); }
+  .glass--b19:has(.skinlayer__scene) .block:not(.block--full) { -webkit-backdrop-filter: blur(19px) saturate(1.2); backdrop-filter: blur(19px) saturate(1.2); }
+  .glass--b20:has(.skinlayer__scene) .block:not(.block--full) { -webkit-backdrop-filter: blur(20px) saturate(1.2); backdrop-filter: blur(20px) saturate(1.2); }
+  /* The two shadows a block has in app.css, beside the rim. The rim comes first in each: lists of shadows blend into
+     one another only while they agree from the start, and a hovered block's shadow fades in. */
+  .glass:has(.skinlayer__scene) .block--conflict:not(.block--full) {
+    box-shadow: var(--rim), 0 0 0 2px var(--conflict);
+  }
+  .glass:has(.skinlayer__scene) .block:not(.block--full):hover {
+    box-shadow: var(--rim), var(--shadow-md);
+  }
+  .glass:has(.skinlayer__scene) .block:not(.block--full) :is(.block__code, .block__time, .block__loc, .block__instr) {
+    color: color-mix(in srgb, var(--b-text), black var(--glass-ink));
+  }
+  .glass:has(.skinlayer__scene) .block:not(.block--full) .block__type {
+    color: color-mix(in srgb, var(--b-spine), black var(--glass-tag));
+  }
+
+  /* On paper, and for who asks for less transparency, more contrast or a palette of their own: solid blocks again. */
+  @media print, (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+    .glass {
+      /* !important: over the calendar's inline ones */
+      --glass-fill: 100% !important;
+      --glass-ink: 0% !important;
+      --glass-tag: 0% !important;
+    }
+    .glass:has(.skinlayer__scene) .block:not(.block--full) {
+      --rim: 0 0 transparent;
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
+}
