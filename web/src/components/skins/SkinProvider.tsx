@@ -1,0 +1,68 @@
+// The one place a component asks which skin is on screen, how clear the glass is, and whether the student may
+// change either.
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { AVAILABLE } from '../../lib/skins/art';
+import { resolveSkin, type SkinId } from '../../lib/skins/calendar';
+import { glassInk, readAppearance, type Appearance } from '../../lib/skins/look';
+import type { PrefsPatch, PrefsStore } from '../../lib/skins/store';
+
+export interface SkinState {
+  /** What is drawn now; null: nothing. */
+  skin: SkinId | null;
+  appearance: Appearance;
+  /** Course blocks are see-through when `on`: there is a picture behind them and `fill` is under 1. */
+  glass: { on: boolean; fill: number; blur: number; ink: { text: number; tag: number } };
+  seed: number;
+  canEdit: boolean;
+  setPrefs(patch: PrefsPatch): void;
+}
+
+const SkinContext = createContext<SkinState | null>(null);
+
+const wallClock = () => new Date();
+
+export function SkinProvider({ store, seed, now = wallClock, children }: {
+  store: PrefsStore;
+  seed: number;
+  now?: () => Date;
+  children: ReactNode;
+}) {
+  const prefs = useSyncExternalStore(store.subscribe, store.get);
+  const appearance = useMemo(() => readAppearance(prefs), [prefs]);
+
+  // The date is read on every render; a tick renders again when it may have changed under an open page.
+  const [tick, setTick] = useState(0);
+  const lookAgain = useCallback(() => setTick((n) => n + 1), []);
+  useEffect(() => {
+    const at = now();
+    const midnight = new Date(at.getFullYear(), at.getMonth(), at.getDate() + 1);
+    const timer = setTimeout(lookAgain, midnight.getTime() - at.getTime());
+    return () => clearTimeout(timer);
+  }, [tick, now, lookAgain]);
+  // A sleeping machine or a throttled tab can be late for midnight.
+  useEffect(() => {
+    const onVisible = () => { if (document.visibilityState === 'visible') lookAgain(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [lookAgain]);
+
+  const skin = resolveSkin(appearance.skin, now(), AVAILABLE);
+  const setPrefs = useCallback((patch: PrefsPatch) => store.set(patch), [store]);
+  const state = useMemo<SkinState>(() => {
+    const { glassFill: fill, glassBlur: blur } = appearance;
+    return {
+      skin,
+      appearance,
+      glass: { on: skin !== null && fill < 1, fill, blur, ink: glassInk(fill) },
+      seed,
+      canEdit: store.canEdit,
+      setPrefs,
+    };
+  }, [skin, appearance, seed, store, setPrefs]);
+
+  return <SkinContext.Provider value={state}>{children}</SkinContext.Provider>;
+}
+
+export function useSkin(): SkinState | null {
+  return useContext(SkinContext);
+}
