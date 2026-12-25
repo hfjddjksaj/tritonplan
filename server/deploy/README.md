@@ -156,34 +156,116 @@ reads if present). Set it up once the Tencent COS bucket exists; cutover does
 not wait for it.
 
 Gallery files are not backed up. The database backup holds their labels (course,
-quarter, instructors, state), not the pages. After a lost disk or a restore the
-files that are gone have to be uploaded again.
+quarter, instructors, state), not the pages. After a lost disk they have to be
+uploaded again: at its start the server takes every file whose pages are gone out
+of the listing.
 
 ### Restore from a backup
 
+The backup does not know what was decided in the gallery after it was made: what
+you have hidden or blocked since would be shown again. So keep the old database,
+leave the gallery off, and carry the gallery over from the old one first.
+
+Step 1. Put the old database aside and the backup in its place, with the gallery
+off. The planner is back after this step.
+
 ```sh
 systemctl stop tritonplan
-cp /srv/tritonplan/backups/tritonplan-<date>.db /srv/tritonplan/data/tritonplan.db
-rm -f /srv/tritonplan/data/tritonplan.db-wal /srv/tritonplan/data/tritonplan.db-shm
-chown tritonplan:tritonplan /srv/tritonplan/data/tritonplan.db
-chmod 640 /srv/tritonplan/data/tritonplan.db
+cd /srv/tritonplan/data
+mv tritonplan.db old-tritonplan.db
+[ ! -e tritonplan.db-wal ] || mv tritonplan.db-wal old-tritonplan.db-wal
+rm -f tritonplan.db-shm
+cp /srv/tritonplan/backups/tritonplan-<date>.db tritonplan.db
+chown tritonplan:tritonplan tritonplan.db
+chmod 640 tritonplan.db
+sed -i 's/^TP_GALLERY=.*/TP_GALLERY=off/' /etc/tritonplan/env
 systemctl start tritonplan
 curl -fsS http://127.0.0.1:8787/api/health
 ```
 
-Stale `-wal`/`-shm` files must go, or SQLite would replay old journal pages
-over the restored file.
+No `-wal` or `-shm` file of the old database may stay beside the restored one:
+SQLite would replay its pages over it.
 
-A restore also costs gallery files: those uploaded since that backup have no row
-in the restored database, so they are deleted within an hour of the start. If
-they matter, copy them aside before you start the service:
-`cp -a /srv/tritonplan/data/gallery /root/gallery-aside` (check `df -h /` first).
-Delete that copy (`rm -rf /root/gallery-aside`) as soon as you have taken from it
-what you need: nothing the gallery deletes later is deleted there. It must hold
-nothing that "Suspected sexual images of minors" below is about, so leave the
-directory of such a file, `gallery/<id>`, out of it. If that file is newer than
-the backup, the restored server would delete it: then set `TP_GALLERY=off` before
-you start the service, and leave it so until the matter is settled.
+Step 2. Carry the gallery over: all files with their state, names, fingerprints
+and reports, and the bans. All, and not only what was taken down, because the
+rows refer to each other and the files on the disk are those of the old database.
+
+```sh
+runuser -u tritonplan -- sqlite3 -bail /srv/tritonplan/data/tritonplan.db <<'SQL'
+ATTACH '/srv/tritonplan/data/old-tritonplan.db' AS old;
+PRAGMA foreign_keys = ON;
+BEGIN IMMEDIATE;
+PRAGMA defer_foreign_keys = ON;
+DELETE FROM main.gallery_files;
+INSERT INTO main.gallery_files SELECT * FROM old.gallery_files;
+UPDATE main.gallery_files SET uploader_id = NULL WHERE uploader_id NOT IN (SELECT id FROM main.users);
+INSERT INTO main.gallery_instructors SELECT * FROM old.gallery_instructors;
+INSERT INTO main.gallery_prints SELECT * FROM old.gallery_prints;
+INSERT INTO main.gallery_reports SELECT * FROM old.gallery_reports;
+INSERT OR IGNORE INTO main.gallery_banned SELECT * FROM old.gallery_banned;
+COMMIT;
+SELECT state, count(*) FROM main.gallery_files GROUP BY state;
+SQL
+```
+
+It prints the number of files in each state. After an error nothing has
+changed: go on with "When the old database cannot be read" below.
+
+Step 3. Turn the gallery on, look at the site, and delete the old database. It
+holds everybody's accounts, and no copy of them may be kept for over 14 days.
+
+```sh
+sed -i 's/^TP_GALLERY=.*/TP_GALLERY=on/' /etc/tritonplan/env
+systemctl restart tritonplan
+journalctl -u tritonplan -n 20
+rm -f /srv/tritonplan/data/old-tritonplan.db*
+```
+
+#### When the old database cannot be read
+
+Leave the gallery off until you have been through this. All that was taken down
+since the backup is `shown` in it, and the bans since are lost.
+
+See what would be listed:
+
+```sh
+runuser -u tritonplan -- sqlite3 /srv/tritonplan/data/tritonplan.db \
+  "SELECT id, course, quarter, kind, title FROM gallery_files WHERE state = 'shown' ORDER BY course, quarter"
+```
+
+Go through your mail since the day of the backup: the reports (the file's id is
+the end of the link), requests that reached you otherwise, and what you took
+down on your own. Hide each of these files:
+
+```sh
+id=<id>
+runuser -u tritonplan -- sqlite3 /srv/tritonplan/data/tritonplan.db \
+  "UPDATE gallery_files SET state = 'hidden', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+   WHERE id = '$id' AND state IN ('shown', 'held', 'asking', 'checking'); SELECT changes()"
+```
+
+`1`: only you can open it now, and copies of it wait for you. That also holds
+for one whose pages were deleted when it was blocked; `block` it again once the
+gallery is on. `0`: the backup does not have it to show. If the document is sent
+again, it goes through the review like a new one, so `block` it then.
+
+Files uploaded since the backup have no row in it, and are deleted within an
+hour after the gallery is on. If they matter, copy them aside first (check
+`df -h /`). The copy must hold nothing that "Suspected sexual images of minors"
+below is about, so leave out the directory of each such file:
+
+```sh
+mkdir /root/gallery-aside
+tar -C /srv/tritonplan/data -cf - --exclude='gallery/<id>' gallery | tar -C /root/gallery-aside -xf -
+```
+
+Delete the copy (`rm -rf /root/gallery-aside`) as soon as you have taken from it
+what you need: nothing the gallery deletes later is deleted there.
+
+If a file that section is about is newer than the backup, the server would delete
+it too: leave the gallery off until the matter is settled.
+
+Then turn the gallery on as in step 3.
 
 ### Restore drill (do it for real, then record the result in PROGRESS.md)
 

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi, type MockInstance } from 'vitest';
@@ -6,6 +6,7 @@ import { createApp, type Deps } from '../app';
 import { createSession } from '../auth/sessions';
 import { sha256Hex } from '../auth/tokens';
 import { createUser } from '../auth/users';
+import { openDb, type Db } from '../db/db';
 import { testDeps } from '../test-helpers';
 import { galleryFiles } from './files';
 import { sweep, tick } from './pipeline';
@@ -47,7 +48,10 @@ interface Ask {
   origin?: string;
 }
 
-function setup(over: Partial<Deps> = {}) {
+type People = readonly [me: Who, reader: Who, owner: Who];
+
+/** With `people`, on a database that has them already. */
+function setup(over: Partial<Deps> = {}, people?: People) {
   const clock = { t: start };
   const base = testDeps();
   const filesDir = join(dir, 'files');
@@ -64,7 +68,7 @@ function setup(over: Partial<Deps> = {}) {
     const { id } = createUser(db, { email, verified: true }, clock.t);
     return { id, email, cookie: `tp_session=${createSession(db, id, clock.t)}` };
   };
-  const [me, reader, owner] = [signIn('me@ucsd.edu'), signIn('reader@ucsd.edu'), signIn('owner@ucsd.edu')];
+  const [me, reader, owner] = people ?? [signIn('me@ucsd.edu'), signIn('reader@ucsd.edu'), signIn('owner@ucsd.edu')];
 
   const get = (path: string, who?: Who) => app.request(`/api/gallery${path}`, { headers: { ...(who && { Cookie: who.cookie }) } });
   const post = (path: string, { who, body = {}, ip, origin = ORIGIN }: Ask = {}) =>
@@ -1047,5 +1051,85 @@ describe('what the owner does', () => {
       expect(await answer(act(id, 'move', { placement: { ...placement, ...wrong } }))).toEqual([400, { error: code }]);
       expect(row(id)).toEqual(before);
     });
+  });
+});
+
+describe('a backup restored as server/deploy/README.md says', () => {
+  const runbook = readFileSync(join(import.meta.dirname, '../../deploy/README.md'), 'utf8').replaceAll('\r\n', '\n');
+  const carryOver = /<<'SQL'\n([^]*?)\nSQL\n/.exec(runbook)![1]!;
+  const hideOne = /"(UPDATE gallery_files SET state = 'hidden'[^]*?);/.exec(runbook)![1]!;
+  const doc = (n: number) => `Professor Doe ${words(n * 1000, n * 1000 + 398)}`;
+
+  /** A gallery, a backup of it, and everything that can happen afterwards. */
+  async function afterBackup() {
+    const path = join(dir, 'tritonplan.db');
+    const s = setup({ db: openDb(path) });
+    const at = (n: number) => ({ quarter: ['WI25', 'SP25', 'FA25', 'WI24', 'SP24', 'FA24', 'WI23', 'SP23'][n]! });
+    const ids = [];
+    for (let n = 0; n < 7; n++) ids.push(await s.upload(doc(n), at(n)));
+    s.db.exec(`VACUUM INTO '${join(dir, 'backup.db').replaceAll('\\', '/')}'`);
+
+    const [hidden, blocked, refused, removed, merged, moved, kept] = ids as [string, string, string, string, string, string, string];
+    await s.acted(hidden, 'hide');
+    await s.acted(blocked, 'block');
+    await s.acted(refused, 'refuse_ban');
+    await s.acted(removed, 'remove');
+    const late = s.signIn('late@ucsd.edu'); // nobody the backup knows
+    const better = await s.upload(`${doc(4)} ${words(90_000, 90_060)}`, at(4), { who: late });
+    expect(s.row(merged)!.merged_into).toBe(better);
+    await s.acted(moved, 'move', { placement: { ...placement, quarter: 'SP22' } });
+    const fresh = await s.upload(doc(7), at(7), { who: late });
+    await s.report(kept, { contact: 'visitor@example.com' });
+    const before = ['gallery_files', 'gallery_instructors', 'gallery_prints', 'gallery_reports', 'gallery_banned'].map((table) => s.all(table));
+    s.db.close();
+    return { ...s, path, at, before, hidden, blocked, refused, removed, merged, moved, kept, better, fresh };
+  }
+
+  /** The server on the backup, once `prepare` has been done to it with the gallery off. */
+  function restored({ path, me, reader, owner, clock }: Awaited<ReturnType<typeof afterBackup>>, prepare: (db: Db) => void) {
+    renameSync(path, join(dir, 'old-tritonplan.db'));
+    copyFileSync(join(dir, 'backup.db'), path);
+    const db = openDb(path);
+    prepare(db);
+    const again = setup({ db, now: () => clock.t }, [me, reader, owner]);
+    return { ...again, clock };
+  }
+
+  test('keeps every takedown, ban, report and upload since the backup, and refers to no account it does not have', async () => {
+    const old = await afterBackup();
+    const s = restored(old, (db) => db.exec(carryOver.replaceAll('/srv/tritonplan/data', dir.replaceAll('\\', '/'))));
+    expect(s.db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    await sweep(s.deps);
+    const tables = ['gallery_files', 'gallery_instructors', 'gallery_prints', 'gallery_reports', 'gallery_banned'].map((table) => s.all(table));
+    const lateFiles = [old.better, old.fresh];
+    expect(tables).toEqual([old.before[0]!.map((row) => (lateFiles.includes(row.id as string) ? { ...row, uploader_id: null } : row)), ...old.before.slice(1)]);
+
+    const opens = async (id: string) => (await s.get(`/files/${id}/pages/1`, s.reader)).status;
+    for (const id of [old.hidden, old.blocked, old.refused, old.removed, old.merged]) expect(await opens(id), id).toBe(404);
+    for (const id of [old.better, old.moved, old.kept, old.fresh]) expect(await opens(id), id).toBe(200);
+    const other = s.signIn('somebody@ucsd.edu');
+    const again = async (n: number) => s.outcome(await s.upload(doc(n), { quarter: 'SP22' }, { who: other }));
+    expect([await again(0), await again(1), await again(2)]).toEqual([['held', 'like_hidden'], ['refused', 'taken_down'], ['held', 'like_refused']]);
+    const form = { ...elsewhere, kind: 'syllabus', fileName: 'x.pdf', bytes: 10, newCourse: true };
+    expect(await answer(s.post('/uploads', { who: s.me, body: form }))).toEqual([403, { error: 'uploads_off' }]);
+    expect((await s.queue()).reports).toMatchObject([{ fileId: old.kept }]);
+    s.db.close();
+  });
+
+  test('without the old one, what is hidden by hand stays away, also when its pages are gone', async () => {
+    const old = await afterBackup();
+    const s = restored(old, (db) => {
+      for (const id of [old.hidden, old.blocked, old.fresh]) db.exec(hideOne.replace('$id', id));
+    });
+    // The backup by itself would show them again.
+    expect(s.outcome(old.refused)).toEqual(['shown', null]);
+    await sweep(s.deps);
+    expect([old.hidden, old.blocked].map(s.outcome)).toEqual([['hidden', null], ['hidden', null]]);
+    // Those whose pages went with the decision leave the listing by themselves.
+    expect([old.refused, old.removed].map(s.outcome)).toEqual([['failed', 'broken'], ['failed', 'broken']]);
+    for (const n of [0, 1]) expect(s.outcome(await s.upload(doc(n), { quarter: 'SP22' }))).toEqual(['held', 'like_hidden']);
+    expect(await s.acted(old.blocked, 'block')).toBe('blocked');
+    expect(s.outcome(await s.upload(doc(1), { quarter: 'SP22' }))).toEqual(['refused', 'taken_down']);
+    s.db.close();
   });
 });
