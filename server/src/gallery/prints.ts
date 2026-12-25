@@ -3,7 +3,7 @@
 
 export interface Print {
   words: number;
-  /** Sorted and unique; null when there is too little text to compare. */
+  /** Sorted and unique; null when there is too little different text to compare. */
   shingles: Uint32Array | null;
 }
 
@@ -16,6 +16,10 @@ export interface Candidate {
 export const SAME_AT = 0.9;
 const SHINGLE = 4;
 const MIN_WORDS = 60;
+const MIN_SHINGLES = 50;
+/** With fewer pages, a line on most of them says nothing. */
+const STAMPED_PAGES = 3;
+const WORD = /[\p{L}\p{N}]{1,1000}/gu;
 
 /**
  * Every run of letters and digits, folded to lower case without accents. Marks are dropped before
@@ -23,8 +27,49 @@ const MIN_WORDS = 60;
  * V8 overflows its stack on an unbounded Unicode class over millions of characters (CJK, marks).
  */
 export function wordsOf(text: string): string[] {
-  const folded = text.replace(/\p{M}{1,1000}/gu, '').normalize('NFKD').replace(/\p{M}{1,1000}/gu, '').toLowerCase();
-  return folded.match(/[\p{L}\p{N}]{1,1000}/gu) ?? [];
+  return fold(text).match(WORD) ?? [];
+}
+
+/** Leaves line and page breaks where they were. */
+function fold(text: string): string {
+  return text.replace(/\p{M}{1,1000}/gu, '').normalize('NFKD').replace(/\p{M}{1,1000}/gu, '').toLowerCase();
+}
+
+/**
+ * The words of a document without its stamps: lines on more than half of its pages, such as
+ * "Scanned with CamScanner" or a header with a page number. Pages of pictures often carry nothing
+ * else, and two such files must not pass for one document. Pages end in form feeds (pdftotext).
+ */
+function contentWords(text: string): string[] {
+  const folded = fold(text);
+  const pages = folded.split('\f');
+  if (pages.at(-1)!.trim() === '') pages.pop();
+  if (pages.length < STAMPED_PAGES) return folded.match(WORD) ?? [];
+
+  const lines: { words: string[]; key: string }[] = [];
+  const seen = new Map<string, { pages: number; last: number }>();
+  pages.forEach((page, n) => {
+    for (const line of page.split('\n')) {
+      const words = line.match(WORD);
+      if (!words) continue;
+      // Any number stands for any other, so that page numbers do not hide a stamp.
+      const key = words.join(' ').replace(/\p{N}{1,1000}/gu, '0');
+      lines.push({ words, key });
+      const on = seen.get(key);
+      if (!on) seen.set(key, { pages: 1, last: n });
+      else if (on.last !== n) {
+        on.pages++;
+        on.last = n;
+      }
+    }
+  });
+
+  const kept: string[] = [];
+  for (const { words, key } of lines) {
+    if (seen.get(key)!.pages * 2 > pages.length) continue;
+    for (const word of words) kept.push(word);
+  }
+  return kept;
 }
 
 /** 32-bit FNV-1a of the words from `start`, each closed by a space. */
@@ -39,7 +84,7 @@ function hashShingle(words: string[], start: number): number {
 }
 
 export function printOf(text: string): Print {
-  const words = wordsOf(text);
+  const words = contentWords(text);
   if (words.length < MIN_WORDS) return { words: words.length, shingles: null };
   const hashes = new Uint32Array(words.length - SHINGLE + 1);
   for (let i = 0; i < hashes.length; i++) hashes[i] = hashShingle(words, i);
@@ -48,7 +93,7 @@ export function printOf(text: string): Print {
   for (let i = 1; i < hashes.length; i++) {
     if (hashes[i] !== hashes[unique - 1]) hashes[unique++] = hashes[i]!;
   }
-  return { words: words.length, shingles: hashes.slice(0, unique) };
+  return { words: words.length, shingles: unique < MIN_SHINGLES ? null : hashes.slice(0, unique) };
 }
 
 export function sameDocument(a: Print, b: Print): boolean {

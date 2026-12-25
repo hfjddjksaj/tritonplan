@@ -13,17 +13,17 @@ const syllabus = `${intro} Midterm on October 30 in Center Hall 101. ${grading} 
 const same = (a: string, b: string) => sameDocument(printOf(a), printOf(b));
 
 test('counts words and keeps sorted, unique hashes of every four in a row', () => {
-  const p = printOf('to be or not '.repeat(20));
-  expect(p.words).toBe(80);
-  expect(p.shingles).toHaveLength(4);
+  const p = printOf(`${prose('w', 60)} ${prose('w', 60)}`);
+  expect(p.words).toBe(120);
+  expect(p.shingles).toHaveLength(60);
   expect([...p.shingles!]).toEqual([...p.shingles!].sort((a, b) => a - b));
 });
 
 test('hashes four words with 32-bit FNV-1a', () => {
-  // FNV-1a of "a a a a " (each word followed by a space).
+  // FNV-1a of the first four words, each followed by a space.
   let h = 0x811c9dc5;
-  for (const c of 'a a a a ') h = Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0;
-  expect([...printOf('a '.repeat(60)).shingles!]).toEqual([h]);
+  for (const c of 'w0 w1 w2 w3 ') h = Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0;
+  expect(printOf(prose('w', 60)).shingles).toContain(h);
 });
 
 test('case, accents and punctuation do not make a new word', () => {
@@ -35,6 +35,50 @@ test('case, accents and punctuation do not make a new word', () => {
 test('has no print under 60 words', () => {
   expect(printOf(prose('w', 59)).shingles).toBeNull();
   expect(printOf(prose('w', 60)).shingles).not.toBeNull();
+});
+
+test('has no print when fewer than 50 runs of four are different', () => {
+  const repeated = (distinct: number) => printOf(`${prose('w', distinct)} `.repeat(4)).shingles;
+  expect(repeated(49)).toBeNull();
+  expect(repeated(50)).toHaveLength(50);
+});
+
+/** As pdftotext writes it: every page closed by a form feed. */
+const paged = (count: number, page: (n: number) => string) =>
+  Array.from({ length: count }, (_, n) => `${page(n)}\n\f`).join('');
+const stamped = (title?: string) =>
+  paged(40, (n) => `${n === 0 && title ? `${title}\n` : ''}CHEM 114A Winter 2026 page ${n + 1}\n\n`);
+
+test('a scanner stamp on every page is not text', () => {
+  const scans = (count: number) => paged(count, () => 'Scanned with CamScanner');
+  expect(printOf(scans(30))).toEqual({ words: 0, shingles: null });
+  expect(same(scans(30), scans(25))).toBe(false);
+});
+
+test('two image-only decks with the same page stamp are different documents', () => {
+  expect(printOf(stamped())).toEqual({ words: 0, shingles: null });
+  expect(same(stamped(), stamped())).toBe(false);
+  expect(same(stamped('Enzyme kinetics'), stamped('Membrane transport'))).toBe(false);
+});
+
+const lecture = (body: string, footer = 'Department of Chemistry and Biochemistry') =>
+  paged(10, (n) => `Biochemistry lecture notes\n${prose(`${body}${String.fromCharCode(97 + n)}`, 60)}\n${footer} ${n + 1}`);
+
+test('the stamp rule drops headers and footers, whatever their page numbers', () => {
+  expect(printOf(lecture('first')).words).toBe(600);
+  expect(same(lecture('first'), lecture('second'))).toBe(false);
+  expect(same(lecture('first'), lecture('first', 'Copyright the instructor, do not share'))).toBe(true);
+});
+
+test('a line is a stamp only on more than half of the pages, counted once a page', () => {
+  const words = (pages: string[]) => printOf(pages.join('\f')).words;
+  expect(words(['Same line', 'same LINE!', 'other', 'another'])).toBe(6);
+  expect(words(['Same line', 'same LINE!', 'Same line', 'another'])).toBe(1);
+  expect(words(['Same line\nSame line\nSame line', 'two', 'three'])).toBe(8);
+});
+
+test('a two-page syllabus keeps every line', () => {
+  expect(printOf(paged(2, () => 'MATH 20D syllabus')).words).toBe(6);
 });
 
 test('small edits leave it the same document', () => {
@@ -91,7 +135,19 @@ test('two percent more words is not yet longer', () => {
 test('5 MB of hostile text is printed in about a second', () => {
   const size = 5_000_000;
   const marks = `a${'\u0301\u0316'.repeat(size / 2)}`;
-  for (const text of ['a '.repeat(size / 2), 'a'.repeat(size), '\u{20000}'.repeat(size / 2), '\u4e00'.repeat(size), marks]) {
+  const hostile = [
+    'a '.repeat(size / 2),
+    'a'.repeat(size),
+    '\u{20000}'.repeat(size / 2),
+    '\u4e00'.repeat(size),
+    marks,
+    '\f'.repeat(size),
+    'x\f'.repeat(size / 2),
+    '\n'.repeat(size),
+    `\f\f\f${Array.from({ length: size / 10 }, (_, i) => `line ${i}`).join('\n')}`,
+    `\f\f\f${'1 a '.repeat(size / 4)}`,
+  ];
+  for (const text of hostile) {
     const start = performance.now();
     printOf(text);
     expect(performance.now() - start).toBeLessThan(1500);
