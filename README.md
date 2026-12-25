@@ -21,9 +21,13 @@ The old WebReg showed your week as a calendar — times, locations, professors, 
 - **Weekly calendar grid** — every lecture, discussion, and lab laid out by day and time, with a live "now" line on today.
 - **Time-conflict detection** — overlapping meetings light up so clashes are visible at a glance.
 - **Finals view** — your final exams in date order plus a finals-week calendar (weekends included), with its own overlap detection.
+- **Midterms view** — the same for midterms, for courses whose midterm time shows in TSS.
 - **Section switching** — compare a course's lecture/discussion/lab combinations (tagged LEC / DIS / LAB, with seat counts) and switch right in the planner to clear a conflict.
 - **Jump back to TSS** — click a course code on the calendar to return to that exact course in TSS, or jump straight to the section's booking page.
-- **Building lookup** — click a class's location to see which building it is, with Google Maps and UCSD campus map links.
+- **Campus map** — your classes, midterms and finals pinned on a built-in map of campus, in 2D or 3D. Pick two places to see the walking route between them and about how long it takes.
+- **Building lookup** — click a class's location to see which building it is, then show it on the campus map or open Google Maps.
+- **Plans and terms** — keep several plans for a term, copy one to try a change, and switch between terms.
+- **Enrollment requirements** — the prerequisites TSS lists for a course, on its card once you have opened the course in TSS.
 - **Your appointment times** — the "My Appointment Times" windows (First Pass, Second Pass, …) captured from TSS show as a live capsule in the planner topbar, so you always know when you can enroll. Private to your account.
 - **Share to your calendar** — **Share** → pick a plan → Apple or Google Calendar. Your classes, rooms, finals and midterms show up there and stay in sync as you edit. The calendar link is private (anyone with it can see those plans); reset it any time under **Calendar subscription** in the Account menu.
 - **Share with friends** — Account menu → **Share with friends** → pick a plan to get a link. Anyone with it can switch sections in a copy of that plan (no account needed) and everyone sees the change live; they can also save courses from it to their own plans. Your own plan never changes, and the copy is deleted after 7 days.
@@ -75,7 +79,7 @@ This passive design is the product's hard rule:
 
 </details>
 
-**Platforms:** the extension runs on Chrome and Edge (MV3) on any OS; the planner site works in any modern browser.
+**Platforms:** the extension runs on Chrome and Edge (MV3) on any OS; the planner site works in any modern browser and has its own layout for phones.
 
 ---
 
@@ -87,6 +91,10 @@ You sign in with email + password or Google. We store your email (and Google acc
 
 Monorepo: `shared/` (data model + conflict logic), `server/` (API on tritonplan.cn), `web/` (React planner), `extension/` (MV3). Setup, commands, and architecture: [docs/development.md](./docs/development.md).
 
+## Security
+
+Found a vulnerability? Please report it privately: [SECURITY.md](./SECURITY.md).
+
 ## Credits
 
 Built with the help of **Claude AI** — Anthropic's **Claude Code**.
@@ -97,4 +105,4 @@ TritonPlan is an **unofficial, student-made tool**, not affiliated with, authori
 
 ## License
 
-MIT — see the `license` field in [`package.json`](./package.json).
+MIT — see [LICENSE](./LICENSE). Bundled third-party material keeps its own terms: map data from UC San Diego's public GIS services and © OpenStreetMap contributors (ODbL), the Inter font (SIL OFL 1.1), and [elevation tiles](./web/public/map/terrain/README.md).
