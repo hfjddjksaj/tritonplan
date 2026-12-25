@@ -47,7 +47,7 @@ const DECK: Record<string, string | Buffer> = {
 function tools({ pages = 2, tree = DECK as Record<string, string | Buffer> } = {}) {
   return {
     'unzip -l': () => ({ stdout: `Archive:  x\n  Length      Date    Time    Name\n---------                     -------\n    44588                     22 files\n` }),
-    sh: () => ({ stdout: '44588\n' }),
+    sh: ([, script]) => ({ stdout: script!.includes('-Z1') ? '31\n' : '44588\n' }), // directories in the names, bytes in the files
     unzip: (args) => {
       const dir = args[args.indexOf('-d') + 1]!;
       for (const [name, content] of Object.entries(tree)) put(join(dir, name), content);
@@ -97,10 +97,10 @@ describe('the steps', () => {
     }, tools({ tree }));
     await convert('pptx', run);
 
-    expect(ran()).toEqual(['unzip', 'sh', 'unzip', 'mogrify', 'mogrify', 'zip', 'soffice', 'pdfinfo', 'pdftocairo', 'pdftotext', 'montage']);
+    expect(ran()).toEqual(['unzip', 'sh', 'sh', 'unzip', 'mogrify', 'mogrify', 'zip', 'soffice', 'pdfinfo', 'pdftocairo', 'pdftotext', 'montage']);
     expect(calls[0]!.args).toEqual(['-l', join(queue, 'busy', `${ID}.pptx`)]);
     expect(packed).toEqual({ 'image1.jpeg': 'shrunk', 'image2.bin': 'shrunk', 'clip.mp4': 'film' });
-    const [, , , mogrify, , zip, soffice] = calls;
+    const [, , , , mogrify, , zip, soffice] = calls;
     expect(mogrify!.args).toEqual([...LIMITS, '-path', expect.any(String), '-resize', '1600x1600>', expect.any(String)]);
     expect(zip!.args).toEqual(['-0', '-q', '-r', join(work(), `${ID}.pptx`), '.']);
     expect(soffice!.args).toEqual([
@@ -238,13 +238,22 @@ describe('a file that cannot be shown', () => {
     expect(await refused('docx', 'too_heavy', { 'unzip -l': listing(100, 5001) })).toEqual(['unzip']);
   });
 
+  const counted = (directories: number, bytes: number): Tool => ([, script]) => ({ stdout: `${script!.includes('-Z1') ? directories : bytes}\n` });
+
   test('more in it than it says is found out before anything reaches the disk', async () => {
-    expect(await refused('pptx', 'too_heavy', { sh: () => ({ stdout: '2000000001\n' }) })).toEqual(['unzip', 'sh']);
+    expect(await refused('pptx', 'too_heavy', { sh: counted(31, 2_000_000_001) })).toEqual(['unzip', 'sh', 'sh']);
+  });
+
+  test('names that make more than 20000 directories are found out before that, too', async () => {
+    expect(await refused('docx', 'too_heavy', { sh: counted(20_001, 9) })).toEqual(['unzip', 'sh']);
+    const { run } = fake({ sh: counted(20_000, 9) });
+    await convert('docx', run);
+    expect(result().ok).toBe(true);
   });
 
   test('not an archive', async () => {
     expect(await refused('docx', 'broken', { 'unzip -l': () => ({ code: 9 }) })).toEqual(['unzip']);
-    expect(await refused('docx', 'broken', { unzip: () => ({ code: 3 }) })).toEqual(['unzip', 'sh', 'unzip']);
+    expect(await refused('docx', 'broken', { unzip: () => ({ code: 3 }) })).toEqual(['unzip', 'sh', 'sh', 'unzip']);
     await refused('docx', 'broken', { unzip: () => ({ code: null, signal: 'SIGSEGV' }) });
     await refused('docx', 'broken', { sh: () => ({ code: 1 }) });
   });
@@ -296,9 +305,84 @@ describe('a file that cannot be shown', () => {
     expect(result()).toEqual({ ok: false, reason: 'too_slow' });
   });
 
+  describe('while the unpacked files are gone through, between two tools,', () => {
+    const wide = Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`ppt/${i}/a.xml`, '<a/>']));
+
+    test('the time limit counts', async () => {
+      let minutes = 0;
+      const now = vi.spyOn(performance, 'now').mockImplementation(() => (minutes += 0.1) * 60_000);
+      try {
+        expect(await refused('pptx', 'too_slow', {}, tools({ tree: wide }))).toEqual(['unzip', 'sh', 'sh', 'unzip']);
+      } finally {
+        now.mockRestore();
+      }
+    });
+
+    test('a stop counts', async () => {
+      let looks = 0;
+      const stop = { get aborted() { return ++looks > 50; } } as AbortSignal;
+      const { run, ran } = fake({}, tools({ tree: wide }));
+      await expect(convertOne(input('pptx'), queue, run, stop)).rejects.toThrow(Stopped);
+      expect(ran()).toEqual(['unzip', 'sh', 'sh', 'unzip']);
+      expect(readdirSync(join(queue, 'work'))).toEqual([]);
+    });
+  });
+
   test('a step cut off by the time limit', async () => {
     await refused('pdf', 'too_slow', { pdftocairo: () => Promise.reject(new Failed('too_slow')) });
     await refused('pdf', 'too_slow', { montage: () => Promise.reject(new Failed('too_slow')) });
+  });
+});
+
+describe('a document inside the document (altChunk) does not reach LibreOffice', () => {
+  const packed = async (tree: Record<string, string | Buffer>) => {
+    const found: Record<string, Buffer> = {};
+    const { run } = fake({
+      zip: (args, { cwd }) => {
+        for (const name of Object.keys(tree)) if (existsSync(join(cwd, name))) found[name] = readFileSync(join(cwd, name));
+        put(args.at(-2)!, 'zip');
+      },
+    }, tools({ tree }));
+    await convert('docx', run);
+    expect(result().ok).toBe(true);
+    return found;
+  };
+  const swapped = (b: Buffer) => Buffer.from(b).swap16();
+
+  test('its element loses its name, under any prefix and in UTF-16 as well', async () => {
+    const part = (name: string) => `<w:p/><${name} r:id="c1"/><w:${name}><w:${name}Pr/></w:${name}></${name}>`;
+    const [before, after] = [part('altChunk'), part('altChunX')];
+    const found = await packed({
+      'word/document.xml': before,
+      'word/media/cover.jpg': before, // any part can be the document: names mean nothing
+      'word/le.xml': Buffer.from(before, 'utf16le'),
+      'word/be.xml': swapped(Buffer.from(before, 'utf16le')),
+    });
+    expect(found['word/document.xml']!.toString()).toBe(after);
+    expect(found['word/media/cover.jpg']!.toString()).toBe(after);
+    expect(found['word/le.xml']!.toString('utf16le')).toBe(after);
+    expect(swapped(found['word/be.xml']!).toString('utf16le')).toBe(after);
+  });
+
+  test('wherever it is in a long part, and the text around it stays', async () => {
+    const long = Array.from({ length: 60_000 }, (_, i) => `<w:t>altChunk ${i}, see /altChunk</w:t><w:altChunk/>`).join('');
+    const found = await packed({ 'word/document.xml': long });
+    expect(found['word/document.xml']!.toString()).toBe(long.replaceAll('<w:altChunk/>', '<w:altChunX/>'));
+  });
+
+  test('a part in an encoding that could hide it is left out, the ones Office writes are not', async () => {
+    const declared = (encoding: string) => `<?xml version="1.0" encoding="${encoding}" standalone="yes"?>\r\n<a/>`;
+    const found = await packed({
+      'word/a.xml': declared('UTF-8'),
+      'word/b.xml': Buffer.from(`\ufeff${declared('utf-16')}`, 'utf16le'),
+      'word/c.xml': '<?xml version="1.0"?><a/>',
+      'word/d.xml': '<a/>',
+      'word/utf7.xml': declared('UTF-7'),
+      'word/far.xml': `<?xml version="1.0" ${' '.repeat(5000)}encoding="UTF-7"?><a/>`,
+      'word/odd.xml': `<?xml version="encoding='utf-8'" encoding="UTF-7"?><a/>`,
+      'word/ebcdic.xml': Buffer.from('4c6fa7949340', 'hex'), // <?xml
+    });
+    expect(Object.keys(found)).toEqual(['word/a.xml', 'word/b.xml', 'word/c.xml', 'word/d.xml']);
   });
 });
 
@@ -374,7 +458,7 @@ describe('the result', () => {
       }]),
     );
     await convert('pptx', fake(watching).run);
-    expect(seen).toHaveLength(9);
+    expect(seen).toHaveLength(10);
     for (const names of seen) expect(names).toEqual([`.${ID}.tmp`]);
     expect(readdirSync(join(queue, 'out'))).toEqual([ID]);
     expect(readdirSync(join(queue, 'work'))).toEqual([]);

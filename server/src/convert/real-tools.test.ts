@@ -91,6 +91,25 @@ function emptyPdf(pages: number): string {
 const light = (page: string, channel: 'r' | 'g' | 'b') =>
   Number(spawnSync('convert', [page, '-format', `%[fx:mean.${channel}]`, 'info:']).stdout);
 
+/** Whether a page shows anything red. Our own text is black on white. */
+const showsRed = (page: string) => light(page, 'r') - light(page, 'g') > 0.001;
+
+const OFFICE = 'http://schemas.openxmlformats.org';
+/** A .docx with two paragraphs of its own, and between them a chunk: another document for the reader to put there. */
+function withChunk(chunk: string | Buffer, { type = `${OFFICE}/officeDocument/2006/relationships/aFChunk`, encode = (xml: string) => Buffer.from(xml) } = {}) {
+  const paragraph = (text: string) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`;
+  const part = (name: string, xml: string) => ({ name, data: Buffer.from(`<?xml version="1.0"?>${xml}`) });
+  const relationship = (id: string, ofType: string, target: string) => `<Relationships xmlns="${OFFICE}/package/2006/relationships"><Relationship Id="${id}" Type="${ofType}" Target="${target}"/></Relationships>`;
+  const nothing = Buffer.concat([Buffer.from('PK\x05\x06'), Buffer.alloc(18)]);
+  return withEntries(nothing, [
+    part('[Content_Types].xml', `<Types xmlns="${OFFICE}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`),
+    part('_rels/.rels', relationship('d1', `${OFFICE}/officeDocument/2006/relationships/officeDocument`, 'word/document.xml')),
+    { name: 'word/document.xml', data: encode(`<?xml version="1.0"?><w:document xmlns:w="${OFFICE}/wordprocessingml/2006/main" xmlns:r="${OFFICE}/officeDocument/2006/relationships"><w:body>${paragraph('Before')}<w:altChunk r:id="c1"/>${paragraph('After')}</w:body></w:document>`) },
+    part('word/_rels/document.xml.rels', relationship('c1', type, 'chunk.bin')),
+    { name: 'word/chunk.bin', data: Buffer.from(chunk) },
+  ]);
+}
+
 describe.skipIf(!installed)('with the real tools (runs only where soffice and pdftocairo are installed)', { timeout: 60_000 }, () => {
   test.each([
     ['syllabus.pdf', 2, 'MARI 118: Tides and Shallow Seas', '2026-09-18T16:30:00.000Z'],
@@ -178,6 +197,14 @@ describe.skipIf(!installed)('with the real tools (runs only where soffice and pd
     expect(result()).toEqual({ ok: false, reason: 'too_heavy' });
   });
 
+  test('an archive with names that make too many directories, with either separator', async () => {
+    const entries = Array.from({ length: 30 }, (_, i) => ({ name: `${i}${(i % 2 ? '/a' : '\\a').repeat(1000)}` }));
+    const started = performance.now();
+    await convert('docx', withEntries(readFileSync(fixture('syllabus.docx')), entries));
+    expect(result()).toEqual({ ok: false, reason: 'too_heavy' });
+    expect(performance.now() - started).toBeLessThan(2000); // it was never unpacked
+  });
+
   test('a document cannot pull in another file of the machine', async () => {
     const secret = join(queue, 'secret.txt');
     writeFileSync(secret, 'the text of somebody else');
@@ -188,7 +215,8 @@ describe.skipIf(!installed)('with the real tools (runs only where soffice and pd
     expect(text()).not.toContain('somebody else');
   });
 
-  test.each(['a server', 'this disk'])('a picture that a document links to on %s is not fetched', async (where) => {
+  /** Runs `job` with two links to a red picture, one on a server and one on this disk, and returns what was requested. */
+  async function withLinks(job: (http: string, file: string) => Promise<void>): Promise<string[]> {
     const picture = join(queue, 'red.png');
     expect(spawnSync('convert', ['-size', '300x300', 'xc:red', picture]).status).toBe(0);
     const requests: string[] = [];
@@ -198,13 +226,43 @@ describe.skipIf(!installed)('with the real tools (runs only where soffice and pd
     });
     await once(server.listen(0, '127.0.0.1'), 'listening');
     try {
-      const link = where === 'a server' ? `http://127.0.0.1:${(server.address() as AddressInfo).port}/red.png` : `file://${picture}`;
-      await convert('doc', `<html><body background="${link}"><p>Before</p></body></html>`);
-      expect(text()).toContain('Before');
-      expect({ requests, green: Math.round(light(out('p-0001.jpg'), 'g')) }).toEqual({ requests: [], green: 1 }); // red has no green
+      await job(`http://127.0.0.1:${(server.address() as AddressInfo).port}/red.png`, `file://${picture}`);
     } finally {
       server.close();
     }
+    return requests;
+  }
+
+  test.each(['a server', 'this disk'])('a picture that a document links to on %s is not fetched', async (where) => {
+    const requests = await withLinks(async (http, file) => {
+      await convert('doc', `<html><body background="${where === 'a server' ? http : file}"><p>Before</p></body></html>`);
+    });
+    expect(text()).toContain('Before');
+    expect({ requests, red: showsRed(out('p-0001.jpg')) }).toEqual({ requests: [], red: false });
+  });
+
+  const html = (http: string, file: string) => `<html><head><link rel="stylesheet" href="${http}?css"></head><body><p>Chunk</p><img src="${http}" width="300" height="300"><img src="${file}" width="300" height="300"></body></html>`;
+  const rtf = (_: string, file: string) => `{\\rtf1 Chunk {\\field{\\*\\fldinst INCLUDEPICTURE "${file}" \\\\d}{\\fldrslt old}}}`;
+  test.each<[string, (http: string, file: string) => Buffer]>([
+    ['HTML', (...links) => withChunk(html(...links))],
+    ['RTF', (...links) => withChunk(rtf(...links))],
+    ['a .docx with HTML in it', (...links) => withChunk(withChunk(html(...links)))],
+    ['HTML that is called a picture', (...links) => withChunk(html(...links), { type: `${OFFICE}/officeDocument/2006/relationships/image` })],
+    ['HTML with its type in character references', (...links) => withChunk(html(...links), { type: `${OFFICE}/officeDocument/2006/relationships/aFChun&#107;` })],
+    ['HTML in strict OOXML', (...links) => withChunk(html(...links), { type: 'http://purl.oclc.org/ooxml/officeDocument/relationships/aFChunk' })],
+    ['HTML in a document in UTF-16', (...links) => withChunk(html(...links), { encode: (xml) => Buffer.from(`\ufeff${xml}`, 'utf16le') })],
+  ])('a chunk of %s is left out, and the text around it stays', async (_, make) => {
+    const requests = await withLinks(async (...links) => convert('docx', make(...links)));
+    expect(result()).toMatchObject({ ok: true, pages: 1 });
+    expect({ requests, red: showsRed(out('p-0001.jpg')), text: text().split(/\s+/).filter(Boolean) }).toEqual({ requests: [], red: false, text: ['Before', 'After'] });
+  });
+
+  test('a chunk cannot hide in an encoding that Office does not write', async () => {
+    const requests = await withLinks(async (...links) => {
+      const encode = (xml: string) => Buffer.from(xml.replace('"1.0"', '"1.0" encoding="UTF-7"').replace('altChunk', '+AGE-ltChunk'));
+      await convert('docx', withChunk(html(...links), { encode }));
+    });
+    expect({ requests, result: result() }).toEqual({ requests: [], result: { ok: false, reason: 'broken' } });
   });
 
   test('a chart is drawn: no setting against active content takes it away', async () => {

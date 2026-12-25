@@ -31,15 +31,17 @@ export class Stopped extends Error {}
 const BUDGET_MS = 10 * 60_000;
 const MAX_UNPACKED_BYTES = 2_000_000_000;
 const MAX_ENTRIES = 5000;
+const MAX_DIRECTORIES = 20_000;
 const PAGES_PER_SHEET = 12;
 const PICTURES_AT_ONCE = 2;
 const MAGICK_LIMITS = ['-limit', 'memory', '256MiB', '-limit', 'map', '256MiB'];
 
 /**
- * LibreOffice's settings for a document from a stranger: pictures it links to are not fetched, and no macro runs.
- * Two links get past them, a stylesheet of an HTML file and INCLUDEPICTURE of a file on this disk in RTF (a .doc can
- * be either): only the limits of the service itself stop those. DisableActiveContent is not here on purpose, since
- * it takes the charts out of a document.
+ * LibreOffice's settings for a document from a stranger: no macro runs, and pictures that HTML links to are not
+ * fetched. They do not cover what a chunk links to (removeChunks takes those out), HTML's stylesheets, INCLUDEPICTURE
+ * of a file on this disk in RTF, or INCLUDEPICTURE in a binary .doc, for which the server named there is still asked.
+ * The main wall is the service this runs in, a unit without network. DisableActiveContent is not here on purpose: it
+ * takes the charts out of a document.
  */
 const OFFICE_SETTINGS = `<?xml version="1.0" encoding="UTF-8"?>
 <oor:items xmlns:oor="http://openoffice.org/2001/registry">
@@ -49,9 +51,12 @@ ${['BlockUntrustedRefererLinks', 'DisableMacrosExecution']
 </oor:items>
 `;
 
-/** Turns one file into out/<id>, which holds its pages or the reason why there are none. */
-export function convertOne(file: QueuedFile, queueDir: string, run: Run): Promise<void> {
-  return answer(file, queueDir, (work, out) => convert(file, work, out, run));
+/**
+ * Turns one file into out/<id>, which holds its pages or the reason why there are none. `run` ends the tools when the
+ * converter is stopped; `stop` is for the work done here, between them.
+ */
+export function convertOne(file: QueuedFile, queueDir: string, run: Run, stop?: AbortSignal): Promise<void> {
+  return answer(file, queueDir, (work, out) => convert(file, work, out, run, stop));
 }
 
 /** The answer for a file that took the whole converter down with it. */
@@ -96,13 +101,15 @@ async function answer(
   }
 }
 
-async function convert({ id, ext, path }: QueuedFile, work: string, out: string, run: Run): Promise<Result> {
+async function convert({ id, ext, path }: QueuedFile, work: string, out: string, run: Run, stop?: AbortSignal): Promise<Result> {
   const deadline = performance.now() + BUDGET_MS;
-  const tool: Tool = async (cmd, args, cwd = work) => {
-    const timeoutMs = deadline - performance.now();
-    if (timeoutMs <= 0) throw new Failed('too_slow');
-    return run(cmd, args, { timeoutMs, cwd });
+  const timeLeft = () => {
+    if (stop?.aborted) throw new Stopped();
+    const ms = deadline - performance.now();
+    if (ms <= 0) throw new Failed('too_slow');
+    return ms;
   };
+  const tool: Tool = async (cmd, args, cwd = work) => run(cmd, args, { timeoutMs: timeLeft(), cwd });
   /** A step the file cannot do without. Only the kernel, short of memory, sends SIGKILL; soffice reports it as 137. */
   const step: Tool = async (...call) => {
     const ended = await tool(...call);
@@ -115,9 +122,10 @@ async function convert({ id, ext, path }: QueuedFile, work: string, out: string,
   if (ext === 'docx' || ext === 'pptx') {
     const tree = join(work, 'tree');
     await unpack(path, tree, step);
-    const files = await tidy(Buffer.from(tree)); // before anything in it is opened
+    const files = await tidy(Buffer.from(tree), timeLeft); // before anything in it is opened
     modifiedAt = await modifiedInside(tree);
     await shrinkPictures(files, tree, work, tool);
+    await removeChunks(files, timeLeft);
     document = join(work, `${id}.${ext}`);
     if ((await step('zip', ['-0', '-q', '-r', document, '.'], tree)).code !== 0) throw new Failed('broken');
   }
@@ -173,7 +181,11 @@ async function unpack(archive: string, tree: string, step: Tool): Promise<void> 
   const total = /(\d+)\s+(\d+) files?\s*$/.exec(list.stdout);
   if (!total || !unzipped(list.code)) throw new Failed('broken');
   if (Number(total[1]) > MAX_UNPACKED_BYTES || Number(total[2]) > MAX_ENTRIES) throw new Failed('too_heavy');
-  // Those are the sizes the archive claims. unzip writes whatever comes out, hundreds of times as much if the
+  // The names say how many directories it makes, thousands with a single one.
+  const names = await step('sh', ['-c', `unzip -Z1 "$1" | tr -cd '/\\\\' | head -c "$2" | wc -c`, 'sh', archive, String(MAX_DIRECTORIES + 1)]);
+  if (names.code !== 0) throw new Failed('broken');
+  if (Number(names.stdout) > MAX_DIRECTORIES) throw new Failed('too_heavy');
+  // The sizes are what the archive claims. unzip writes whatever comes out, hundreds of times as much if the
   // archive is made for it, so what comes out is counted before any of it may reach the disk.
   const count = await step('sh', ['-c', 'unzip -p "$1" | head -c "$2" | wc -c', 'sh', archive, String(MAX_UNPACKED_BYTES + 1)]);
   if (count.code !== 0) throw new Failed('broken');
@@ -187,14 +199,16 @@ const unzipped = (code: number | null) => code === 0 || code === 1;
 
 /**
  * Removes every link and whatever else is neither a file nor a directory, and opens the rest to us, since an archive
- * sets the modes too. Returns the files. Paths are bytes: a name in an archive need not be UTF-8.
+ * sets the modes too. Returns the files. Paths are bytes: a name in an archive need not be UTF-8. `check` throws when
+ * it is time to end.
  */
-async function tidy(dir: Buffer): Promise<Buffer[]> {
+async function tidy(dir: Buffer, check: () => void = () => {}): Promise<Buffer[]> {
   const files: Buffer[] = [];
   await chmod(dir, 0o700);
   for (const entry of await readdir(dir, { withFileTypes: true, encoding: 'buffer' })) {
+    check();
     const path = Buffer.concat([dir, Buffer.from('/'), entry.name]);
-    if (entry.isDirectory()) files.push(...(await tidy(path)));
+    if (entry.isDirectory()) files.push(...(await tidy(path, check)));
     else if (entry.isFile()) {
       await chmod(path, 0o600);
       files.push(path);
@@ -229,6 +243,51 @@ async function shrinkPictures(files: Buffer[], tree: string, work: string, tool:
   // Both are waited for, also when one fails: the directory is removed next.
   const ended = await Promise.allSettled(Array.from({ length: PICTURES_AT_ONCE }, worker));
   for (const e of ended) if (e.status === 'rejected') throw e.reason;
+}
+
+/** The start of Word's altChunk or of its end tag, in UTF-8 or UTF-16, with any prefix. The last letter is apart. */
+const CHUNK = new RegExp(`((?:<\\0{0,3}/?|:)${[...'altChun'].map((c) => `\\0{0,3}${c}`).join('')}\\0{0,3})k`, 'g');
+const LONGEST_CHUNK = 64;
+/** The declarations Office writes, in encodings where a letter is always the same bytes. UTF-7 for one can hide it. */
+const DECLARATION =
+  /^<\?xml\s+version\s*=\s*["']1\.\d["'](\s+encoding\s*=\s*["'](utf-?8|utf-?16|us-ascii|iso-8859-\d+|windows-125\d)["'])?(\s+standalone\s*=\s*["'](yes|no)["'])?\s*\?>/i;
+
+/**
+ * Word can keep a whole other document inside a .docx, as a chunk: HTML, RTF or another .docx. LibreOffice opens it in
+ * place and fetches what it links to, whatever the settings say. It finds the chunk by the altChunk element alone and
+ * takes any type for the relationship, so the element is what has to go: one letter of its name is changed, and
+ * LibreOffice skips an element it does not know. Any file of the archive can be the one that holds the text.
+ */
+async function removeChunks(files: Buffer[], check: () => void): Promise<void> {
+  const buffer = Buffer.alloc(1 << 20);
+  for (const path of files) {
+    if (!(await isReadableXml(path))) {
+      await unlink(path);
+      continue;
+    }
+    const file = await open(path, 'r+');
+    try {
+      for (let at = 0; ; ) {
+        check();
+        const { bytesRead } = await file.read(buffer, 0, buffer.length, at);
+        const text = buffer.toString('latin1', 0, bytesRead);
+        const changed = text.replace(CHUNK, '$1X');
+        if (changed !== text) await file.write(Buffer.from(changed, 'latin1'), 0, bytesRead, at);
+        if (bytesRead <= LONGEST_CHUNK) break;
+        at += bytesRead - LONGEST_CHUNK; // one can lie across the end of what was read
+      }
+    } finally {
+      await file.close();
+    }
+  }
+}
+
+/** False for XML in an encoding that Office does not write and LibreOffice reads. True for all that is not XML. */
+async function isReadableXml(path: Buffer): Promise<boolean> {
+  const start = (await readStart(path, 1024)).toString('latin1').replaceAll('\0', '');
+  if (start.startsWith('\x4c\x6f\xa7\x94')) return false; // <?xm in EBCDIC
+  const xml = start.replace(/^(\xef\xbb\xbf|\xff\xfe|\xfe\xff)/, '');
+  return !/^<\?xml\s/.test(xml) || DECLARATION.test(xml);
 }
 
 async function pictureType(path: Buffer): Promise<'jpg' | 'png' | null> {

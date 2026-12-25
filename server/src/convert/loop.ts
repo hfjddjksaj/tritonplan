@@ -37,7 +37,7 @@ export async function convertQueue(queueDir: string, run: Run, stop: AbortSignal
       throw e;
     }
     try {
-      await convertOne(file, queueDir, run);
+      await convertOne(file, queueDir, run, stop);
     } catch (e) {
       if (!(e instanceof Stopped)) throw e;
       await rename(file.path, next.path);
