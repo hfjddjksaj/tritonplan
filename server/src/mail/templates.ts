@@ -77,10 +77,13 @@ export function galleryReportMail(report: {
   };
 }
 
-/** To the owner of the gallery, once a day while files or reports wait for them. */
-export function galleryDigestMail(held: number, reports: number, link: string): { subject: string; text: string } {
-  return {
-    subject: 'The TritonPlan gallery is waiting for you',
-    text: `Files held for your decision: ${held}\nOpen reports: ${reports}\n\n${link}\n`,
-  };
+/** To the owner of the gallery, once a day while something waits for them or stands still. */
+export function galleryDigestMail(
+  now: { held: number; reports: number; unconverted: number; diskFull: boolean },
+  link: string,
+): { subject: string; text: string } {
+  const lines = [`Files held for your decision: ${now.held}`, `Open reports: ${now.reports}`];
+  if (now.unconverted) lines.push(`Files waiting more than an hour for the converter: ${now.unconverted}`);
+  if (now.diskFull) lines.push('Uploads are off: the disk is nearly full.');
+  return { subject: 'The TritonPlan gallery is waiting for you', text: `${lines.join('\n')}\n\n${link}\n` };
 }

@@ -594,7 +594,7 @@ describe('what the owner does', () => {
     const { act, upload, row } = setup();
     const id = await upload(TEXT, {}, { result: { pass: false, reason: 'unsure' } });
     const both = await Promise.all([answer(act(id, 'block')), answer(act(id, 'approve'))]);
-    expect(both).toEqual([[200, { state: 'blocked' }], WRONG_STATE]);
+    expect(both).toEqual([[200, { state: 'blocked', alsoShown: [] }], WRONG_STATE]);
     expect(row(id)!.state).toBe('blocked');
   });
 
@@ -685,6 +685,57 @@ describe('what the owner does', () => {
       await acted(gone, action);
       expect(await acted(restored, 'restore')).toBe('shown');
       expect(await acted(moved, 'move', { placement: { ...placement, kind: 'syllabus' } })).toBe('shown');
+    });
+  });
+
+  describe('hide and block name what is still shown and like it', () => {
+    const lectures = Array.from({ length: 4 }, (_, n) => `Doe ${words(n * 1000, n * 1000 + 400)}`);
+    const also = async (res: Promise<Response> | Response) => ((await (await res).json()) as { alsoShown?: { id: string }[] }).alsoShown;
+
+    test.each(['hide', 'block'])('%s: the same document in another quarter, a near-copy, and a longer file that holds it, each with its labels', async (action) => {
+      const { act, upload, to, me } = setup();
+      const id = await upload(lectures[0]!);
+      const quarter = await upload(lectures[0]!, { quarter: 'SP25' });
+      const near = await upload(lectures[0]!.replace(' w200 ', ' tuesday '), { ...elsewhere, kind: 'slides', title: 'Notes', instructors: ['Leo Doe', 'Amy Adams'] });
+      const all = await upload(lectures.join(' '), { kind: 'slides', title: 'All lectures', quarter: 'FA25' });
+      await upload(lectures[2]!, { quarter: 'WI25' });
+      to(await upload(lectures[0]!, { quarter: 'WI24' }), 'held', 'unsure');
+      const res = await act(id, action);
+      const text = await res.text();
+      expect([res.status, JSON.parse(text)]).toEqual([200, {
+        state: action === 'hide' ? 'hidden' : 'blocked',
+        alsoShown: [
+          { id: near, course: 'CHEM 114A', quarter: 'SP25', kind: 'slides', title: 'Notes', instructors: ['Leo Doe', 'Amy Adams'] },
+          { id: all, course: 'MATH 20D', quarter: 'FA25', kind: 'slides', title: 'All lectures', instructors: ['Jane Doe'] },
+          { id: quarter, course: 'MATH 20D', quarter: 'SP25', kind: 'syllabus', title: null, instructors: ['Jane Doe'] },
+        ],
+      }]);
+      for (const secret of [me.id, me.email]) expect(text).not.toContain(secret);
+    });
+
+    test('also what is like a version that was merged into it, and the bytes of a scan', async () => {
+      const { act, upload, row } = setup();
+      // Two that are not alike enough for each other, and one between them that brings them together.
+      const text = (from: number) => `Doe ${words(from, from + 400)}`;
+      const [left, right] = [await upload(text(0)), await upload(`${text(60)} ${words(1000, 1010)}`)];
+      await upload(text(30));
+      expect(row(left)).toMatchObject({ state: 'merged', merged_into: right });
+      const elsewhereToo = await upload(text(0), { quarter: 'SP25' });
+      expect(await also(act(right, 'block'))).toEqual([expect.objectContaining({ id: elsewhereToo })]);
+
+      const [scan, copy] = [await upload('', { quarter: 'FA25' }), await upload('', { quarter: 'WI25' })];
+      expect(await also(act(scan, 'hide'))).toEqual([expect.objectContaining({ id: copy })]);
+    });
+
+    test('for a held file too; nothing when there is nothing; and no other action says it', async () => {
+      const { act, upload } = setup();
+      const held = await upload(TEXT, {}, { result: { pass: false, reason: 'unsure' } });
+      const shown = await upload(NEARLY, elsewhere);
+      expect(await also(act(held, 'hide'))).toEqual([expect.objectContaining({ id: shown })]);
+      expect(await also(act(held, 'restore'))).toBeUndefined();
+      expect(await also(act(held, 'refuse'))).toBeUndefined();
+      expect(await also(act(shown, 'hide'))).toEqual([]);
+      expect(await answer(act(shown, 'hide'))).toEqual(WRONG_STATE);
     });
   });
 
@@ -913,6 +964,17 @@ describe('what the owner does', () => {
       db.prepare('DELETE FROM users WHERE id = ?').run(me.id);
       expect(await acted(three, 'refuse_ban')).toBe('refused');
       expect(banned()).toEqual([]);
+    });
+
+    test('says whether somebody was banned', async () => {
+      const { db, act, upload, me, owner } = setup();
+      const files = [await upload(TEXT), await upload(`Doe ${words(1000, 1400)}`), await upload(`Doe ${words(2000, 2400)}`), await upload(`Doe ${words(3000, 3400)}`, {}, { who: owner })];
+      expect(await answer(act(files[0]!, 'refuse_ban'))).toEqual([200, { state: 'refused', banned: true }]);
+      // They are, although not for this one.
+      expect(await answer(act(files[1]!, 'refuse_ban'))).toEqual([200, { state: 'refused', banned: true }]);
+      expect(await answer(act(files[3]!, 'refuse_ban'))).toEqual([200, { state: 'refused', banned: false }]);
+      db.prepare('DELETE FROM users WHERE id = ?').run(me.id);
+      expect(await answer(act(files[2]!, 'refuse_ban'))).toEqual([200, { state: 'refused', banned: false }]);
     });
 
     test('never bans the owner, whichever of their accounts sent the file', async () => {

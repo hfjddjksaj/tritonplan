@@ -67,9 +67,14 @@ test('nothing typed can begin a line of its own in galleryReportMail or turn its
   expect(text).toContain(`\nMessage: ${plain}\nContact: ${plain}\n`);
 });
 
-test('galleryDigestMail gives the counts and the link', () => {
-  expect(galleryDigestMail(3, 1, 'https://x/gallery/review')).toEqual({
+test('galleryDigestMail gives the counts and the link, and a line each for what stands still', () => {
+  const link = 'https://x/gallery/review';
+  expect(galleryDigestMail({ held: 3, reports: 1, unconverted: 0, diskFull: false }, link)).toEqual({
     subject: 'The TritonPlan gallery is waiting for you',
     text: 'Files held for your decision: 3\nOpen reports: 1\n\nhttps://x/gallery/review\n',
   });
+  expect(galleryDigestMail({ held: 0, reports: 0, unconverted: 2, diskFull: true }, link).text).toBe(
+    'Files held for your decision: 0\nOpen reports: 0\n' +
+      'Files waiting more than an hour for the converter: 2\nUploads are off: the disk is nearly full.\n\nhttps://x/gallery/review\n',
+  );
 });

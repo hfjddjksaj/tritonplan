@@ -11,7 +11,7 @@ import { galleryReportMail } from '../mail/templates';
 import { identityHashes, isOwner } from './access';
 import { isFileId } from './files';
 import { countWaiting, mailOwner } from './owner-mail';
-import { advance, decide, decidedAlike, publish, type Leftovers } from './pipeline';
+import { advance, decide, decidedAlike, publish, shownAlike, type Leftovers } from './pipeline';
 import { getFile, setState, writePlacement, type FileRow, type GalleryState } from './store';
 import { labels, readPlacement, smallBody } from './upload-routes';
 
@@ -146,16 +146,20 @@ export function ownerRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
     return ended.map((one) => ({ id: one.id, what: 'all' }));
   };
 
-  /** Turns uploads off for a person. Not for the owner, who may have sent the file from another account of theirs. */
-  const ban = (uploaderId: string, ownerId: string, now: Date): void => {
-    const who = identityHashes(db, uploaderId);
+  /**
+   * Turns uploads off for a person. Not for one whose account is gone, nor for the owner, who may have sent the file
+   * from another account of theirs. Says whether they are off.
+   */
+  const ban = (uploaderId: string | null, ownerId: string, now: Date): boolean => {
+    const who = uploaderId === null ? [] : identityHashes(db, uploaderId);
     const owner = identityHashes(db, ownerId);
-    if (who.some((hash) => owner.includes(hash))) return;
+    if (!who.length || who.some((hash) => owner.includes(hash))) return false;
     const add = db.prepare('INSERT OR IGNORE INTO gallery_banned (who_sha256, created_at) VALUES (?, ?)');
     for (const hash of who) add.run(hash, now.toISOString());
+    return true;
   };
 
-  const act = (file: FileRow, action: Action, placement: GalleryPlacement | null, ownerId: string, now: Date): Leftovers => {
+  const act = (file: FileRow, action: Action, placement: GalleryPlacement | null, now: Date): Leftovers => {
     const { id, state, reason } = file;
     switch (action) {
       case 'hide':
@@ -175,7 +179,6 @@ export function ownerRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
         return end(id, 'blocked', null, now);
       case 'refuse_ban':
       case 'refuse':
-        if (action === 'refuse_ban' && file.uploader_id) ban(file.uploader_id, ownerId, now);
         return end(id, 'refused', reason && TOLD.includes(reason) ? reason : null, now);
       case 'remove': {
         // A blocked file's copies are blocked too. Left behind, they would go on turning the document away.
@@ -194,16 +197,29 @@ export function ownerRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
 
     const id = c.req.param('id');
     const found = { state: null as GalleryState | null };
+    /** What some actions answer beside the state. */
+    const more: { banned?: boolean; alsoShown?: object[] } = {};
     // Looked up inside, so that what another tab has done meanwhile counts.
     decide(deps, (now) => {
       const file = isFileId(id) ? getFile(db, id) : null;
       found.state = file?.state ?? null;
-      return file && FITS[data.action].includes(file.state) ? act(file, data.action, placement, c.get('userId'), now) : [];
+      if (!file || !FITS[data.action].includes(file.state)) return [];
+      if (data.action === 'refuse_ban') more.banned = ban(file.uploader_id, c.get('userId'), now);
+      return act(file, data.action, placement, now);
     });
     if (!found.state) return notFound(c);
     if (!FITS[data.action].includes(found.state)) return c.json({ error: 'wrong_state' }, 409);
     // Null once it is removed.
-    return c.json({ state: getFile(db, id)?.state ?? null });
+    const state = getFile(db, id)?.state ?? null;
+    if (data.action === 'hide' || data.action === 'block') {
+      more.alsoShown = (await shownAlike(db, id)).flatMap((other) => {
+        const file = getFile(db, other);
+        if (file?.state !== 'shown') return []; // no longer
+        const { course, quarter, kind, title, instructors } = file;
+        return { id: other, course, quarter, kind, title, instructors: instructors.map((i) => i.name) };
+      });
+    }
+    return c.json({ state, ...more });
   });
 
   r.post('/reports/:id/close', (c) => {

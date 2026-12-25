@@ -380,6 +380,26 @@ export async function decidedAlike(db: Db, ids: string[]): Promise<Map<string, D
   return found;
 }
 
+/**
+ * The files still shown that are like this one or like what was merged into it, by the rule for files taken away. For
+ * the owner, who has taken this one away and may not know of the others. Gives others their turn like decidedAlike.
+ */
+export async function shownAlike(db: Db, id: string): Promise<string[]> {
+  const versions = db.prepare('SELECT id FROM gallery_files WHERE id = ? OR merged_into = ?').all(id, id) as { id: string }[];
+  const taken = versions.flatMap((version) => storedPrint(db, version.id) ?? []);
+  const compare = holdsMostOf(taken);
+  const shown = db.prepare("SELECT id FROM gallery_files WHERE state = 'shown' ORDER BY course, quarter, created_at, rowid").all() as { id: string }[];
+  const found: string[] = [];
+  for (const { id: other } of shown) {
+    await nextTurn();
+    const print = other !== id && storedPrint(db, other);
+    if (!print) continue;
+    const isLikeIt = compare(print);
+    if (taken.some((one) => one.sha256 === print.sha256 || isLikeIt(one))) found.push(other);
+  }
+  return found;
+}
+
 type PrintRow = Omit<StoredPrint, 'shingles'> & { shingles: Uint8Array | null };
 
 function storedPrint(db: Db, id: string): StoredPrint | null {

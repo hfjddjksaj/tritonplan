@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -1784,7 +1784,10 @@ describe('startGallery', () => {
       report.run('closed', ids[2]!, start.toISOString(), start.toISOString());
       clock.t = start;
       let stop = startGallery(deps);
-      const mail = (held: number, reports: number) => ({ to: 'owner@ucsd.edu', ...galleryDigestMail(held, reports, 'https://tritonplan.cn/gallery/review') });
+      const mail = (held: number, reports: number) => ({
+        to: 'owner@ucsd.edu',
+        ...galleryDigestMail({ held, reports, unconverted: 0, diskFull: false }, 'https://tritonplan.cn/gallery/review'),
+      });
       await hours(clock, 2);
       // A report alone too: it may be one of those that got no mail of their own.
       expect(deps.mailer.sent).toEqual([mail(0, 1)]);
@@ -1803,6 +1806,50 @@ describe('startGallery', () => {
       for (const id of ids.slice(0, 2)) to(id, 'shown');
       await hours(clock, 24);
       expect(deps.mailer.sent).toHaveLength(3);
+      stop();
+    });
+
+    test('comes as well when the converter stands still, or the disk is too full for uploads', async () => {
+      timers();
+      let free = 40e9;
+      const { deps, clock, arrive, files, queueDir, to } = setup({ freeBytes: () => free });
+      const id = arrive();
+      copyFileSync(files.original(id, 'pdf'), join(queueDir, 'in', `${id}.pdf`));
+      const stop = startGallery(deps);
+      await hours(clock, 1);
+      expect(deps.mailer.sent).toEqual([]); // an hour, and not more
+      await hours(clock, 1);
+      expect(deps.mailer.sent.map((m) => m.text)).toEqual([expect.stringContaining('\nFiles waiting more than an hour for the converter: 1\n')]);
+      expect(deps.mailer.sent[0]!.text).not.toContain('disk');
+
+      to(id, 'shown');
+      mkdirSync(files.pagesDir(id));
+      writeFileSync(files.page(id, 1), jpeg('page'));
+      await hours(clock, 24);
+      expect(deps.mailer.sent).toHaveLength(1);
+      free = GALLERY_LIMITS.minFreeBytes;
+      await hours(clock, 24);
+      expect(deps.mailer.sent).toHaveLength(1);
+      free--;
+      await hours(clock, 5);
+      expect(deps.mailer.sent).toHaveLength(2);
+      expect(deps.mailer.sent[1]!.text).toContain('\nUploads are off: the disk is nearly full.\n');
+      expect(deps.mailer.sent[1]!.text).not.toContain('converter');
+      stop();
+    });
+
+    test('counts a file as waiting although it is queued again and again', async () => {
+      timers();
+      const { deps, clock, files, arrive } = setup();
+      const id = arrive();
+      rmSync(files.original(id, 'pdf'));
+      mkdirSync(files.original(id, 'pdf')); // cannot be copied, which is tried every two minutes
+      const stop = startGallery(deps);
+      for (let n = 0; n < 5; n++) {
+        await tick(deps, pass());
+        await hours(clock, 1);
+      }
+      expect(deps.mailer.sent.map((m) => m.text)).toEqual([expect.stringContaining('for the converter: 1\n')]);
       stop();
     });
 

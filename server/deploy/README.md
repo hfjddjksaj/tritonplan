@@ -263,7 +263,9 @@ Upload one file on the site and check that it shows.
 
 A report changes nothing by itself. Only the owner acts, signed in with the
 account above. Mail tells of reports (at most 10 a day), and a daily one says
-what waits. The routes are under `/api/gallery/owner`; the review page that uses
+what waits. The daily one also comes when files have waited more than an hour for
+the converter (it does not run, or the disk is under 6 GB free) and when uploads
+are off because the disk is nearly full. The routes are under `/api/gallery/owner`; the review page that uses
 them (`/gallery/review`) belongs to the web side of the gallery.
 
 - `GET /queue`: held files and open reports.
@@ -272,9 +274,16 @@ them (`/gallery/review`) belongs to the web side of the gallery.
   you find the id of a file to `restore`. A hidden one with a `reason` was hidden
   while it was held.
 - `POST /files/:id` with `{"action": ...}`:
-  - `approve`, `refuse`: show a held file, or delete it. `refuse` also takes a
-    shown or hidden file.
-  - `refuse_ban`: refuse, and turn uploads off for its uploader.
+  - `approve`: show a held file. It can end elsewhere: `asking` when the document
+    names another quarter, course or instructor than its uploader, who is asked
+    first; `refused` when it is a copy of a blocked file; `merged` when a better
+    copy is shown already.
+  - `refuse`: delete a held, shown or hidden file. For 30 days the same document
+    is held for you when it comes again; after that it goes through the review
+    like any other. To keep it away for good, `block` it.
+  - `refuse_ban`: refuse, and turn uploads off for its uploader. `banned` in the
+    answer says whether they are off now: not when the account is gone, and never
+    for you.
   - `hide`, `restore`: take a file out of sight and back. A held file can be
     hidden too: it is then kept without a time limit, and `restore` puts it back
     among the held ones, not into the gallery.
@@ -283,6 +292,10 @@ them (`/gallery/review`) belongs to the web side of the gallery.
     blocked one, or is a part of it, is held as `like_blocked` for you to decide:
     next year's syllabus, the same slides with pages added, or one lecture out of
     a blocked file of ten.
+  - `hide` and `block` take down this one file, and the same document can be
+    listed under another course, quarter or instructor. Their answer names what is
+    still shown and like it in `alsoShown`: go through that list before you tell
+    anybody that their slides are gone.
   - `remove`: delete without that. For a file that is wrong or out of date.
   - `move`, with `placement`: correct course, quarter, kind or instructors.
 - `POST /reports/:id/close`.
@@ -297,8 +310,9 @@ explicit.
   download it.
 - `hide` it, whether it is shown or held. Nobody but you can open it then, and
   all there is of it is kept without a time limit. Whoever uploaded a held one
-  still reads that it is being reviewed. Do not `restore` it: a held file is
-  deleted after 30 days, unless it was held as explicit.
+  still reads that it is being reviewed. Hide what the answer lists in
+  `alsoShown` too. Do not `restore` it: a held file is deleted after 30 days,
+  unless it was held as explicit.
 - Report it to NCMEC's CyberTipline (https://report.cybertip.org). US law
   requires this.
 - After a report to NCMEC the material must be preserved, not deleted or copied
