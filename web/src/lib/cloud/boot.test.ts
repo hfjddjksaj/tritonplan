@@ -2,9 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Term } from '@triton/shared';
 import type { NamedPlan } from '../plans';
 import type { TermsState } from '../terms-state';
+import { LOCAL_PREFS_KEY, readLocalPrefs, seedOf, SKIN_SEED_KEY } from '../skins/local';
+import type { PrefsPatch } from '../skins/store';
 import {
   clearPendingShare,
   makeBoot,
+  makeGuestBoot,
   peekPendingShare,
   PENDING_HASH_KEY,
   PENDING_SHARE_KEY,
@@ -66,6 +69,71 @@ describe('makeBoot', () => {
     expect(url).toBe('/api/sync');
     expect(JSON.parse(init!.body as string).ops[0]).toMatchObject({ op: 'putPlan', planId: 'a', baseVersion: 4 });
     boot.engine.dispose();
+  });
+});
+
+describe('appearance preferences on a boot', () => {
+  beforeEach(() => localStorage.clear());
+  afterEach(() => {
+    localStorage.clear();
+    vi.unstubAllGlobals();
+  });
+
+  it('signed in: starts from the snapshot, remembers it in this browser, and every change with it', async () => {
+    const sent: PrefsPatch[] = [];
+    const boot = makeBoot(me, { ...snap(state()), prefs: { skin: 'winter' } }, undefined, async (patch) => {
+      sent.push(patch);
+      return true;
+    });
+    expect(boot.prefs.canEdit).toBe(true);
+    expect(boot.prefs.get()).toEqual({ skin: 'winter' });
+    expect(boot.seed).toBe(seedOf(me.email));
+    expect(readLocalPrefs()).toEqual({ skin: 'winter' });
+    expect(localStorage.getItem(SKIN_SEED_KEY)).toBe(String(boot.seed));
+    boot.prefs.set({ glassBlur: 9 });
+    expect(readLocalPrefs()).toEqual({ skin: 'winter', glassBlur: 9 });
+    await boot.prefs.flush();
+    expect(sent).toEqual([{ glassBlur: 9 }]);
+    expect(boot.engine.hasPending()).toBe(false); // nothing to do with saving plans
+    boot.engine.dispose();
+    boot.prefs.dispose();
+  });
+
+  it.each([null, undefined, {}])('nothing stored on the server (%j) replaces what this browser remembered', (prefs) => {
+    localStorage.setItem(LOCAL_PREFS_KEY, '{"skin":"off"}');
+    const boot = makeBoot(me, { ...snap(null), prefs });
+    expect(boot.prefs.get()).toEqual({});
+    expect(readLocalPrefs()).toEqual({});
+  });
+
+  it('saves through PUT /api/prefs', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response('{"ok":true}'));
+    vi.stubGlobal('fetch', fetchMock);
+    const boot = makeBoot(me, snap(null));
+    boot.prefs.set({ skin: 'off' });
+    await boot.prefs.flush();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(url).toBe('/api/prefs');
+    expect(init).toMatchObject({ method: 'PUT', body: '{"skin":"off"}' });
+  });
+
+  it('signed out: what this browser remembers, read only', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const first = makeGuestBoot();
+    expect(first.prefs.get()).toEqual({});
+    expect(makeGuestBoot().seed).toBe(first.seed);
+
+    makeBoot(me, { ...snap(null), prefs: { skin: 'off' } }); // a sign-in that expired, say
+    const guest = makeGuestBoot();
+    expect(guest.prefs.canEdit).toBe(false);
+    expect(guest.prefs.get()).toEqual({ skin: 'off' });
+    expect(guest.seed).toBe(seedOf(me.email));
+    guest.prefs.set({ skin: 'winter' });
+    await guest.prefs.flush();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(readLocalPrefs()).toEqual({ skin: 'off' });
   });
 });
 

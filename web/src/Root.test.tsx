@@ -33,10 +33,12 @@ vi.mock('./lib/cloud/boot', async (importOriginal) => {
   };
 });
 
-/** A stopped engine takes edits but never has anything to send. */
+/** A stopped engine takes edits but never has anything to send; a stopped prefs store takes no change at all. */
 function disposed(boot: CloudBoot): boolean {
   boot.engine.setPool([...boot.pool, makeCourse('PROBE|2026|2')]);
-  return !boot.engine.hasPending();
+  const prefs = boot.prefs.get();
+  boot.prefs.set({ glassBlur: (prefs.glassBlur ?? 0) + 1 });
+  return !boot.engine.hasPending() && boot.prefs.get() === prefs;
 }
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -929,6 +931,43 @@ describe('Root: coming back to the tab', () => {
     expect(boots).toHaveLength(1);
   });
 
+  it('a refocus that finds only new prefs adopts them without remounting', async () => {
+    srv.me = 'in';
+    srv.state = snapshotOf(mine());
+    await mount('/');
+    await letSyncRun();
+    const app = container.querySelector('.app');
+    expect(boots[0]!.prefs.get()).toEqual({});
+    srv.state = { ...srv.state, prefs: { skin: 'off' } };
+    await waitOutThrottle();
+    await becomeVisible();
+    expect(boots[0]!.prefs.get().skin).toBe('off');
+    expect(boots).toHaveLength(1);
+    expect(container.querySelector('.app')).toBe(app);
+    expect(callsTo('PUT', '/api/prefs')).toHaveLength(0);
+  });
+
+  it('a setting changed and saved while the refresh is out is not undone by the older answer', async () => {
+    srv.auth['PUT /api/prefs'] = () => json(200, { ok: true });
+    srv.me = 'in';
+    srv.state = { ...snapshotOf(mine()), prefs: { skin: 'winter' } };
+    await mount('/');
+    await letSyncRun();
+    await waitOutThrottle();
+    let release!: () => void;
+    srv.holdState = new Promise<void>((r) => {
+      release = r;
+    });
+    await becomeVisible(); // the GET is out, holding the prefs from before the change below
+    boots[0]!.prefs.set({ skin: 'off' });
+    await advance(400);
+    expect(callsTo('PUT', '/api/prefs').map((c) => c.body)).toEqual([{ skin: 'off' }]);
+    srv.holdState = null;
+    release();
+    await settle();
+    expect(boots[0]!.prefs.get()).toEqual({ skin: 'off' });
+  });
+
   it('another device changed a plan → the planner remounts on the latest state', async () => {
     srv.me = 'in';
     srv.state = snapshotOf(mine('Mine'));
@@ -937,9 +976,11 @@ describe('Root: coming back to the tab', () => {
     const app = container.querySelector('.app');
     const doc = srv.state.plans['plan-1']!;
     srv.state.plans['plan-1'] = { ...doc, version: doc.version + 100, data: { ...(doc.data as NamedPlan), name: 'Renamed on phone' } };
+    srv.state.prefs = { skin: 'spring' };
     await waitOutThrottle();
     await becomeVisible();
     expect(container.querySelector('.app')).not.toBe(app);
+    expect(boots[1]!.prefs.get()).toEqual({ skin: 'spring' });
     expect(container.querySelector('.planswitch__name')?.textContent).toBe('Renamed on phone');
     // One live engine: the new App's. The old one can no longer save over the newer state.
     expect(boots).toHaveLength(2);

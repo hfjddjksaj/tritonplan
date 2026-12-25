@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlanState } from '@triton/shared';
 import {
-  apiDelete, apiPost, createSharedPlan, fetchMe, fetchSharedPlan, fetchSharedVersion, fetchState, listSharedPlans, selectSharedOption, googleCalendarUrl, postSync, syncTimeoutMs, termCalendarLinks, UnauthorizedError,
+  apiDelete, apiPost, createSharedPlan, fetchMe, fetchSharedPlan, fetchSharedVersion, fetchState, listSharedPlans, putPrefs, selectSharedOption, googleCalendarUrl, postSync, syncTimeoutMs, termCalendarLinks, UnauthorizedError,
 } from './api';
 
 const res = (status: number, body: unknown = {}) =>
@@ -154,6 +154,24 @@ describe('apiPost / apiDelete', () => {
     expect(calls()[0]![1].method).toBe('DELETE');
     stub(async () => { throw new TypeError('x'); });
     expect(await apiPost('/api/x', {})).toMatchObject({ ok: false, status: 0, error: 'network' });
+  });
+});
+
+describe('putPrefs', () => {
+  it('puts the patch, a null for a removed key; true only when the server took it', async () => {
+    stub(async () => res(200, { ok: true }));
+    expect(await putPrefs({ skin: 'off', glassFill: null })).toBe(true);
+    const [url, init] = calls()[0]!;
+    expect(url).toBe('/api/prefs');
+    expect(init).toMatchObject({ method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' } });
+    expect(JSON.parse(init.body as string)).toEqual({ skin: 'off', glassFill: null });
+    stub(async () => res(401, { error: 'unauthorized' }));
+    expect(await putPrefs({})).toBe(false);
+  });
+  it('is given up on after a while: an unanswered request would hold back every later change', async () => {
+    stub(async () => { throw new DOMException('timed out', 'TimeoutError'); });
+    expect(await putPrefs({})).toBe(false);
+    expect(calls()[0]![1].signal).toBeInstanceOf(AbortSignal);
   });
 });
 

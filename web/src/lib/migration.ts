@@ -78,7 +78,7 @@ export function isMigrationPayload(v: unknown): v is MigrationPayload {
   );
 }
 
-/** 32-bit FNV-1a over UTF-16 code units, 8 lowercase hex chars. Exported for its test vector only. */
+/** 32-bit FNV-1a over UTF-16 code units, 8 lowercase hex chars. Also what a student's skin seed is made of (skins/local.ts). */
 export function fnv1a(s: string): string {
   let h = 0x811c9dc5;
   for (let i = 0; i < s.length; i++) {

@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import type { PlanState } from '@triton/shared';
 import type { Me } from '../lib/cloud/api';
 import { nav } from '../lib/nav';
+import { LOCAL_PREFS_KEY, SKIN_SEED_KEY } from '../lib/skins/local';
 import type { TermsState } from '../lib/terms-state';
 import { AccountMenu } from './AccountMenu';
 
@@ -65,6 +66,12 @@ function type(sel: string, value: string) {
     el.dispatchEvent(new Event('input', { bubbles: true }));
   });
 }
+/** What a signed-in planner left in this browser for pages without an account. */
+function rememberAppearance() {
+  localStorage.setItem(LOCAL_PREFS_KEY, '{"skin":"off"}');
+  localStorage.setItem(SKIN_SEED_KEY, '7');
+}
+const rememberedAppearance = () => [localStorage.getItem(LOCAL_PREFS_KEY), localStorage.getItem(SKIN_SEED_KEY)];
 const bodies = (url: string) =>
   fetchMock.mock.calls.filter((c) => c[0] === url).map((c) => JSON.parse((c[1] as RequestInit).body as string));
 
@@ -191,6 +198,15 @@ describe('sign out', () => {
     expect(localStorage.getItem(MIGRATION_PENDING_KEY)).toBeNull();
   });
 
+  it('the next person on this browser does not get this student\'s appearance either', async () => {
+    rememberAppearance();
+    answers['POST /api/auth/logout'] = () => json(200, { ok: true });
+    await render();
+    await openMenu();
+    await click('Sign out');
+    expect(rememberedAppearance()).toEqual([null, null]);
+  });
+
   it('saves pending edits before ending the session', async () => {
     let saved!: () => void;
     flush.mockImplementation(() => new Promise<void>((r) => { saved = r; }));
@@ -270,8 +286,9 @@ describe('delete account', () => {
     expect(assign).toHaveBeenCalledWith('/');
   });
 
-  it('a deleted account leaves no pending migration behind on this browser', async () => {
+  it('a deleted account leaves no pending migration or appearance behind on this browser', async () => {
     localStorage.setItem(MIGRATION_PENDING_KEY, '{"x":1}');
+    rememberAppearance();
     answers['DELETE /api/account'] = () => json(200, { ok: true });
     await render();
     await openMenu();
@@ -279,11 +296,13 @@ describe('delete account', () => {
     type('input[type="email"]', 'student@ucsd.edu');
     await click('Delete account');
     expect(localStorage.getItem(MIGRATION_PENDING_KEY)).toBeNull();
+    expect(rememberedAppearance()).toEqual([null, null]);
     expect(assign).toHaveBeenCalledWith('/');
   });
 
   it('a 400 shows the generic copy and stays', async () => {
     localStorage.setItem(MIGRATION_PENDING_KEY, '{"x":1}');
+    rememberAppearance();
     answers['DELETE /api/account'] = () => json(400, { error: 'confirm_mismatch' });
     await render();
     await openMenu();
@@ -293,6 +312,7 @@ describe('delete account', () => {
     expect(q('[role="alert"]')!.textContent).toBe('Something went wrong. Please try again.');
     expect(assign).not.toHaveBeenCalled();
     expect(localStorage.getItem(MIGRATION_PENDING_KEY)).toBe('{"x":1}'); // nothing was deleted, so nothing is cleared
+    expect(rememberedAppearance()).toEqual(['{"skin":"off"}', '7']);
   });
 
   it('Escape closes the dialog', async () => {

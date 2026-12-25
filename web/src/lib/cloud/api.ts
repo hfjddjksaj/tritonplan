@@ -4,6 +4,7 @@
  * talks to tss.ucsd.edu.
  */
 import type { PlanState, RmpLookup, SyncOp } from '@triton/shared';
+import type { PrefsPatch } from '../skins/store';
 import type { SendResult } from './engine';
 import type { WebSnapshot } from './records';
 
@@ -17,6 +18,7 @@ export class UnauthorizedError extends Error {
 }
 
 const SYNC_TIMEOUT_MS = 20_000;
+const PREFS_TIMEOUT_MS = 20_000;
 const READ_TIMEOUT_MS = 15_000;
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
@@ -81,10 +83,14 @@ export async function postSync(ops: SyncOp[]): Promise<SendResult> {
   }
 }
 
-async function send(method: 'POST' | 'PUT' | 'DELETE', path: string, body: unknown): Promise<ApiResult> {
+async function send(method: 'POST' | 'PUT' | 'DELETE', path: string, body: unknown, timeoutMs?: number): Promise<ApiResult> {
   let r: Response;
   try {
-    r = await fetch(path, { method, credentials: 'same-origin', headers: JSON_HEADERS, body: JSON.stringify(body) });
+    r = await fetch(path, {
+      method, credentials: 'same-origin', headers: JSON_HEADERS, body: JSON.stringify(body),
+      ...(timeoutMs !== undefined && typeof AbortSignal.timeout === 'function'
+        ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
+    });
   } catch {
     return { ok: false, status: 0, error: 'network' };
   }
@@ -100,6 +106,10 @@ async function send(method: 'POST' | 'PUT' | 'DELETE', path: string, body: unkno
 export const apiPost = (path: string, body: unknown): Promise<ApiResult> => send('POST', path, body);
 export const apiPut = (path: string, body: unknown): Promise<ApiResult> => send('PUT', path, body);
 export const apiDelete = (path: string, body: unknown): Promise<ApiResult> => send('DELETE', path, body);
+
+/** Timed out like postSync: the prefs store sends one request at a time, so a hung one would hold back every later change. */
+export const putPrefs = async (patch: PrefsPatch): Promise<boolean> =>
+  (await send('PUT', '/api/prefs', patch, PREFS_TIMEOUT_MS)).ok;
 
 export interface SharedLink { code: string; url: string; name: string; termKey: string; createdAt: string; expiresAt: string }
 export interface SharedDoc { name: string; plan: PlanState; version: number; expiresAt: string }

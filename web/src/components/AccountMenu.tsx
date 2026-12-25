@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { apiPost, fetchCalendar, type CalendarState, type Me } from '../lib/cloud/api';
 import { nav } from '../lib/nav';
 import { clearPendingMigration } from '../lib/migration';
+import { forgetLocalAppearance } from '../lib/skins/local';
 import { useClickAway } from '../hooks/useClickAway';
 import { BUG_REPORT_URL } from '../lib/brand';
 import { Bug, Calendar, ChevronDown, Download, External, Key, Link, SignOut, Trash, Unlink } from './icons';
@@ -30,7 +31,7 @@ export function AccountMenu({
   /** The plans of the term on screen, which New share offers. */
   sharePlans: SharablePlan[];
   onFlash: (msg: string) => void;
-  /** Sends unsaved edits now (the sync engine's flush). */
+  /** Sends unsaved edits and appearance settings now. */
   flush: () => Promise<void>;
 }) {
   // Local copy: disconnecting Google changes what the menu may offer, and the
@@ -91,7 +92,9 @@ export function AccountMenu({
     // After logout an unsaved edit would go out and be refused.
     await saveBeforeLeaving();
     await apiPost('/api/auth/logout', {}); // a failed logout still leaves: the next load re-checks the session
-    clearPendingMigration(); // the old site's plans are this student's, not the next person's on a shared browser
+    // The old site's plans and the look are this student's, not the next person's on a shared browser.
+    clearPendingMigration();
+    forgetLocalAppearance();
     nav.assign('/');
   }
 

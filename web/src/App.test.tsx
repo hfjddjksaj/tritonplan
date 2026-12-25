@@ -6,6 +6,8 @@ import App from './App';
 import { makeTestBoot } from './test/boot';
 import { makeGuestBoot } from './lib/cloud/boot';
 import { clearRmpCache } from './lib/cloud/api';
+import { nav } from './lib/nav';
+import { createPrefsStore } from './lib/skins/store';
 import { makeCourse, makePlan } from './lib/fixtures';
 import type { TermsState } from './lib/terms-state';
 import { fakeMapLibreModule } from './test/fake-maplibre';
@@ -185,6 +187,54 @@ describe('App → extension update note', () => {
     } finally {
       vi.restoreAllMocks();
     }
+  });
+});
+
+describe('App → appearance settings', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+  beforeEach(() => {
+    localStorage.clear();
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+  const toast = () => container.querySelector('.toast');
+
+  it('says so when they could not be saved, without the tick a finished action gets', async () => {
+    const boot = { ...makeTestBoot(), prefs: createPrefsStore({ initial: null, send: async () => false }) };
+    await act(async () => root.render(<App boot={boot} />));
+    expect(toast()).toBeNull();
+    boot.prefs.set({ skin: 'off' });
+    await act(() => boot.prefs.flush());
+    expect(toast()?.textContent?.trim()).toBe("Couldn't save your appearance settings. Try again.");
+    expect(toast()?.querySelector('.toast__check')).toBeNull();
+    boot.engine.dispose();
+  });
+
+  it('signing out saves a setting still waiting to go out, along with the plans', async () => {
+    const assign = vi.spyOn(nav, 'assign').mockImplementation(() => {});
+    const boot = makeTestBoot({ prefs: { skin: 'winter' } });
+    await act(async () => root.render(<App boot={boot} />));
+    await act(async () => container.querySelector<HTMLButtonElement>('.acctbtn')!.click());
+    const flushPlans = vi.spyOn(boot.engine, 'flush');
+    boot.prefs.set({ glassBlur: 9 });
+    const signOut = [...container.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Sign out')!;
+    await act(async () => {
+      signOut.click();
+      for (let i = 0; i < 40 && assign.mock.calls.length === 0; i++) await new Promise((r) => setTimeout(r, 5));
+    });
+    expect(assign).toHaveBeenCalledWith('/');
+    expect(boot.sentPrefs).toEqual([{ glassBlur: 9 }]);
+    expect(flushPlans).toHaveBeenCalledTimes(1);
+    boot.engine.dispose();
   });
 });
 

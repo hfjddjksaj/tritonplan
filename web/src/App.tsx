@@ -22,6 +22,9 @@ import { installUnloadGuard } from './lib/cloud/engine';
 const noop = () => {};
 
 const OLD_LINK = 'That link is from an older version of TritonPlan and no longer opens.';
+const PREFS_NOT_SAVED = "Couldn't save your appearance settings. Try again.";
+/** Toasts that are not good news: no tick beside them. */
+const UNTICKED = new Set([OLD_LINK, PREFS_NOT_SAVED]);
 
 export default function App({
   boot,
@@ -49,6 +52,10 @@ export default function App({
   // Once per boot: Root remounts App with a new boot on refocus, and the old
   // engine's listeners must not outlive it.
   useEffect(() => installUnloadGuard(boot.engine), [boot.engine]);
+  useEffect(() => boot.prefs.onSaveFailed(() => flash(PREFS_NOT_SAVED)), [boot.prefs, flash]);
+  const flushAll = useCallback(async () => {
+    await Promise.all([boot.engine.flush(), boot.prefs.flush()]);
+  }, [boot]);
 
   useEffect(() => {
     if (!toast) return;
@@ -95,7 +102,7 @@ export default function App({
         apptSlot={<ApptCapsule appt={appt} term={ctl.viewPlan.term} />}
         accountSlot={
           // Signed out, the banner under the top bar carries the Sign in button.
-          boot.me && <AccountMenu me={boot.me} terms={ctl.termsState} sharePlans={ctl.plans} onFlash={flash} flush={boot.engine.flush} />
+          boot.me && <AccountMenu me={boot.me} terms={ctl.termsState} sharePlans={ctl.plans} onFlash={flash} flush={flushAll} />
         }
         shareSlot={
           // Into the calendar go the account's own plans: not signed out.
@@ -128,7 +135,7 @@ export default function App({
 
       {toast && (
         <div className="toast" role="status">
-          {toast !== OLD_LINK && <Check size={16} className="toast__check" />} {toast}
+          {!UNTICKED.has(toast) && <Check size={16} className="toast__check" />} {toast}
         </div>
       )}
 

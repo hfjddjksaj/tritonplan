@@ -248,7 +248,7 @@ function SignInGate({ notice }: { notice?: string }) {
    */
   const refresh = useCallback(
     async (s: PlannerScreen, opts?: { force?: boolean }) => {
-      const { engine } = s.boot;
+      const { engine, prefs } = s.boot;
       // Unsaved edits would be lost by a remount; they save first and the next visit compares.
       if (busy.current || engine.hasPending()) return;
       if (!opts?.force && Date.now() - lastFresh.current < REFRESH_MIN_GAP_MS) return;
@@ -258,6 +258,11 @@ function SignInGate({ notice }: { notice?: string }) {
       const off = engine.subscribe(() => {
         saved = true;
       });
+      const prefsBefore = prefs.get();
+      const stop = () => {
+        engine.dispose();
+        prefs.dispose();
+      };
       try {
         let fresh: WebSnapshot;
         let me: Me | null;
@@ -266,7 +271,7 @@ function SignInGate({ notice }: { notice?: string }) {
           if (me === null) throw new UnauthorizedError();
         } catch (err) {
           if (err instanceof UnauthorizedError && alive.current && current.current === s) {
-            engine.dispose();
+            stop();
             dropAddressHash();
             show({ kind: 'signed-out' });
           }
@@ -276,12 +281,14 @@ function SignInGate({ notice }: { notice?: string }) {
         if (!alive.current || current.current !== s) return;
         if (me.email !== s.boot.me?.email) {
           // Another tab signed in as someone else: this page's state, unsaved edits included, is not theirs to keep.
-          engine.dispose();
+          stop();
           nav.reload();
           return;
         }
+        // Appearance needs no remount. One changed here while the GET was out is newer than the answer.
+        if (prefs.get() === prefsBefore) prefs.adopt(fresh.prefs ?? null);
         if (saved || engine.hasPending() || engine.matchesServer(fresh)) return;
-        engine.dispose();
+        stop();
         dropAddressHash();
         show({ kind: 'planner', boot: makeBoot(me, fresh), nonce: nonce.current++ });
       } finally {

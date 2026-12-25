@@ -7,7 +7,7 @@ const POOL_KEY = 'triton-planner:pool:v1';
 /* ---- best-effort localStorage helpers (never throw to the UI) ---- */
 
 /** Read + JSON-parse a key, returning null unless it passes `guard`. */
-function readJson<T>(key: string, guard: (v: unknown) => v is T): T | null {
+export function readJson<T>(key: string, guard: (v: unknown) => v is T): T | null {
   try {
     const raw = localStorage.getItem(key);
     if (!raw) return null;
@@ -19,7 +19,7 @@ function readJson<T>(key: string, guard: (v: unknown) => v is T): T | null {
 }
 
 /** JSON-serialize + write a key; silently ignores storage full/disabled. */
-function writeJson(key: string, value: unknown): void {
+export function writeJson(key: string, value: unknown): void {
   try {
     localStorage.setItem(key, JSON.stringify(value));
   } catch {
@@ -27,7 +27,7 @@ function writeJson(key: string, value: unknown): void {
   }
 }
 
-function removeKey(key: string): void {
+export function removeKey(key: string): void {
   try {
     localStorage.removeItem(key);
   } catch {
