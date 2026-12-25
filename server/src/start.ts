@@ -64,7 +64,7 @@ export function start(extra?: (deps: Deps) => Mount | undefined): Running {
   const server = serve({ fetch: answer, port: config.port, hostname: config.host }, (info) => {
     console.log(`TritonPlan API listening on ${info.address}:${info.port}`);
   });
-  // Five minutes is Node's own default. A 300 MB file from a dorm or a phone needs longer.
+  // Five minutes is Node's own default. A 500 MB file from a dorm or a phone needs longer.
   limitRequestTime(server as Server, { requestMs: 5 * MINUTE, uploadMs: 30 * MINUTE });
   const endUploads = trackUploads(server as Server);
 

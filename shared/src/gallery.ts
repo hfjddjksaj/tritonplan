@@ -65,7 +65,7 @@ export const GALLERY_LIMITS: {
   maxInstructors: 4;
   titleMax: 80;
 } = {
-  maxFileBytes: 300_000_000,
+  maxFileBytes: 500_000_000,
   maxPages: 400,
   perDayFiles: 60,
   perDayBytes: 6_000_000_000,

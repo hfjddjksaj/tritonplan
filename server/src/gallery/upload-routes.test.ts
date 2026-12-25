@@ -173,7 +173,7 @@ describe('announcing an upload', () => {
     ['a Keynote file', { fileName: 'x.key' }, 400, 'bad_type'],
     ['a deck with macros', { fileName: 'x.pptm' }, 400, 'bad_type'],
     ['a name without an extension', { fileName: 'syllabus' }, 400, 'bad_type'],
-    ['a file over the cap', { bytes: 300_000_001 }, 413, 'too_large'],
+    ['a file over the cap', { bytes: 500_000_001 }, 413, 'too_large'],
     ['an unknown course', { newCourse: false }, 409, 'unknown_course'],
     ['no course field', { course: undefined }, 400, 'invalid_request'],
     ['a kind that does not exist', { kind: 'exam' }, 400, 'invalid_request'],
@@ -382,7 +382,7 @@ describe('sending the file', () => {
   test('wrong content is refused on its first bytes, not at the end', async () => {
     const { created, put } = setup();
     const sending = byHand();
-    const res = put(await created({ bytes: 300_000_000 }), sending.body);
+    const res = put(await created({ bytes: 500_000_000 }), sending.body);
     sending.push(Buffer.alloc(1024, 'x')); // and never ends
     expect((await res).status).toBe(400);
   });
