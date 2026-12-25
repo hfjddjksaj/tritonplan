@@ -18,7 +18,7 @@ import { skinOptions } from '../../lib/skins/options';
 import { createPrefsStore, fixedPrefsStore, type PrefsPatch, type PrefsStore } from '../../lib/skins/store';
 import { hushCaughtErrors } from '../../test/boundary';
 import { menuOptions, menuPick } from '../../test/menu-select';
-import { TIP_DELAY, TooltipLayer } from '../Tooltip';
+import { TIP_DELAY, TooltipLayer, tip } from '../Tooltip';
 import { SkinLayer } from './SkinLayer';
 import { SkinProvider } from './SkinProvider';
 
@@ -464,6 +464,59 @@ describe('the landmark', () => {
     expect(was.isConnected).toBe(false);
     wait(TIP_DELAY * 3);
     expect(bubble()).toBeNull();
+  });
+
+  it('goes without a word about a tooltip that is not its own', async () => {
+    show(<><button type="button" className="other" {...tip('Print')} /><SkinLayer landmark /><TooltipLayer /></>, account);
+    await until(mark);
+    vi.useFakeTimers();
+    act(() => { one('.other')!.dispatchEvent(new MouseEvent('pointerover', { bubbles: true })); });
+    act(() => { vi.advanceTimersByTime(TIP_DELAY); });
+    act(() => account.set({ skin: 'off' })); // from the Appearance dialog, say, or on another device
+    expect(mark()).toBeNull();
+    expect(document.body.querySelector('[role="tooltip"]')?.textContent).toBe('Print');
+  });
+
+  describe('the focus, once a pick there has taken the landmark away', () => {
+    it("goes to the new scene's landmark when that is drawn", async () => {
+      show(<SkinLayer landmark />, account);
+      await until(mark);
+      const was = mark()!;
+      menuPick(was, 'spring');
+      expect(document.activeElement).toBe(document.body); // nothing to hold it while the art is on its way
+      await until(mark);
+      expect(mark()).not.toBe(was);
+      expect(document.activeElement).toBe(mark());
+    });
+
+    it('stays where the student has put it since', async () => {
+      show(<><input /><SkinLayer landmark /></>, account);
+      await until(mark);
+      menuPick(mark()!, 'spring');
+      act(() => one('input')!.focus());
+      await until(mark);
+      expect(document.activeElement).toBe(one('input'));
+    });
+
+    it('is not taken by a scene that comes back long after a pick of Off', async () => {
+      show(<SkinLayer landmark />, account);
+      await until(mark);
+      menuPick(mark()!, 'off');
+      expect(document.activeElement).toBe(document.body);
+      act(() => account.set({ skin: 'winter' }));
+      await until(mark);
+      expect(mark()).not.toBeNull();
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    it('is not taken by a first scene, or by one that follows a change made elsewhere', async () => {
+      show(<SkinLayer landmark />, account);
+      await until(mark);
+      expect(document.activeElement).toBe(document.body);
+      act(() => account.set({ skin: 'spring' }));
+      await until(mark);
+      expect(document.activeElement).toBe(document.body);
+    });
   });
 
   it('no button for a visitor, or in a host that does not ask for one', async () => {
