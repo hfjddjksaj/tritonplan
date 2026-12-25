@@ -80,6 +80,21 @@ describe('AppearanceDialog', () => {
     expect(preview()!.querySelector('button, a, input')).toBeNull();
   });
 
+  it('the landmark in the preview is part of the picture, with nothing to press', async () => {
+    vi.useRealTimers(); // the scene's code arrives when it does
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private report: ResizeObserverCallback) {}
+      observe() { this.report([{ contentRect: { width: 358, height: 168 } } as ResizeObserverEntry], this as unknown as ResizeObserver); }
+      disconnect() {}
+    });
+    open(); // an account, which can save a choice
+    const scene = () => preview()!.querySelector('.skinlayer__scene');
+    for (let i = 0; i < 400 && !scene(); i++) await act(() => new Promise<void>((r) => { setTimeout(r, 5); }));
+    expect(scene()).not.toBeNull();
+    expect(preview()!.querySelector('.skinlayer__mark')).toBeNull();
+    expect(preview()!.querySelector('button')).toBeNull();
+  });
+
   it('the sample blocks are what the calendar behind has: glass on a desktop, solid on a phone', () => {
     open({ glassFill: 0.3, glassBlur: 12 });
     expect(preview()!.className).toBe('skinpreview glass glass--b12');

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { skinOptions } from './options';
+import { AVAILABLE } from './art';
+import { SKIN_OPTIONS, skinOptions } from './options';
 
 const listed = (options: ReturnType<typeof skinOptions>) =>
   options.map((o) => [o.value, o.label, !!o.divider, !!o.faint]);
@@ -27,5 +28,10 @@ describe('skinOptions', () => {
       ['christmas', 'Christmas', false, false],
       ['off', 'Off', true, true],
     ]);
+  });
+
+  it('SKIN_OPTIONS is the list for the skins this version can draw', () => {
+    expect(SKIN_OPTIONS).toEqual(skinOptions(AVAILABLE));
+    expect(SKIN_OPTIONS.map((o) => o.value).filter((v) => v !== 'auto' && v !== 'off').sort()).toEqual([...AVAILABLE].sort());
   });
 });

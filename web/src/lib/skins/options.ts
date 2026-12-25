@@ -1,5 +1,6 @@
 // The skins a student can choose from, as MenuSelect lists them.
 import type { MenuOption } from '../../components/MenuSelect';
+import { AVAILABLE } from './art';
 import { HOLIDAYS, SEASONS, SKIN_NAMES, type SkinId } from './calendar';
 
 /** Automatic, the seasons, the holidays, Off. A skin that has no art yet is left out. */
@@ -13,3 +14,6 @@ export function skinOptions(available: ReadonlySet<SkinId>): MenuOption[] {
     { value: 'off', label: 'Off', divider: true, faint: true },
   ];
 }
+
+/** The one list, wherever a skin is picked. */
+export const SKIN_OPTIONS = skinOptions(AVAILABLE);

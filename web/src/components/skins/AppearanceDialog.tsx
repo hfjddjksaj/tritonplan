@@ -4,9 +4,8 @@ import type { CSSProperties } from 'react';
 import { formatDisplay } from '@triton/shared';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { colorsForHue } from '../../lib/colors';
-import { AVAILABLE } from '../../lib/skins/art';
 import { GLASS } from '../../lib/skins/look';
-import { skinOptions } from '../../lib/skins/options';
+import { SKIN_OPTIONS } from '../../lib/skins/options';
 import { Dialog } from '../Dialog';
 import { MenuSelect } from '../MenuSelect';
 import { Slider } from '../Slider';
@@ -14,7 +13,6 @@ import { glassSupported, useGlass } from './glass';
 import { SkinLayer } from './SkinLayer';
 import { useSkin } from './SkinProvider';
 
-const SKINS = skinOptions(AVAILABLE);
 const percent = (fill: number) => Math.round(fill * 100);
 
 export function AppearanceDialog({ onClose }: { onClose: () => void }) {
@@ -39,7 +37,7 @@ export function AppearanceDialog({ onClose }: { onClose: () => void }) {
           <MenuSelect
             label="Skin"
             value={appearance.skin}
-            options={SKINS}
+            options={SKIN_OPTIONS}
             placeholder="Automatic" // a stored skin this version cannot draw is treated as that
             onChange={(choice) => setPrefs({ skin: choice })}
           />

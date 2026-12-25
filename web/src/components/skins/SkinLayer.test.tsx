@@ -446,12 +446,37 @@ describe('the landmark', () => {
     expect(list()).not.toBeNull();
   });
 
-  it('no button for a visitor, in the preview, or on the sign-in page', async () => {
+  it.each(['spring', 'off'])('a pick of %s that takes the landmark away leaves no bubble of its tooltip behind', async (skin) => {
+    show(<><SkinLayer landmark /><TooltipLayer /></>, account);
+    await until(mark);
+    vi.useFakeTimers();
+    const bubble = () => document.body.querySelector('[role="tooltip"]');
+    const wait = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+
+    // Focus that comes back to the landmark from the keyboard asks for its bubble...
+    act(() => mark()!.click());
+    act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    expect(document.activeElement).toBe(mark());
+    wait(TIP_DELAY);
+    expect(bubble()!.textContent).toBe('Change skin');
+    act(() => mark()!.blur());
+    wait(TIP_DELAY * 3); // long enough for the next one to have to wait its turn again
+    expect(bubble()).toBeNull();
+
+    // ...and a pick sends it back just before the landmark goes, with nothing to say so to the tooltip.
+    const was = mark()!;
+    menuPick(was, skin);
+    expect(was.isConnected).toBe(false);
+    wait(TIP_DELAY * 3);
+    expect(bubble()).toBeNull();
+  });
+
+  it('no button for a visitor, or in a host that does not ask for one', async () => {
     show(<SkinLayer landmark />); // signed out, or someone else's shared plan: nothing to save a choice to
     await until(scene);
     expect(mark()).toBeNull();
 
-    show(<SkinLayer />, account); // hosts that show the scene and no more, whoever is looking
+    show(<SkinLayer />, account); // whoever is looking
     await until(() => layer() && scene());
     expect(mark()).toBeNull();
   });

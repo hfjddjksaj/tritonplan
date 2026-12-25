@@ -6,22 +6,20 @@ import {
   memo, useEffect, useLayoutEffect, useMemo, useRef, useState,
   type CanvasHTMLAttributes, type CSSProperties, type RefObject,
 } from 'react';
-import { AVAILABLE, loadArt } from '../../lib/skins/art';
+import { loadArt } from '../../lib/skins/art';
 import type { Px } from '../../lib/skins/art/px';
 import type { Part, SkinArt, Strip } from '../../lib/skins/art/types';
 import type { SkinId } from '../../lib/skins/calendar';
 import type { Speck } from '../../lib/skins/field';
 import { ART_SCALE, LAYER_OPACITY, artWidth } from '../../lib/skins/look';
-import { skinOptions } from '../../lib/skins/options';
+import { SKIN_OPTIONS } from '../../lib/skins/options';
 import { MenuSelect } from '../MenuSelect';
-import { tip } from '../Tooltip';
+import { dismissTip, tip } from '../Tooltip';
 import { SkinBoundary } from './SkinBoundary';
 import { useSkin } from './SkinProvider';
 
 /** How long the layer's size must hold still before the scene is drawn again for it. */
 const SETTLE_MS = 150;
-
-const SKINS = skinOptions(AVAILABLE);
 
 /** What it takes to draw a skin: its art, and the way its particles are scattered. */
 interface Kit {
@@ -168,6 +166,9 @@ function Landmark({ box: [x, y, w, h] }: { box: Strip['box'] }) {
   const state = useSkin();
   const [button, setButton] = useState<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);
+  // A pick hands the focus back here and then takes the landmark away with its scene. No blur is heard of that, and the
+  // bubble the focus asked for would come up beside nothing.
+  useEffect(() => dismissTip, []);
   if (!state) return null;
   return (
     <>
@@ -186,7 +187,7 @@ function Landmark({ box: [x, y, w, h] }: { box: Strip['box'] }) {
       <MenuSelect
         label="Skin"
         value={state.appearance.skin}
-        options={SKINS}
+        options={SKIN_OPTIONS}
         onChange={(choice) => state.setPrefs({ skin: choice })}
         anchor={{ el: button, open, onClose: () => setOpen(false) }}
       />

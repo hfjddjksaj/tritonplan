@@ -22,6 +22,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -49,6 +50,21 @@ describe('AuthCard and the seasonal scene', () => {
     root = createRoot(container);
     act(() => root.render(page));
     expect(parts()).toEqual(['auth__card']);
+  });
+
+  it('the scene on the sign-in page has no landmark to press', async () => {
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private report: ResizeObserverCallback) {}
+      observe() { this.report([{ contentRect: { width: 1024, height: 768 } } as ResizeObserverEntry], this as unknown as ResizeObserver); }
+      disconnect() {}
+    });
+    localStorage.setItem(LOCAL_PREFS_KEY, JSON.stringify({ skin: 'winter' }));
+    act(() => root.render(page));
+    const scene = () => container.querySelector('.skinlayer__scene');
+    for (let i = 0; i < 400 && !scene(); i++) await act(() => new Promise<void>((r) => { setTimeout(r, 5); }));
+    expect(scene()).not.toBeNull();
+    expect(container.querySelector('.skinlayer__mark')).toBeNull();
+    expect(container.querySelector('.skinlayer button')).toBeNull();
   });
 
   // The planner's error screen is this card: the decoration must not be able to take it down as well.
