@@ -2,12 +2,8 @@
 // along the bottom of what its host shows, and sparse particles over the whole of it. It draws the skin SkinProvider
 // names, at the width it finds itself with, and takes no press but the one on its landmark, where its host allows it and
 // the student has an account: that opens the list of skins. Where it sits and how its pieces move is styles/skins.css.
-import {
-  memo, useEffect, useLayoutEffect, useMemo, useRef, useState,
-  type CanvasHTMLAttributes, type CSSProperties, type RefObject,
-} from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { loadArt } from '../../lib/skins/art';
-import type { Px } from '../../lib/skins/art/px';
 import type { Part, SkinArt, Strip } from '../../lib/skins/art/types';
 import type { SkinId } from '../../lib/skins/calendar';
 import type { Speck } from '../../lib/skins/field';
@@ -15,11 +11,9 @@ import { ART_SCALE, LAYER_OPACITY, artWidth } from '../../lib/skins/look';
 import { SKIN_OPTIONS } from '../../lib/skins/options';
 import { MenuSelect } from '../MenuSelect';
 import { dismissTip, tip } from '../Tooltip';
+import { Pic, useLoaded, useSettledSize } from './drawing';
 import { SkinBoundary } from './SkinBoundary';
 import { useSkin } from './SkinProvider';
-
-/** How long the layer's size must hold still before the scene is drawn again for it. */
-export const SETTLE_MS = 150;
 
 /** What it takes to draw a skin: its art, and the way its particles are scattered. */
 interface Kit {
@@ -31,78 +25,6 @@ interface Kit {
 async function loadKit(skin: SkinId): Promise<Kit | null> {
   const [art, field] = await Promise.all([loadArt(skin), import('../../lib/skins/field')]);
   return art && { art, scatter: field.scatter };
-}
-
-/**
- * What `load` brings for the skin once it has arrived, asked for only while `wanted`. A chunk that cannot be fetched
- * (offline, or replaced by a deploy under an open page) leaves null, and is asked for again each time the page is
- * shown. `load` is one function for as long as the component lives.
- */
-export function useLoaded<T>(load: (skin: SkinId) => Promise<T | null>, skin: SkinId, wanted: boolean): T | null {
-  const [loaded, setLoaded] = useState<T | null>(null);
-  const missing = wanted && !loaded;
-  useEffect(() => {
-    if (!missing) return;
-    let live = true;
-    const ask = () => {
-      load(skin).then((arrived) => { if (live) setLoaded((had) => had ?? arrived); }, () => {});
-    };
-    const onShown = () => { if (document.visibilityState === 'visible') ask(); };
-    ask();
-    document.addEventListener('visibilitychange', onShown);
-    return () => {
-      live = false;
-      document.removeEventListener('visibilitychange', onShown);
-    };
-  }, [load, skin, missing]);
-  return loaded;
-}
-
-interface Size { w: number; h: number }
-
-/**
- * The element's own size, in CSS px, once it has stopped changing: a size the scene can be drawn at replaces
- * another only after SETTLE_MS without a further change, so dragging a window's edge redraws the scene once.
- * Null where nothing measures (no ResizeObserver) and until the element has a box.
- */
-export function useSettledSize(ref: RefObject<HTMLElement | null>): Size | null {
-  const [size, setSize] = useState<Size | null>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let drawn = false; // the size in use is one a scene is drawn at
-    const settle = (next: Size) => {
-      drawn = artWidth(next.w) !== null;
-      setSize((prev) => (prev && prev.w === next.w && prev.h === next.h ? prev : next));
-    };
-    const observer = new ResizeObserver((entries) => {
-      const rect = entries?.[0]?.contentRect;
-      if (!rect) return;
-      const next = { w: rect.width, h: rect.height };
-      clearTimeout(timer);
-      if (drawn) timer = setTimeout(settle, SETTLE_MS, next);
-      else settle(next); // nothing on screen to keep: draw as soon as there is room
-    });
-    observer.observe(el);
-    return () => {
-      observer.disconnect();
-      clearTimeout(timer);
-    };
-  }, [ref]);
-  return size;
-}
-
-/** One drawing on a canvas of its own, each art pixel ART_SCALE CSS px across. */
-export function Pic({ px, style, ...rest }: { px: Px } & CanvasHTMLAttributes<HTMLCanvasElement>) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  useLayoutEffect(() => {
-    if (typeof ImageData === 'undefined') return; // nothing to draw with
-    ref.current?.getContext('2d')?.putImageData(new ImageData(px.rgba(), px.w, px.h), 0, 0);
-  }, [px]);
-  return (
-    <canvas ref={ref} width={px.w} height={px.h} style={{ width: px.w * ART_SCALE, height: px.h * ART_SCALE, ...style }} {...rest} />
-  );
 }
 
 const seconds = (s: number) => `${s}s`;

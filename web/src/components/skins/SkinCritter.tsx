@@ -6,8 +6,8 @@ import { loadArt } from '../../lib/skins/art';
 import type { SkinId } from '../../lib/skins/calendar';
 import { STEP, freeAt, nextLeg, spawn, type Body, type Box, type Card, type Frame, type Leg, type Spot } from '../../lib/skins/critter';
 import { ART_SCALE, LAYER_OPACITY } from '../../lib/skins/look';
+import { Pic, SETTLE_MS, useLoaded, useSettledSize } from './drawing';
 import { SkinBoundary } from './SkinBoundary';
-import { Pic, SETTLE_MS, useLoaded, useSettledSize } from './SkinLayer';
 import { useSkin } from './SkinProvider';
 
 /** How long it may be out of sight before it turns up on a card that is in view. */
