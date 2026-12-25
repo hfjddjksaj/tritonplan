@@ -124,15 +124,15 @@ describe('glass course blocks', () => {
 });
 
 describe('glassSupported', () => {
-  /** A browser that knows these properties and `color-mix`, asked for less transparency or not. */
-  function browser(properties: string[], { mixes = true, reduced = false } = {}) {
+  /** A browser that knows these properties and `color-mix`, on a system that asks for `media`, if anything. */
+  function browser(properties: string[], { mixes = true, asks = '' } = {}) {
     const supports = (property: string, value: string) =>
       value.startsWith('color-mix(') ? mixes : properties.includes(property);
     vi.stubGlobal('CSS', { supports });
-    vi.stubGlobal('matchMedia', (media: string) => ({ media, matches: reduced && media === '(prefers-reduced-transparency: reduce)' }));
+    vi.stubGlobal('matchMedia', (media: string) => ({ media, matches: media === asks }));
   }
 
-  it('is false where CSS.supports is missing, and under reduced transparency', () => {
+  it('is false where CSS.supports is missing, and under reduced transparency or a forced palette', () => {
     vi.stubGlobal('CSS', undefined);
     expect(glassSupported()).toBe(false);
     vi.stubGlobal('CSS', {});
@@ -140,8 +140,10 @@ describe('glassSupported', () => {
 
     browser(['backdrop-filter']);
     expect(glassSupported()).toBe(true);
-    browser(['backdrop-filter'], { reduced: true });
-    expect(glassSupported()).toBe(false);
+    for (const asks of ['(prefers-reduced-transparency: reduce)', '(forced-colors: active)']) {
+      browser(['backdrop-filter'], { asks });
+      expect(glassSupported()).toBe(false);
+    }
   });
 
   it('takes the blur under either name, and needs color-mix as well', () => {

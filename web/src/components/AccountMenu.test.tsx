@@ -6,8 +6,11 @@ import type { PlanState } from '@triton/shared';
 import type { Me } from '../lib/cloud/api';
 import { nav } from '../lib/nav';
 import { LOCAL_PREFS_KEY, resetLocalAppearanceForTests, SKIN_SEED_KEY } from '../lib/skins/local';
+import { fixedPrefsStore, type PrefsStore } from '../lib/skins/store';
 import type { TermsState } from '../lib/terms-state';
+import { makeTestBoot } from '../test/boot';
 import { AccountMenu } from './AccountMenu';
+import { SkinProvider } from './skins/SkinProvider';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -48,6 +51,14 @@ const both: Me = { email: 'Student@ucsd.edu', hasPassword: true, hasGoogle: true
 const noPlans: { id: string; name: string; plan: PlanState }[] = [];
 async function render(me: Me = both) {
   await act(async () => root.render(<AccountMenu me={me} terms={noTerms} sharePlans={noPlans} onFlash={flash} flush={flush} />));
+}
+/** The menu as the planner has it: inside a skin provider over these preferences. */
+async function renderWithSkins(store: PrefsStore) {
+  await act(async () => root.render(
+    <SkinProvider store={store} seed={7} now={() => new Date(2027, 0, 20)}>
+      <AccountMenu me={both} terms={noTerms} sharePlans={noPlans} onFlash={flash} flush={flush} />
+    </SkinProvider>,
+  ));
 }
 const q = (sel: string) => document.body.querySelector<HTMLElement>(sel);
 const buttons = () => [...document.body.querySelectorAll('button')].map((b) => b.textContent?.trim());
@@ -177,6 +188,34 @@ describe('AccountMenu items', () => {
     await openMenu();
     await click('Disconnect Google');
     expect(flash).toHaveBeenCalledWith('Something went wrong. Please try again.');
+  });
+});
+
+describe('Appearance', () => {
+  it('opens Appearance from its row, under Share with friends', async () => {
+    await renderWithSkins(makeTestBoot().prefs);
+    await openMenu();
+    const rows = [...q('[role="menu"]')!.querySelectorAll('[role="menuitem"], [role="separator"]')].map((el) =>
+      el.getAttribute('role') === 'separator' ? '—' : el.textContent?.trim(),
+    );
+    expect(rows.slice(0, 5)).toEqual(['—', 'Calendar subscription', 'Share with friends', 'Appearance', '—']);
+    await click('Appearance');
+    expect(q('[role="menu"]')).toBeNull();
+    expect(q('[role="dialog"][aria-label="Appearance"]')).not.toBeNull();
+    await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
+    expect(q('[role="dialog"]')).toBeNull();
+  });
+
+  it('has no Appearance row without an editable skin provider', async () => {
+    await render();
+    await openMenu();
+    expect(buttons()).toContain('Share with friends');
+    expect(buttons()).not.toContain('Appearance');
+    act(() => root.render(null));
+    await renderWithSkins(fixedPrefsStore(null));
+    await openMenu();
+    expect(buttons()).toContain('Share with friends');
+    expect(buttons()).not.toContain('Appearance');
   });
 });
 

@@ -3,17 +3,20 @@
 import type { CSSProperties } from 'react';
 import { useSkin } from './SkinProvider';
 
+/** False where there is no matchMedia (jsdom). */
+const asksFor = (media: string) => typeof window.matchMedia === 'function' && window.matchMedia(media).matches;
+
 /**
  * Whether glass shows on this device at all: the browser can blur what is behind a block and mix colours, and the
- * student has not asked the system for less transparency. The stylesheet asks the same before it draws any.
+ * student has not asked the system for less transparency or for a palette of their own. The stylesheet asks the same
+ * before it draws any.
  */
 export function glassSupported(): boolean {
   if (typeof CSS === 'undefined' || typeof CSS.supports !== 'function') return false;
   const blurs = CSS.supports('backdrop-filter', 'blur(1px)') || CSS.supports('-webkit-backdrop-filter', 'blur(1px)');
   const mixes = CSS.supports('color', 'color-mix(in srgb, red, blue)');
-  const reduced =
-    typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-transparency: reduce)').matches;
-  return blurs && mixes && !reduced;
+  const solid = asksFor('(prefers-reduced-transparency: reduce)') || asksFor('(forced-colors: active)');
+  return blurs && mixes && !solid;
 }
 
 /**

@@ -60,9 +60,10 @@
   }
 }
 
-/* A forced palette is for reading: no decoration at all. */
+/* A forced palette is for reading: no decoration at all, and nothing to preview. */
 @media (forced-colors: active) {
-  .skinlayer {
+  .skinlayer,
+  .skinpreview {
     display: none;
   }
 }
@@ -382,6 +383,22 @@
 }
 .auth > .auth__card {
   position: relative;
+}
+
+/* -- the Appearance dialog, and its preview: a small window on the foot of the scene, not to be pressed */
+.skindlg {
+  width: min(400px, calc(100vw - 40px));
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
+}
+.skinpreview {
+  position: relative;
+  height: 170px;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  pointer-events: none;
 }
 
 /* ============================================================= glass blocks */
