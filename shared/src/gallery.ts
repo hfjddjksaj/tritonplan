@@ -1,0 +1,85 @@
+// The names the syllabus and slides gallery files things under. The server and the web app must
+// agree on them, or one course or one person splits into two shelves.
+
+export type GalleryKind = 'syllabus' | 'slides';
+
+/** In the order they fall inside a calendar year. */
+const SEASONS = ['WI', 'SP', 'S1', 'S2', 'FA'] as const;
+type Season = (typeof SEASONS)[number];
+
+const SEASON_NAMES: Record<Season, string> = {
+  WI: 'Winter', SP: 'Spring', S1: 'Summer Session I', S2: 'Summer Session II', FA: 'Fall',
+};
+
+/** Reads the school's calendar-year codes: WI27 is January 2027. */
+export function parseQuarter(code: string): { season: Season; year: number } | null {
+  const m = /^(WI|SP|S1|S2|FA)(\d{2})$/.exec(code);
+  return m ? { season: m[1] as Season, year: 2000 + Number(m[2]) } : null;
+}
+
+export function quarterLabel(code: string): string {
+  const q = parseQuarter(code);
+  return q ? `${SEASON_NAMES[q.season]} ${q.year}` : code;
+}
+
+export function quarterOrder(code: string): number {
+  const q = parseQuarter(code);
+  return q ? q.year * SEASONS.length + SEASONS.indexOf(q.season) : 0;
+}
+
+export function isUploadQuarter(code: string, now: Date): boolean {
+  const q = parseQuarter(code);
+  return q !== null && q.year >= 2015 && q.year <= now.getUTCFullYear() + 1;
+}
+
+/** 'math-020d' and 'MATH 20D' are one course. */
+export function normalizeCourse(raw: string): string | null {
+  const m = /^([A-Z]{2,5})[ -]?0*([1-9]\d{0,2})([A-Z]{0,3})$/.exec(raw.trim().toUpperCase());
+  return m ? `${m[1]} ${m[2]}${m[3]}` : null;
+}
+
+export function courseSlug(course: string): string {
+  return course.replace(' ', '-');
+}
+
+/** The name as it will be shown, or null when it does not look like one. */
+export function cleanInstructor(raw: string): string | null {
+  const parts = raw.normalize('NFC').replace(/\u2019/g, "'").split(',').map((p) => p.trim());
+  if (parts.length > 2 || parts.includes('')) return null;
+  const name = parts.reverse().join(' ').replace(/\s+/g, ' ');
+  return name.length <= 100 && /^[\p{L}\p{M} .'-]+$/u.test(name) && /\p{L}/u.test(name) ? name : null;
+}
+
+/** Folds like the server's RMP nameKey, and ignores middle initials, which people rarely type. */
+export function instructorKey(name: string): string {
+  const words = name.trim().replace(/\s+/g, ' ').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().split(' ');
+  return words.filter((w, i) => i === 0 || i === words.length - 1 || !/^\p{L}\.?$/u.test(w)).join(' ');
+}
+
+export const GALLERY_LIMITS: {
+  maxFileBytes: number;
+  maxPages: number;
+  perDayFiles: number;
+  perDayBytes: number;
+  minFreeBytes: number;
+  maxInstructors: 4;
+  titleMax: 80;
+} = {
+  maxFileBytes: 300_000_000,
+  maxPages: 400,
+  perDayFiles: 60,
+  perDayBytes: 6_000_000_000,
+  minFreeBytes: 8_000_000_000,
+  maxInstructors: 4,
+  titleMax: 80,
+};
+
+export interface GalleryPlacement {
+  course: string;
+  quarter: string;
+  kind: GalleryKind;
+  instructors: string[];
+  title: string | null;
+}
+
+export type UploadStatus = 'working' | 'review' | 'question' | 'done' | 'failed' | 'refused' | 'removed';
