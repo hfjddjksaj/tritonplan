@@ -200,6 +200,14 @@ describe('opening a file', () => {
     expect((await app.request('/api/state', { headers: { Cookie: ucsd.cookie } })).status).toBe(200);
     expect((await get(`/files/${id}`, ucsd)).status).toBe(200);
   }, 30_000);
+
+  test('an account without access spends that budget too, before its documents are read to see whether it has any', async () => {
+    const { add, get, gmail, ucsd } = setup();
+    const id = add();
+    for (let i = 0; i < 2000; i++) expect((await get(`/files/${id}/pages/1`, gmail)).status).toBe(403);
+    expect(await answer(await get(`/files/${id}/pages/1`, gmail))).toEqual([429, { error: 'rate_limited', retryAfter: 3600 }]);
+    expect((await get(`/files/${id}/pages/1`, ucsd)).status).toBe(200);
+  }, 30_000);
 });
 
 test('with the gallery off every route is not_found, signed in or not', async () => {

@@ -160,7 +160,8 @@ test('asks several questions at once', () => {
   });
 });
 
-test('5 MB of hostile text is read in about a second', () => {
+// Half a second or less on a developer's machine. The room is for a busy one: quadratic time would be hours.
+test('5 MB of hostile text is read in linear time', () => {
   const size = 5_000_000;
   const hostile = (unit: string) => unit.repeat(Math.ceil(size / unit.length));
   const texts = [
@@ -182,6 +183,6 @@ test('5 MB of hostile text is read in about a second', () => {
   for (const text of texts) {
     const start = performance.now();
     ofInstructors(text, ['Alison Porter']);
-    expect(performance.now() - start).toBeLessThan(1500);
+    expect(performance.now() - start).toBeLessThan(10_000);
   }
-});
+}, 60_000);

@@ -180,8 +180,10 @@ they matter, copy them aside before you start the service:
 `cp -a /srv/tritonplan/data/gallery /root/gallery-aside` (check `df -h /` first).
 Delete that copy (`rm -rf /root/gallery-aside`) as soon as you have taken from it
 what you need: nothing the gallery deletes later is deleted there. It must hold
-nothing that "Suspected sexual images of minors" below is about. If there is such
-a file, take out its directory, `gallery-aside/<id>`, or make no copy at all.
+nothing that "Suspected sexual images of minors" below is about, so leave the
+directory of such a file, `gallery/<id>`, out of it. If that file is newer than
+the backup, the restored server would delete it: then set `TP_GALLERY=off` before
+you start the service, and leave it so until the matter is settled.
 
 ### Restore drill (do it for real, then record the result in PROGRESS.md)
 

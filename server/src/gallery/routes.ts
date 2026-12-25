@@ -13,7 +13,7 @@ import { suggestRoutes } from './suggest';
 import { uploadRoutes } from './upload-routes';
 
 const HOUR = 3_600_000;
-const QUARTER = 900_000;
+const FIFTEEN_MINUTES = 900_000;
 const PAGE_RE = /^[1-9]\d{0,3}$/;
 
 const notFound = (c: Context) => c.json({ error: 'not_found' }, 404);
@@ -34,7 +34,7 @@ export function galleryRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
     mayOpen(c.get('userId')) ? next() : c.json({ error: 'ucsd_only' }, 403);
 
   const publicBudget: MiddlewareHandler = async (c, next) => {
-    const hit = limiter.hit(`gallery:ip:${clientIp(c)}`, 300, QUARTER);
+    const hit = limiter.hit(`gallery:ip:${clientIp(c)}`, 300, FIFTEEN_MINUTES);
     return hit.ok ? next() : c.json({ error: 'rate_limited', retryAfter: hit.retryAfterSec }, 429);
   };
 

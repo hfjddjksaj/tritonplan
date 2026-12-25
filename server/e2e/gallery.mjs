@@ -129,6 +129,10 @@ function pdf(lines) {
   return Buffer.from(`${out}xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${at.join('')}trailer<</Size ${objects.length + 1}/Root 1 0 R>>\nstartxref\n${out.length}\n%%EOF`);
 }
 
+/** One page of notes. Two of different length hold the same text, as far as the shorter one goes. */
+const notes = (lines, edit = (line) => line) =>
+  pdf(['MARI 118, notes on tides', ...Array.from({ length: lines }, (_, i) => edit([...'abcdefghij'].map((letter) => `${letter}${i}`).join(' ')))]);
+
 const SYLLABUS = { course: 'MARI 118', quarter: 'FA26', kind: 'syllabus', instructors: ['Odile Farraway'], newCourse: true };
 /** In the name of every original, which nobody may ever see. */
 const MARK = `e2e-original-${Date.now().toString(36)}`;
@@ -290,8 +294,23 @@ async function walk() {
     check('the same file is turned away at once', same.answer === 'refused' && (await mine(ben, same.id)).reason === 'taken_down', same.answer);
     const alike = await settled(ada, (await upload(ada, 'docx', fixture('syllabus.docx'), SYLLABUS)).id);
     check('and so is its Word version', alike?.status === 'refused' && alike.reason === 'taken_down', alike);
-    const deck = (await shelf()).slides[1].id;
-    check('the owner refuses a file that is shown', (await act(deck, { action: 'refuse' })).json?.state === 'refused' && (await shelf())?.slides.length === 1);
+
+    // What only holds most of a blocked file, such as another year's, is for the owner to judge
+    const blocked = await upload(ada, 'pdf', notes(20), slides('Notes'));
+    check('the owner blocks another file', (await settled(ada, blocked.id))?.status === 'done' && (await act(blocked.id, { action: 'block' })).json?.state === 'blocked');
+    const longer = await upload(ben, 'pdf', notes(24), slides('Notes with more'));
+    check('the same with more in it waits for the owner', (await outcome(ben, longer.id))?.status === 'review');
+    const inQueue = async () => (await queue()).held.find((file) => file.id === longer.id);
+    check('the owner is told that it is like a blocked one', (await inQueue())?.like === 'blocked', await inQueue());
+    check('the owner hides it before it was ever shown', (await act(longer.id, { action: 'hide' })).json?.state === 'hidden' && !(await inQueue()));
+    check('it opens for the owner alone', says(await page(ben, longer.id, 1), 404) && isPage(await page(owner, longer.id, 1)));
+    check('restored, it waits again and is not shown', (await act(longer.id, { action: 'restore' })).json?.state === 'held' && Boolean(await inQueue()) && says(await page(ben, longer.id, 1), 404));
+    check('the owner lets it in', (await act(longer.id, { action: 'approve' })).json?.state === 'shown' && isPage(await page(ben, longer.id, 1)));
+    const edited = await settled(ben, (await upload(ben, 'pdf', notes(20, (line) => line.replace('d7 ', 'tuesday ')), slides('Notes'))).id);
+    check('the blocked one with a word changed is refused, whoever approves it', edited?.status === 'refused' && edited.reason === 'taken_down', edited);
+
+    const deck = (await shelf()).slides.find((file) => file.title === 'Lecture 10').id;
+    check('the owner refuses a file that is shown', (await act(deck, { action: 'refuse' })).json?.state === 'refused' && !(await shelf())?.slides.some((file) => file.id === deck));
     check('for whoever sent it, in either format', (await mine(ada, pptx.id)).status === 'refused' && (await mine(ben, ppt.id)).status === 'refused');
 
     // Whatever else is in the folder

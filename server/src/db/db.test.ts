@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { openDb, tx } from './db';
+import { openDb, tx, type Db } from './db';
 import { MIGRATIONS } from './migrations';
 
 test('migrations create every table and set user_version', () => {
@@ -43,6 +43,7 @@ test('tx commits on success and rolls back on throw', () => {
 
 test('accounts and plans from before the gallery schema survive it', () => {
   const dir = mkdtempSync(join(tmpdir(), 'tp-db-'));
+  let db: Db | undefined;
   try {
     const path = join(dir, 'a.db');
     const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite');
@@ -51,17 +52,19 @@ test('accounts and plans from before the gallery schema survive it', () => {
     for (const sql of MIGRATIONS.slice(0, 6)) before.exec(sql);
     before.exec('PRAGMA user_version = 6');
     before.exec("INSERT INTO users (id, email, created_at) VALUES ('u1', 'a@ucsd.edu', 'now'), ('u2', 'b@gmail.com', 'now')");
-    before.exec("INSERT INTO term_docs (user_id, term_key, version, data, updated_at) VALUES ('u1', '2026-FA', 1, '{}', 'now')");
+    const doc = '{"plans":["Fall é"],"bookedAuto":[]}';
+    before.prepare("INSERT INTO term_docs (user_id, term_key, version, data, updated_at) VALUES ('u1', '2026-FA', 3, ?, 'now')").run(doc);
     before.close();
 
-    const db = openDb(path);
-    expect(db.prepare('SELECT id, ucsd_ok_at, ucsd_sub FROM users ORDER BY id').all()).toEqual([
-      { id: 'u1', ucsd_ok_at: null, ucsd_sub: null },
-      { id: 'u2', ucsd_ok_at: null, ucsd_sub: null },
+    db = openDb(path);
+    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: MIGRATIONS.length });
+    expect(db.prepare('SELECT id, email, created_at, ucsd_ok_at, ucsd_sub FROM users ORDER BY id').all()).toEqual([
+      { id: 'u1', email: 'a@ucsd.edu', created_at: 'now', ucsd_ok_at: null, ucsd_sub: null },
+      { id: 'u2', email: 'b@gmail.com', created_at: 'now', ucsd_ok_at: null, ucsd_sub: null },
     ]);
-    expect(db.prepare('SELECT count(*) AS n FROM term_docs').get()).toEqual({ n: 1 });
-    db.close();
+    expect(db.prepare('SELECT * FROM term_docs').all()).toEqual([{ user_id: 'u1', term_key: '2026-FA', version: 3, data: doc, updated_at: 'now' }]);
   } finally {
+    db?.close(); // Windows does not delete a database that is open
     rmSync(dir, { recursive: true, force: true });
   }
 });

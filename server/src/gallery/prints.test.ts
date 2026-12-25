@@ -186,7 +186,8 @@ test('characters that unfold to many are read only as far as a megabyte of ordin
   expect(wordsOf('w'.repeat(999_996) + ' end').at(-1)).toBe('end');
 });
 
-test('5 MB of hostile text is printed in about a second', () => {
+// A quarter of a second or so on a developer's machine. The room is for a busy one: quadratic time would be hours.
+test('5 MB of hostile text is printed in linear time', () => {
   const size = 5_000_000;
   const marks = `a${'\u0301\u0316'.repeat(size / 2)}`;
   const hostile = [
@@ -204,6 +205,6 @@ test('5 MB of hostile text is printed in about a second', () => {
   for (const text of hostile) {
     const start = performance.now();
     printOf(text);
-    expect(performance.now() - start).toBeLessThan(1500);
+    expect(performance.now() - start).toBeLessThan(10_000);
   }
-});
+}, 60_000);
