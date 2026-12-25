@@ -6,6 +6,7 @@ import { useRef, useState } from 'react';
 import type { Term } from '@triton/shared';
 import { buildSwitcherRows, type SwitcherCell, type TermKey } from '../lib/terms';
 import { useClickAway } from '../hooks/useClickAway';
+import { ArchivedMark } from './ArchivedMark';
 import { ChevronDown } from './icons';
 import { tip } from './Tooltip';
 
@@ -47,11 +48,11 @@ function Cell({
   return (
     <button
       type="button"
-      className={`termsw__cell${cell.current ? ' termsw__cell--current' : ''}${cell.archived ? ' termsw__cell--archived' : ''}`}
+      className={`termsw__cell${cell.current ? ' termsw__cell--current' : ''}`}
       onClick={() => onPick(cell.key!)}
     >
       {cell.label}
-      {cell.archived && <span className="termsw__tag">archived</span>}
+      {cell.archived && <ArchivedMark />}
     </button>
   );
 }
@@ -83,7 +84,7 @@ export function TermSwitcher({ terms, activeKey, activeLabel, archived, onSwitch
         <span className="eyebrow">Term</span>
         <span className="topbar__term-label">
           {activeLabel}
-          {archived && <span className="termsw__tag">archived</span>}
+          {archived && <ArchivedMark />}
           <ChevronDown size={12} />
         </span>
       </button>

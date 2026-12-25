@@ -158,18 +158,18 @@ describe('MenuSelect', () => {
     expect(menuOptions(b).map((o) => o.label)).toEqual(['Fall 2026', 'Winter 2026']);
   });
 
-  it('tags a row with a pill after its label', () => {
+  it('marks an archived term after its label', () => {
     const terms: MenuOption[] = [
-      { value: 'old', label: 'Spring 2026', tag: 'archived' },
+      { value: 'old', label: 'Spring 2026', archived: true },
       { value: 'f', label: 'Fall 2026' },
     ];
     act(() => root.render(<MenuSelect label="Term" value="f" options={terms} onChange={onChange} />));
     const b = menuSelects()[0]!;
     act(() => b.click());
-    const pills = [...document.body.querySelectorAll('[role="option"] .pill')].map((p) => p.textContent);
-    expect(pills).toEqual(['archived']);
+    const marked = [...document.body.querySelectorAll('[role="option"]:has([aria-label="Archived"])')];
+    expect(marked.map((o) => o.getAttribute('data-value'))).toEqual(['old']);
     act(() => b.click());
-    // The tag sits beside the label, not in it: the row is still called "Spring 2026".
+    // The mark sits beside the label, not in it: the row is still called "Spring 2026".
     expect(menuOptions(b)[0]!.label).toBe('Spring 2026');
   });
 

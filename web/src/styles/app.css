@@ -97,15 +97,20 @@ p {
   font-size: 15px;
   letter-spacing: -0.01em;
   color: var(--ink);
+  white-space: nowrap;
 }
 .brand__mark {
   color: var(--gold);
   flex: none;
 }
+/* On the name's own baseline, its capitals as tall as the name's small letters: at the name's size, four
+   capitals beside a mostly lowercase word looked larger than it and set too high. */
 .brand__sub {
-  font-weight: 500;
+  margin-left: 2px;
+  font-size: 11px;
+  font-weight: 600;
   color: var(--text-faint);
-  letter-spacing: 0.02em;
+  letter-spacing: 0.06em;
 }
 .topbar__term {
   display: flex;
@@ -780,30 +785,16 @@ p {
   letter-spacing: -0.01em;
   color: var(--c-text);
 }
-/* code + every status badge (Enrolled / Full / Conflict) share one line */
+/* The code and its status badges (Enrolled / Waitlisted / Full) on one line. Centring the boxes is all it takes: the
+   plate, the word in it (.tag's own top padding) and the code's capitals then share a middle to within a quarter of a
+   pixel. Leave out any nudge: the 1.5px that used to be here, meant to bring the two baselines closer, made the
+   badges sit low. */
 .course-card__codeline {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 5px 6px;
   min-width: 0;
-}
-/* Badges nudged down 1.5px, and the number is not arbitrary.
-   Box-centring two type sizes on one line does not give them a shared baseline:
-   measured live, the 14px/800 code's baseline lands 2.55px BELOW the 10.5px badge
-   text's, so the badge floats. (The drawn bang is centred in its own 18px square
-   to 0.00 — that half was never the problem.) `align-items: baseline` cannot fix
-   it either: `.tag` is inline-flex, and an inline-flex box exports its own flex
-   baseline rather than its text's — switching measured 2px WORSE.
-   Full 2.55px aligns the WORDS but drops the pill, and the eye reads the pill;
-   1.5px is where both look settled. Chosen at 1×, deliberately: a 4–6× blow-up
-   rasterises differently and argued for 0, and 1× is the size that ships.
-   Layout-neutral, so nothing reflows, and the icon-only alert plate rides along
-   with Enrolled — which is what keeps the two badges locked to each other. Scoped
-   to this line: the units/conflict chips below have no big type to align to. */
-.course-card__codeline .tag {
-  position: relative;
-  top: 1.5px;
 }
 .course-card__title {
   font-size: 11.5px;
@@ -1623,11 +1614,12 @@ p {
   background: var(--gold-soft);
   box-shadow: inset 0 0 0 1px var(--gold-line);
 }
-/* A plain fact about a row (a term's "archived"), in the faint ink: gold is for the current choice. */
-.pill--muted {
-  color: var(--text-muted);
-  background: var(--surface-2);
-  box-shadow: inset 0 0 0 1px var(--line);
+
+/* --- archmark: beside the name of an archived term, wherever a term is named. --- */
+.archmark {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-faint);
 }
 
 /* --- prow: a recessed panel row, caps label left, the value or control right (the
@@ -3447,18 +3439,6 @@ p {
   align-items: center;
   gap: 4px;
 }
-.termsw__tag {
-  font-size: 10px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  padding: 1px 5px;
-  border-radius: 4px;
-  margin-left: 6px;
-  background: var(--surface-2);
-  color: var(--text-muted);
-  border: 1px solid var(--line);
-}
 .termsw__panel {
   position: absolute;
   top: calc(100% + 8px);
@@ -3500,6 +3480,10 @@ p {
   background: none;
   cursor: pointer;
   transition: background 0.14s ease, border-color 0.14s ease;
+}
+/* The mark takes no width, so that an archived term's name stays in line with the others of its column. */
+.termsw__cell .archmark {
+  margin: 0 -18px 0 6px;
 }
 button.termsw__cell:hover {
   background: var(--surface-2);

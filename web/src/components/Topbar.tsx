@@ -36,8 +36,9 @@ export function Topbar({
     <header className="topbar">
       <div className="brand">
         <Trident className="brand__mark" size={22} />
-        <span>{PRODUCT_NAME}</span>
-        <span className="brand__sub">· UCSD</span>
+        <span>
+          {PRODUCT_NAME} <span className="brand__sub">UCSD</span>
+        </span>
       </div>
 
       {planSwitcher}

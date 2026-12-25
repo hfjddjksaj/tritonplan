@@ -771,7 +771,7 @@ export function CampusMap({
         label: displayTermLabel(t.term),
         short: isMobile ? termCode(t.term) : undefined,
         count: t.plan.entries.length,
-        tag: t.archived ? 'archived' : undefined,
+        archived: t.archived,
       })),
     [terms, isMobile],
   );

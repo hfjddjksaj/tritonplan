@@ -61,3 +61,37 @@ describe('TermSwitcher creatable cells', () => {
     expect(container.querySelector('.termsw__panel')).toBeNull();
   });
 });
+
+describe('TermSwitcher archived terms', () => {
+  const WINTER_2026: Term = { year: '2026', period: '3', label: 'Winter 2026' };
+  const show = (archived: boolean) =>
+    act(() =>
+      root.render(
+        <TermSwitcher
+          terms={[FALL_2026, WINTER_2026]}
+          activeKey={archived ? '2026|2' : '2026|3'}
+          activeLabel={archived ? 'Fall 2026' : 'Winter 2026'}
+          archived={archived}
+          onSwitch={() => {}}
+          onCreate={() => {}}
+        />,
+      ),
+    );
+  const mark = (el: Element) => el.querySelector('[role="img"][aria-label="Archived"]');
+
+  it('marks the archived term and only it, and its name is still all the text there is', () => {
+    vi.setSystemTime(new Date(2026, 11, 25)); // Fall 2026 is archived on December 20
+    show(false);
+    const trigger = container.querySelector<HTMLButtonElement>('.termsw__trigger')!;
+    expect(mark(trigger)).toBeNull();
+    act(() => trigger.click());
+    const cells = [...container.querySelectorAll('button.termsw__cell')];
+    expect(cells.map((c) => [c.textContent, mark(c) !== null])).toEqual([['Fall 2026', true], ['Winter 2026', false]]);
+  });
+
+  it('marks the term on screen when that one is archived', () => {
+    vi.setSystemTime(new Date(2026, 11, 25));
+    show(true);
+    expect(mark(container.querySelector('.termsw__trigger')!)).not.toBeNull();
+  });
+});

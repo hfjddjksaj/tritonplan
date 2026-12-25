@@ -157,6 +157,13 @@ export const Palette = (p: P) => (
     <path d="M6.5 12.5h.01M8.5 7.5h.01M13.5 6.5h.01M17.5 10.5h.01" />
   </svg>
 );
+/** A term that is over: a box in the archive. */
+export const Archive = (p: P) => (
+  <svg {...base(p)}>
+    <rect x="3" y="4" width="18" height="5" rx="1" />
+    <path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4" />
+  </svg>
+);
 /** Account menu: password. */
 export const Key = (p: P) => (
   <svg {...base(p)}>
