@@ -5,6 +5,7 @@ import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { MeetingInstance } from '../lib/layout';
 import { fixedPrefsStore } from '../lib/skins/store';
+import { hushCaughtErrors } from '../test/boundary';
 import { CalendarGrid } from './CalendarGrid';
 import { SkinProvider } from './skins/SkinProvider';
 
@@ -166,12 +167,8 @@ describe('CalendarGrid and how far it goes on under its canvas', () => {
     expect(foot()).toBe('7.3125px');
   });
 
-  it('an error while measuring leaves the calendar as it is without the measure', () => {
-    // React reports every error a boundary catches, and throws it once more for the debugger, which jsdom prints.
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    const hush = (e: Event) => e.preventDefault();
-    window.addEventListener('error', hush);
-    try {
+  it('an error while measuring leaves the calendar as it is without the measure', async () => {
+    await hushCaughtErrors(() => {
       const fail = vi.fn((): never => { throw new Error('no box to be had'); });
       vi.stubGlobal('ResizeObserver', FakeResizeObserver);
       vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(fail);
@@ -179,8 +176,6 @@ describe('CalendarGrid and how far it goes on under its canvas', () => {
       expect(fail).toHaveBeenCalled();
       expect(foot()).toBe('');
       expect(container.querySelectorAll('.cal-cols--blocks .block').length).toBe(2);
-    } finally {
-      window.removeEventListener('error', hush);
-    }
+    });
   });
 });

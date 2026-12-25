@@ -16,6 +16,7 @@ import { particleCount, scatter } from '../../lib/skins/field';
 import { LAYER_OPACITY } from '../../lib/skins/look';
 import { skinOptions } from '../../lib/skins/options';
 import { createPrefsStore, fixedPrefsStore, type PrefsPatch, type PrefsStore } from '../../lib/skins/store';
+import { hushCaughtErrors } from '../../test/boundary';
 import { menuOptions, menuPick } from '../../test/menu-select';
 import { TIP_DELAY, TooltipLayer } from '../Tooltip';
 import { SkinLayer } from './SkinLayer';
@@ -344,11 +345,7 @@ describe('SkinLayer', () => {
     ['composing', (fail: () => never) => { chunk.alter = (art) => ({ ...art, strip: fail }); }],
     ['drawing', (fail: () => never) => { brush = fail; }],
   ])('an error while %s renders nothing instead of throwing', async (_stage, breakWith) => {
-    // React reports every error a boundary catches, and throws it once more for the debugger, which jsdom prints.
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    const hush = (e: Event) => e.preventDefault();
-    window.addEventListener('error', hush);
-    try {
+    await hushCaughtErrors(async () => {
       const fail = vi.fn((): never => { throw new Error('a bad roll of the dice'); });
       breakWith(fail);
       box = SIZE;
@@ -356,9 +353,7 @@ describe('SkinLayer', () => {
       await until(() => fail.mock.calls.length > 0 && !layer());
       expect(fail).toHaveBeenCalled();
       expect(container.innerHTML).toBe('<p>the plan</p>');
-    } finally {
-      window.removeEventListener('error', hush);
-    }
+    });
   });
 });
 

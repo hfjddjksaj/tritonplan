@@ -18,6 +18,7 @@ import { art as winter } from '../../lib/skins/art/winter';
 import { freeAt, type Body, type Box, type Card } from '../../lib/skins/critter';
 import { LAYER_OPACITY } from '../../lib/skins/look';
 import { createPrefsStore, fixedPrefsStore, type PrefsStore } from '../../lib/skins/store';
+import { hushCaughtErrors } from '../../test/boundary';
 import { CoursePanel } from '../CoursePanel';
 import { SkinCritter } from './SkinCritter';
 import { SkinProvider } from './SkinProvider';
@@ -975,11 +976,7 @@ describe('SkinCritter', () => {
   });
 
   it.each(['at birth', 'before a later leg'])('an error while measuring %s takes the creature away and no more', async (when) => {
-    // React reports every error a boundary catches, and throws it once more for the debugger, which jsdom prints.
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    const hush = (e: Event) => e.preventDefault();
-    window.addEventListener('error', hush);
-    try {
+    await hushCaughtErrors(async () => {
       canAnimate();
       let broken = when === 'at birth';
       const fail = vi.fn(function (this: Range) {
@@ -998,9 +995,7 @@ describe('SkinCritter', () => {
       expect(layer()).toBeNull();
       expect(container.querySelectorAll('.course-card')).toHaveLength(2);
       expect(played.every((a) => a.playState !== 'running')).toBe(true);
-    } finally {
-      window.removeEventListener('error', hush);
-    }
+    });
   });
 });
 

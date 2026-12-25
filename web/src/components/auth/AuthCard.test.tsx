@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { LOCAL_PREFS_KEY, readLocalPrefs } from '../../lib/skins/local';
+import { hushCaughtErrors } from '../../test/boundary';
 import { AuthCard } from './AuthCard';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -68,19 +69,13 @@ describe('AuthCard and the seasonal scene', () => {
   });
 
   // The planner's error screen is this card: the decoration must not be able to take it down as well.
-  it('keeps the card when the decoration cannot be set up', () => {
-    // React reports every error a boundary catches, and throws it once more for the debugger, which jsdom prints.
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    const hush = (e: Event) => e.preventDefault();
-    window.addEventListener('error', hush);
-    try {
+  it('keeps the card when the decoration cannot be set up', async () => {
+    await hushCaughtErrors(() => {
       vi.mocked(readLocalPrefs).mockImplementation(() => { throw new Error('no storage at all'); });
       act(() => root.render(page));
       expect(readLocalPrefs).toHaveBeenCalled();
       expect(parts()).toEqual(['auth__card']);
       expect(container.querySelector('h1')!.textContent).toBe('Confirm your email');
-    } finally {
-      window.removeEventListener('error', hush);
-    }
+    });
   });
 });
