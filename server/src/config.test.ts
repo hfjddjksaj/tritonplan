@@ -50,8 +50,8 @@ describe('loadConfig', () => {
     expect(loadConfig({ ...base, TP_GALLERY: '1' }).gallery.enabled).toBe(false);
   });
 
-  test('a gallery turned on needs its two directories, but not the key or the owner', () => {
-    expect(() => loadConfig({ ...base, TP_GALLERY: 'on' })).toThrow(/TP_GALLERY_DIR, TP_GALLERY_QUEUE/);
+  test('a gallery turned on without any of its variables does not stop the server, which looks at its directories itself', () => {
+    expect(loadConfig({ ...base, TP_GALLERY: 'on' }).gallery).toEqual({ enabled: true, filesDir: '', queueDir: '', ownerEmail: '', anthropicKey: '' });
     const env = { ...base, TP_GALLERY: 'on', TP_GALLERY_DIR: '/srv/files', TP_GALLERY_QUEUE: '/srv/queue' };
     expect(loadConfig(env).gallery).toEqual({ enabled: true, filesDir: '/srv/files', queueDir: '/srv/queue', ownerEmail: '', anthropicKey: '' });
     expect(loadConfig({ ...env, TP_GALLERY_ADMIN_EMAIL: 'o@ucsd.edu', ANTHROPIC_API_KEY: 'k' }).gallery).toMatchObject({ ownerEmail: 'o@ucsd.edu', anthropicKey: 'k' });

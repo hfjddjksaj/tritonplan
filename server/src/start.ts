@@ -1,9 +1,9 @@
-import { mkdirSync } from 'node:fs';
+import { accessSync, constants, mkdirSync } from 'node:fs';
 import type { Server } from 'node:http';
 import { serve, type ServerType } from '@hono/node-server';
 import { createApp, type Deps, type Mount } from './app';
 import { assertArgon2Available } from './auth/passwords';
-import { loadConfig } from './config';
+import { loadConfig, type Config } from './config';
 import { openDb } from './db/db';
 import { freeBytesAt } from './gallery/files';
 import { startGallery } from './gallery/pipeline';
@@ -19,6 +19,21 @@ export interface Running {
   server: ServerType;
   /** Ends uploads still arriving, drains the listener, then closes the database; `done` is called once both are shut. */
   stop(done?: () => void): void;
+}
+
+/** Makes the gallery's directories, and says what is wrong when they cannot be used. */
+function galleryTrouble({ filesDir, queueDir }: Config['gallery']): string | undefined {
+  const { R_OK, W_OK, X_OK } = constants;
+  // Only the directories in the queue are for the server to write in. The queue itself belongs to root in production.
+  for (const [name, dir, use] of [['TP_GALLERY_DIR', filesDir, R_OK | W_OK | X_OK], ['TP_GALLERY_QUEUE', queueDir, R_OK | X_OK]] as const) {
+    if (!dir) return `${name} is not set`;
+    try {
+      mkdirSync(dir, { recursive: true });
+      accessSync(dir, use);
+    } catch (e) {
+      return `the directory ${name} names cannot be used: ${(e as NodeJS.ErrnoException).code}`;
+    }
+  }
 }
 
 /**
@@ -41,9 +56,13 @@ export function start(extra?: (deps: Deps) => Mount | undefined): Running {
     }
   }
 
-  const { enabled, filesDir, queueDir } = config.gallery;
-  if (enabled) for (const dir of [filesDir, queueDir]) mkdirSync(dir, { recursive: true });
-  const freeBytes = () => freeBytesAt(filesDir);
+  // The planner needs none of it, so whatever is wrong there must not keep it from starting.
+  const trouble = config.gallery.enabled && galleryTrouble(config.gallery);
+  if (trouble) {
+    console.error(`Gallery: off, as ${trouble}`);
+    config.gallery.enabled = false;
+  }
+  const freeBytes = () => freeBytesAt(config.gallery.filesDir);
 
   const deps: Deps = { db, config, mailer: buildMailer(), now: () => new Date(), fetch, freeBytes };
   const app = createApp(deps, extra?.(deps));

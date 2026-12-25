@@ -1,5 +1,5 @@
 import { once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { request, type IncomingMessage, type Server } from 'node:http';
 import { connect, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -118,6 +118,73 @@ test('the gallery directories are made when it is on, and free space is that of 
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+describe('a gallery whose directories cannot be used', () => {
+  let dir: string;
+  let error: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'tp-start-'));
+    vi.stubEnv('TP_GALLERY', 'on');
+    vi.stubEnv('TP_GALLERY_DIR', join(dir, 'files'));
+    vi.stubEnv('TP_GALLERY_QUEUE', join(dir, 'queue'));
+    error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    error.mockRestore();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  /** The planner answers, the gallery is not there, and the log has said why, once. */
+  async function startsWithout(why: RegExp) {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const running = start();
+    try {
+      const base = await listening(running);
+      expect((await fetch(`${base}/api/health`)).status).toBe(200);
+      const courses = await fetch(`${base}/api/gallery/courses`);
+      expect([courses.status, await courses.json()]).toEqual([404, { error: 'not_found' }]);
+      vi.advanceTimersByTime(2 * 3_600_000);
+      await sleep(20);
+      expect(error.mock.calls).toEqual([[expect.stringMatching(why)]]);
+    } finally {
+      vi.useRealTimers();
+      await stopped(running);
+    }
+  }
+
+  test.each(['files', 'queue'])('a file in the place of its %s: the planner starts without it', async (name) => {
+    writeFileSync(join(dir, name), 'x');
+    await startsWithout(new RegExp(`^Gallery: off.*${name === 'files' ? 'TP_GALLERY_DIR' : 'TP_GALLERY_QUEUE'}.*E[A-Z]+$`));
+  });
+
+  test.each(['TP_GALLERY_DIR', 'TP_GALLERY_QUEUE'])('%s not set: the planner starts without it', async (name) => {
+    vi.stubEnv(name, '');
+    await startsWithout(new RegExp(`^Gallery: off.*${name}`));
+  });
+
+  test.skipIf(process.platform === 'win32').each([
+    ['files', 'may not be written', 0o500],
+    ['queue', 'is closed', 0],
+  ])('its %s directory %s: the planner starts without it (POSIX modes)', async (name, _what, mode) => {
+    mkdirSync(join(dir, name));
+    chmodSync(join(dir, name), mode);
+    try {
+      await startsWithout(/^Gallery: off.*EACCES$/);
+    } finally {
+      chmodSync(join(dir, name), 0o700);
+    }
+  });
+
+  test.skipIf(process.platform === 'win32')('a queue that belongs to somebody else and can be read is enough: root owns it on the server (POSIX modes)', async () => {
+    mkdirSync(join(dir, 'queue'));
+    chmodSync(join(dir, 'queue'), 0o500);
+    const running = start();
+    expect((await fetch(`${await listening(running)}/api/gallery/courses`)).status).toBe(200);
+    await stopped(running);
+    chmodSync(join(dir, 'queue'), 0o700);
+    expect(error).not.toHaveBeenCalled();
+  });
 });
 
 describe('stopping while requests are under way', () => {

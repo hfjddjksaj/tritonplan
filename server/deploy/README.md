@@ -178,6 +178,10 @@ A restore also costs gallery files: those uploaded since that backup have no row
 in the restored database, so they are deleted within an hour of the start. If
 they matter, copy them aside before you start the service:
 `cp -a /srv/tritonplan/data/gallery /root/gallery-aside` (check `df -h /` first).
+Delete that copy (`rm -rf /root/gallery-aside`) as soon as you have taken from it
+what you need: nothing the gallery deletes later is deleted there. It must hold
+nothing that "Suspected sexual images of minors" below is about. If there is such
+a file, take out its directory, `gallery-aside/<id>`, or make no copy at all.
 
 ### Restore drill (do it for real, then record the result in PROGRESS.md)
 
@@ -209,7 +213,10 @@ converter (`tritonplan-convert`, user `tpconvert`, no network, no secrets, none
 of the planner's data) turns it into page images, Claude reviews them, and what
 it does not clearly pass waits for the owner. It is off unless
 `/etc/tritonplan/env` says `TP_GALLERY=on`; while off, `/api/gallery/*` answers
-404. Caddy lets up to 501 MB through to `/api/gallery/uploads/*`.
+404. If its directory or the queue is missing or closed to the server, the
+planner starts all the same, with the gallery off, and the journal says why
+(`Gallery: off, as ...`). Caddy lets up to 501 MB through to
+`/api/gallery/uploads/*`.
 
 ### Opening it
 
@@ -233,6 +240,11 @@ In this order:
    cat $q/out/$id/result.json                # pages are beside it: p-0001.jpg ...
    rm -rf $q/out/$id
    ```
+
+   Office files need LibreOffice's AppArmor profiles in complain mode, which is
+   Debian's default. Enforced, they all end as `broken`, while PDFs convert. To
+   tell: `aa-status` lists `libreoffice-soffice` and `libreoffice-oosplash`
+   under "complain mode", not under "enforce mode".
 
 5. Put these into `/etc/tritonplan/env` by hand (`nano`), then
    `systemctl restart tritonplan`:

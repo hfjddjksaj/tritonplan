@@ -23,13 +23,22 @@ function same(a: string, b: string): boolean {
   return x.length === y.length && timingSafeEqual(x, y);
 }
 
+/** Whether a parameter is `ucsd`, however its name is written: whoever reads the address decodes it. */
+function isUcsdParam(param: string): boolean {
+  try {
+    return decodeURIComponent(param.split('=')[0]!) === 'ucsd';
+  } catch {
+    return false; // nobody can read it
+  }
+}
+
 /**
  * `to` with its `ucsd` parameter set, or dropped for null. Edits the string: a URL object would turn
  * `/..//host`, which safeReturnTo lets through, into the off-site `//host`.
  */
 function withUcsd(to: string, result: 'ok' | 'not-ucsd' | 'taken' | 'failed' | null): string {
-  const [, path, query = '', hash = ''] = /^([^?#]*)(?:\?([^#]*))?(#.*)?$/.exec(to)!;
-  const params = query.split('&').filter((p) => p && p !== 'ucsd' && !p.startsWith('ucsd='));
+  const [, path, query = '', hash = ''] = /^([^?#]*)(?:\?([^#]*))?(#[^]*)?$/.exec(to)!;
+  const params = query.split('&').filter((p) => p && !isUcsdParam(p));
   if (result) params.push(`ucsd=${result}`);
   return `${path}${params.length ? `?${params.join('&')}` : ''}${hash}`;
 }

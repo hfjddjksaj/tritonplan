@@ -125,7 +125,12 @@ if [ -z "$(swapon --show --noheadings)" ]; then
   if [ ! -e /swapfile ]; then
     # Under another name until it is whole, so that a run cut short is simply done again.
     install -m 600 /dev/null /swapfile.new
-    fallocate -l 2G /swapfile.new
+    # A failed one keeps what it got, which is all that was free: the accounts' database could not write any more.
+    fallocate -l 2G /swapfile.new || {
+      rm -f /swapfile.new
+      echo "error: no 2 GB free for /swapfile; everything else is provisioned" >&2
+      exit 1
+    }
     mkswap /swapfile.new
     mv /swapfile.new /swapfile
   fi

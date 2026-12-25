@@ -26,6 +26,8 @@ RestrictAddressFamilies=AF_UNIX
 # answer, and a lookup carries whatever is put into the name out of the machine. So /run is an empty one here.
 TemporaryFileSystem=/run:ro
 InaccessiblePaths=/srv/tritonplan/data /srv/tritonplan/backups /etc/tritonplan
+# The hosting provider's agent listens on a socket file there. The "-": not every machine has one.
+InaccessiblePaths=-/usr/local/qcloud
 ProtectSystem=strict
 ReadWritePaths=/srv/tritonplan/convert
 ProtectHome=yes

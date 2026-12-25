@@ -347,6 +347,10 @@ test.each([
   ['/gallery?ucsd=failed&a=x%20y#top?', '/gallery?a=x%20y&ucsd=ok#top?'],
   ['/..//evil.com', '/..//evil.com?ucsd=ok'],
   ['//evil.com', '/?ucsd=ok'],
+  ['/gallery?%75csd=failed&u%63sd&a=1&xucsd=2&%zz=3', '/gallery?a=1&xucsd=2&%zz=3&ucsd=ok'],
+  // Line breaks to a regular expression, and ordinary characters in an address.
+  ['/gallery#a\u2028b\u2029c', '/gallery?ucsd=ok#a%E2%80%A8b%E2%80%A9c'],
+  ['/gal\u2028lery?a=\u2029', '/gal%E2%80%A8lery?a=%E2%80%A9&ucsd=ok'],
 ])('returnTo %s comes back as %s', async (returnTo, expected) => {
   const s = setup();
   expect((await s.check(personal(s.deps).session, returnTo)).to).toBe(expected);

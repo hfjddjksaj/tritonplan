@@ -278,8 +278,8 @@ Configure the server through `server/.env.local`. It is gitignored; secrets neve
 | `TP_MAIL_FROM` | `TritonPlan <noreply@tritonplan.cn>` | From address for outgoing mail. |
 | `TP_RMP_REFRESH` | `on` | Monthly RateMyProfessors roster download. Only the literal `off` disables it. Set `off` in `server/.env.local` so a dev server never calls RMP. |
 | `TP_GALLERY` | off | The syllabus gallery. Only the literal `on` enables it; otherwise `/api/gallery/*` answers 404. |
-| `TP_GALLERY_DIR` | required when on | Where gallery files are kept, e.g. `.data/gallery`. |
-| `TP_GALLERY_QUEUE` | required when on | Directory through which files go to the converter and back, e.g. `.data/convert`. The converter reads it too. |
+| `TP_GALLERY_DIR` | — | Where gallery files are kept, e.g. `.data/gallery`. If it or the next one is missing or cannot be used, the server logs that once and runs with the gallery off. |
+| `TP_GALLERY_QUEUE` | — | Directory through which files go to the converter and back, e.g. `.data/convert`. The converter reads it too. |
 | `TP_GALLERY_ADMIN_EMAIL` | — | The verified account with this email is the gallery's owner: reports, held files. |
 | `ANTHROPIC_API_KEY` | — | Claude API key that reviews uploads. Without it every upload waits for the owner. |
 
