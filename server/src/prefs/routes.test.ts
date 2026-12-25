@@ -54,6 +54,15 @@ test('stores, merges and removes keys', async () => {
 });
 
 test.each([
+  { glassFill: 0 }, { glassFill: 1 }, { glassBlur: 0 }, { glassBlur: 64 }, { skin: 'a'.repeat(32) },
+])('takes %j, the last value each way', async (body) => {
+  const { mk, send, state } = setup();
+  const a = mk('a@ucsd.edu');
+  expect((await send('PUT', '/api/prefs', body, a.token)).status).toBe(200);
+  expect((await state(a.token)).prefs).toEqual(body);
+});
+
+test.each([
   { skin: 'Winter' }, { skin: '' }, { skin: 'a'.repeat(33) }, { skin: 5 }, { glassFill: 1.5 }, { glassFill: '0.5' },
   { glassBlur: -1 }, { glassBlur: 65 }, { other: 1 }, { skin: { a: 1 } }, [], 'winter', null,
 ])('refuses %j', async (body) => {
@@ -69,7 +78,7 @@ test.each(['{"__proto__":{"skin":"x"}}', '{"constructor":{"prototype":{}}}', '{s
   const { mk, raw, state } = setup();
   const a = mk('a@ucsd.edu');
   expect((await raw(text, a.token)).status).toBe(400);
-  expect(Object.keys(await state(a.token))).toContain('prefs'); // the state still parses
+  expect((await state(a.token)).prefs).toBeNull(); // nothing was stored
 });
 
 test('413 over 1 KB', async () => {
