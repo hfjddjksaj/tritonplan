@@ -270,7 +270,7 @@ export function sweep(deps: Deps, stop?: AbortSignal): Promise<void> {
   const files = galleryFiles(config.gallery.filesDir);
   const before = (ms: number) => new Date(now().getTime() - ms).toISOString();
   return untilStopped(stop, async () => {
-    if (freeBytes() < GALLERY_LIMITS.minWorkingBytes) console.error('Gallery: the disk is nearly full, so nothing is converted or taken in');
+    if (freeBytes() < GALLERY_LIMITS.minConvertingBytes) console.error('Gallery: the disk is nearly full, so nothing more is converted');
     // Questions whose uploaders have left since. The owner has a month from now.
     db.prepare("UPDATE gallery_files SET state = 'held', reason = 'unsure', updated_at = ? WHERE state = 'asking' AND uploader_id IS NULL").run(before(0));
     // Explicit files wait for the owner, who may have to report them.

@@ -2,7 +2,6 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { GALLERY_LIMITS } from '@triton/shared';
 import { afterEach, beforeEach, expect, test, vi, type MockInstance } from 'vitest';
 import { enqueue } from '../gallery/queue';
 import { Stopped, type Run } from './job';
@@ -17,7 +16,7 @@ beforeEach(() => {
   queue = mkdtempSync(join(tmpdir(), 'tp-loop-'));
   mkdirSync(join(queue, 'in'));
   stop = new AbortController();
-  free = GALLERY_LIMITS.minWorkingBytes;
+  free = 6_000_000_000;
   log = vi.spyOn(console, 'log').mockImplementation(() => {});
 });
 afterEach(async () => {
@@ -64,7 +63,7 @@ test('takes the files one at a time, the oldest first, and empties the queue', a
 });
 
 test('takes no file while the disk is nearly full, and looks again', async () => {
-  free = GALLERY_LIMITS.minWorkingBytes - 1;
+  free = 6_000_000_000 - 1;
   waiting(`${id(1)}.pdf`);
   const { ran, run } = pdfs();
   start(run);

@@ -61,9 +61,14 @@ export const GALLERY_LIMITS: {
   maxPages: number;
   perDayFiles: number;
   perDayBytes: number;
-  /** Below this much free space no more uploads are taken. */
+  /**
+   * How much of the disk stays free, as the accounts' database is on it too. Below the first no upload is taken, below
+   * the second no conversion begun, below the third no result taken in and nothing queued again. They step down
+   * because one hostile file can take about 4 GB while it is converted, and because finishing a file frees space: what
+   * is under way must be able to end when nothing new may begin.
+   */
   minFreeBytes: number;
-  /** Below this, what has been uploaded is not worked on either: the accounts' database is on the same disk. */
+  minConvertingBytes: number;
   minWorkingBytes: number;
   maxInstructors: 4;
   titleMax: 80;
@@ -73,6 +78,7 @@ export const GALLERY_LIMITS: {
   perDayFiles: 60,
   perDayBytes: 6_000_000_000,
   minFreeBytes: 8_000_000_000,
+  minConvertingBytes: 6_000_000_000,
   minWorkingBytes: 4_000_000_000,
   maxInstructors: 4,
   titleMax: 80,

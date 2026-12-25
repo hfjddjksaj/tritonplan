@@ -468,6 +468,16 @@ describe('room on the disk', () => {
     expect(queue('in')).toEqual([`${lost}.pdf`]);
   });
 
+  test('the owner is told once an hour from when nothing more is converted', async () => {
+    let free = GALLERY_LIMITS.minConvertingBytes;
+    const { deps } = setup({ freeBytes: () => free });
+    await sweep(deps);
+    expect(error).not.toHaveBeenCalled();
+    free--;
+    await sweep(deps);
+    expect(error.mock.calls.flat()).toEqual([expect.stringContaining('disk')]);
+  });
+
   test('it is looked at before each result', async () => {
     let free = FLOOR;
     const { deps, arrive, converted, outcome } = setup({ freeBytes: () => free-- });

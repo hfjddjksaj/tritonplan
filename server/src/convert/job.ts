@@ -130,6 +130,7 @@ async function convert({ id, ext, path }: QueuedFile, work: string, out: string,
     await cleanXml(files, work, timeLeft);
     document = join(work, `${id}.${ext}`);
     if ((await step('zip', ['-0', '-q', '-r', document, '.'], tree)).code !== 0) throw new Failed('broken');
+    await remove(tree); // the same again, up to 2 GB, on the disk the accounts' database is on
   }
 
   let pdf = path;

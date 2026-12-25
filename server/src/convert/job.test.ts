@@ -110,6 +110,19 @@ describe('the steps', () => {
     expect(result()).toEqual({ ok: true, pages: 2, modifiedAt: '2026-09-20T17:05:00.000Z' });
   });
 
+  test.each(['pptx', 'docx'])('what a .%s unpacked to is gone as soon as it is packed again: together they can take 4 GB', async (ext) => {
+    const standard = tools();
+    const there: [string, boolean][] = [];
+    const look = (name: 'zip' | 'soffice'): Tool => (args, o) => {
+      there.push([name, existsSync(join(work(), 'tree'))]);
+      (standard[name] as Tool)(args, o);
+    };
+    const { run } = fake({ zip: look('zip'), soffice: look('soffice') });
+    await convert(ext, run);
+    expect(there).toEqual([['zip', true], ['soffice', false]]);
+    expect(result()).toEqual({ ok: true, pages: 2, modifiedAt: '2026-09-20T17:05:00.000Z' });
+  });
+
   test('a PDF goes to poppler as it came', async () => {
     const { run, calls, ran } = fake();
     await convert('pdf', run);
