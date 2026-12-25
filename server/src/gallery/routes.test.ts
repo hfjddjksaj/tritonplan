@@ -1,0 +1,213 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { createApp } from '../app';
+import { createSession } from '../auth/sessions';
+import { createUser } from '../auth/users';
+import { testDeps } from '../test-helpers';
+import { galleryFiles } from './files';
+import { insertFile, setState, type GalleryState } from './store';
+
+const now = new Date('2026-01-15T12:00:00.000Z');
+const IMAGE = 'not really a jpeg';
+
+let dir: string;
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'tp-gallery-'));
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+function setup({ enabled = true } = {}) {
+  const base = testDeps();
+  const deps = testDeps({ config: { ...base.config, gallery: { ...base.config.gallery, enabled, filesDir: dir } } });
+  const app = createApp(deps);
+  const signIn = (email: string) => {
+    const { id } = createUser(deps.db, { email, verified: true }, now);
+    return { id, email, cookie: `tp_session=${createSession(deps.db, id, now)}` };
+  };
+  const uploader = signIn('uploader@ucsd.edu');
+  const owner = signIn('owner@ucsd.edu');
+  const gmail = signIn('someone@gmail.com');
+  const ucsd = signIn('reader@ucsd.edu');
+  const files = galleryFiles(dir);
+  const add = (state: GalleryState = 'shown', pages: number | null = 2) => {
+    const id = insertFile(
+      deps.db,
+      { course: 'MATH 20D', quarter: 'WI26', kind: 'syllabus', instructors: ['Jane Doe'], title: 'Outline', ext: 'docx', bytes: 10, uploaderId: uploader.id },
+      now,
+    );
+    setState(deps.db, id, ['uploading'], state, { pages, reason: 'looks odd' }, now);
+    if (pages) {
+      mkdirSync(files.pagesDir(id), { recursive: true });
+      for (let n = 1; n <= pages; n++) writeFileSync(files.page(id, n), IMAGE);
+    }
+    return id;
+  };
+  const get = (path: string, who?: { cookie: string }, ip?: string) =>
+    app.request(`/api/gallery${path}`, { headers: { ...(who && { Cookie: who.cookie }), ...(ip && { 'X-Real-IP': ip }) } });
+  return { deps, app, files, add, get, uploader, owner, gmail, ucsd };
+}
+
+const answer = async (res: Response) => [res.status, await res.json()];
+
+describe('browsing', () => {
+  test('anyone may list courses and one course, and no answer names the uploader', async () => {
+    const { add, get, uploader, owner, ucsd } = setup();
+    const id = add();
+    const courses = await get('/courses');
+    expect(courses.status).toBe(200);
+    const listing = await get('/courses/math-020d');
+    const texts = [await courses.text(), await listing.text(), await (await get(`/files/${id}`, ucsd)).text(), await (await get(`/files/${id}`, owner)).text()];
+    expect(JSON.parse(texts[0]!)).toEqual({ courses: [{ course: 'MATH 20D', syllabi: 1, slides: 0, quarters: ['WI26'] }] });
+    expect(JSON.parse(texts[1]!)).toEqual({
+      course: 'MATH 20D',
+      quarters: [{ quarter: 'WI26', instructors: [{ name: 'Jane Doe', syllabi: [{ id, title: 'Outline', pages: 2, addedOn: '2026-01-15' }], slides: [] }] }],
+    });
+    for (const text of texts) {
+      expect(text).not.toContain(uploader.id);
+      expect(text).not.toContain(uploader.email);
+      expect(text).not.toContain('docx');
+    }
+  });
+
+  test('a course with nothing shown, or a slug that is no course, is 404', async () => {
+    const { add, get } = setup();
+    add('held');
+    for (const slug of ['MATH-20D', 'CSE-12', 'nonsense']) {
+      expect(await answer(await get(`/courses/${slug}`)), slug).toEqual([404, { error: 'not_found' }]);
+    }
+  });
+
+  test('the two public routes share 300 requests per address', async () => {
+    const { get } = setup();
+    for (let i = 0; i < 150; i++) {
+      expect((await get('/courses', undefined, '1.2.3.4')).status).toBe(200);
+      expect((await get('/courses/CSE-12', undefined, '1.2.3.4')).status).toBe(404);
+    }
+    for (const path of ['/courses', '/courses/CSE-12']) {
+      const res = await get(path, undefined, '1.2.3.4');
+      expect(res.status).toBe(429);
+      expect(await res.json()).toMatchObject({ error: 'rate_limited' });
+    }
+    expect((await get('/courses', undefined, '5.6.7.8')).status).toBe(200);
+  });
+
+  test('/access says who may open files', async () => {
+    const { get, owner, gmail, ucsd } = setup();
+    expect(await answer(await get('/access'))).toEqual([401, { error: 'unauthorized' }]);
+    expect(await answer(await get('/access', gmail))).toEqual([200, { access: false, owner: false }]);
+    expect(await answer(await get('/access', ucsd))).toEqual([200, { access: true, owner: false }]);
+    expect(await answer(await get('/access', owner))).toEqual([200, { access: true, owner: true }]);
+  });
+});
+
+describe('opening a file', () => {
+  test('needs a session and UCSD access', async () => {
+    const { add, get, gmail, ucsd } = setup();
+    const id = add();
+    for (const path of [`/files/${id}`, `/files/${id}/pages/1`]) {
+      expect(await answer(await get(path))).toEqual([401, { error: 'unauthorized' }]);
+      expect(await answer(await get(path, gmail))).toEqual([403, { error: 'ucsd_only' }]);
+      expect((await get(path, ucsd)).status).toBe(200);
+    }
+    // Without access nothing is said about whether the file exists.
+    expect((await get('/files/nonsense', gmail)).status).toBe(403);
+  });
+
+  test('the owner needs no UCSD access of their own', async () => {
+    const { deps, add, get, gmail } = setup();
+    const id = add('held');
+    deps.config.gallery.ownerEmail = gmail.email;
+    expect((await get(`/files/${id}`, gmail)).status).toBe(200);
+    expect((await get(`/files/${id}/pages/1`, gmail)).status).toBe(200);
+  });
+
+  test('describes a file, with its state and reason for the owner only', async () => {
+    const { add, get, owner, ucsd } = setup();
+    const id = add();
+    const file = { id, course: 'MATH 20D', quarter: 'WI26', kind: 'syllabus', title: 'Outline', instructors: ['Jane Doe'], pages: 2, addedOn: '2026-01-15' };
+    expect(await answer(await get(`/files/${id}`, ucsd))).toEqual([200, file]);
+    expect(await answer(await get(`/files/${id}`, owner))).toEqual([200, { ...file, state: 'shown', reason: 'looks odd' }]);
+  });
+
+  test('a page is its image, not to be kept or sniffed', async () => {
+    const { app, add, get, ucsd } = setup();
+    const id = add();
+    const res = await get(`/files/${id}/pages/2`, ucsd);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Content-Type')).toBe('image/jpeg');
+    expect(res.headers.get('Cache-Control')).toBe('private, no-store');
+    expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(res.headers.get('Content-Length')).toBe(String(IMAGE.length));
+    expect(await res.text()).toBe(IMAGE);
+    const head = await app.request(`/api/gallery/files/${id}/pages/2`, { method: 'HEAD', headers: { Cookie: ucsd.cookie } });
+    expect([head.status, head.headers.get('Content-Length'), await head.text()]).toEqual([200, String(IMAGE.length), '']);
+  });
+
+  test.each(['held', 'hidden'] as const)('a %s file is 404 for UCSD and open to the owner', async (state) => {
+    const { add, get, owner, ucsd } = setup();
+    const id = add(state);
+    for (const path of [`/files/${id}`, `/files/${id}/pages/1`]) {
+      expect(await answer(await get(path, ucsd))).toEqual([404, { error: 'not_found' }]);
+      expect((await get(path, owner)).status).toBe(200);
+    }
+  });
+
+  test('a file without page images is 404 even for the owner', async () => {
+    const { files, add, get, owner } = setup();
+    const unconverted = add('converting', null);
+    const dropped = add('refused');
+    files.drop(dropped, 'all');
+    for (const id of [unconverted, dropped]) {
+      expect((await get(`/files/${id}`, owner)).status).toBe(404);
+      expect((await get(`/files/${id}/pages/1`, owner)).status).toBe(404);
+    }
+  });
+
+  test('a page that does not exist is 404', async () => {
+    const { files, add, get, ucsd } = setup();
+    const id = add();
+    // An image beyond the page count is not a page.
+    writeFileSync(files.page(id, 3), IMAGE);
+    for (const n of ['0', '3', '01', '1e3', '-1', '1.0', 'x']) {
+      expect(await answer(await get(`/files/${id}/pages/${n}`, ucsd)), n).toEqual([404, { error: 'not_found' }]);
+    }
+    rmSync(files.page(id, 2));
+    expect(await answer(await get(`/files/${id}/pages/2`, ucsd))).toEqual([404, { error: 'not_found' }]);
+  });
+
+  test('an id that is not a UUID is 404 before the database or the disk is asked', async () => {
+    const { deps, add, get, ucsd } = setup();
+    const id = add();
+    // A row that would be served if the id were looked up.
+    deps.db.prepare('DELETE FROM gallery_instructors').run();
+    deps.db.prepare("UPDATE gallery_files SET id = 'not-a-uuid' WHERE id = ?").run(id);
+    for (const path of ['/files/not-a-uuid', '/files/not-a-uuid/pages/1', '/files/..%2F..', '/files/..%2F../pages/1']) {
+      expect(await answer(await get(path, ucsd)), path).toEqual([404, { error: 'not_found' }]);
+    }
+  });
+
+  test('page images have their own budget of 2000 an hour', async () => {
+    const { app, add, get, ucsd } = setup();
+    const id = add();
+    for (let i = 0; i < 2000; i++) {
+      const res = await get(`/files/${id}/pages/1`, ucsd);
+      expect(res.status).toBe(200);
+      await res.body!.cancel();
+    }
+    expect(await answer(await get(`/files/${id}/pages/1`, ucsd))).toEqual([429, { error: 'rate_limited', retryAfter: 3600 }]);
+    expect((await app.request('/api/state', { headers: { Cookie: ucsd.cookie } })).status).toBe(200);
+    expect((await get(`/files/${id}`, ucsd)).status).toBe(200);
+  }, 30_000);
+});
+
+test('with the gallery off every route is not_found, signed in or not', async () => {
+  const { add, get, owner } = setup({ enabled: false });
+  const id = add();
+  for (const path of ['', '/courses', '/courses/MATH-20D', '/access', `/files/${id}`, `/files/${id}/pages/1`, '/anything/else']) {
+    for (const who of [undefined, owner]) {
+      expect(await answer(await get(path, who)), path).toEqual([404, { error: 'not_found' }]);
+    }
+  }
+});

@@ -1,0 +1,156 @@
+import { randomUUID } from 'node:crypto';
+import { instructorKey, quarterOrder, type GalleryKind, type GalleryPlacement } from '@triton/shared';
+import { tx, type Db } from '../db/db';
+
+export type GalleryState =
+  | 'uploading' | 'converting' | 'checking' | 'held' | 'asking' | 'shown'
+  | 'merged' | 'hidden' | 'blocked' | 'refused' | 'failed';
+
+export interface FileRow {
+  id: string;
+  kind: GalleryKind;
+  course: string;
+  quarter: string;
+  title: string | null;
+  state: GalleryState;
+  reason: string | null;
+  question: string | null;
+  confirmed: 0 | 1;
+  merged_into: string | null;
+  ext: string;
+  bytes: number;
+  pages: number | null;
+  doc_modified_at: string | null;
+  uploader_id: string | null;
+  created_at: string;
+  updated_at: string;
+  instructors: { key: string; name: string }[];
+}
+
+/** What a listing says about one file: nothing about who sent it or what the original was. */
+export interface ListedFile {
+  id: string;
+  title: string | null;
+  pages: number;
+  addedOn: string;
+}
+
+export interface CourseListing {
+  course: string;
+  quarters: { quarter: string; instructors: { name: string; syllabi: ListedFile[]; slides: ListedFile[] }[] }[];
+}
+
+// Titles and course numbers count: 'Lecture 2' before 'Lecture 10'.
+const natural = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
+const newestQuarterFirst = (a: string, b: string) => quarterOrder(b) - quarterOrder(a);
+
+function writeInstructors(db: Db, id: string, names: string[]): void {
+  // Two spellings of one person fold to one key; the first stands.
+  const add = db.prepare('INSERT OR IGNORE INTO gallery_instructors (file_id, key, name, pos) VALUES (?, ?, ?, ?)');
+  names.forEach((name, pos) => add.run(id, instructorKey(name), name, pos));
+}
+
+export function insertFile(db: Db, f: GalleryPlacement & { ext: string; bytes: number; uploaderId: string }, now: Date): string {
+  const id = randomUUID();
+  const at = now.toISOString();
+  tx(db, () => {
+    db.prepare(
+      `INSERT INTO gallery_files (id, kind, course, quarter, title, state, ext, bytes, uploader_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 'uploading', ?, ?, ?, ?, ?)`,
+    ).run(id, f.kind, f.course, f.quarter, f.title, f.ext, f.bytes, f.uploaderId, at, at);
+    writeInstructors(db, id, f.instructors);
+  });
+  return id;
+}
+
+export function getFile(db: Db, id: string): FileRow | null {
+  const row = db.prepare('SELECT * FROM gallery_files WHERE id = ?').get(id) as Omit<FileRow, 'instructors'> | undefined;
+  if (!row) return null;
+  const instructors = db.prepare('SELECT key, name FROM gallery_instructors WHERE file_id = ? ORDER BY pos').all(id) as FileRow['instructors'];
+  // node:sqlite rows have no prototype; a copy is an ordinary object.
+  return { ...row, instructors: instructors.map((i) => ({ ...i })) };
+}
+
+// Column names go into the SQL text, so they come from this list and never from the object handed in.
+const SETTABLE = ['reason', 'question', 'merged_into', 'pages', 'doc_modified_at'] as const;
+
+/** Moves a file on only if it is still in one of `from`, so two workers cannot both act on it. */
+export function setState(
+  db: Db,
+  id: string,
+  from: GalleryState[],
+  to: GalleryState,
+  set: Partial<Pick<FileRow, (typeof SETTABLE)[number]>>,
+  now: Date,
+): boolean {
+  const columns = SETTABLE.filter((column) => set[column] !== undefined);
+  const res = db
+    .prepare(
+      `UPDATE gallery_files SET state = ?, updated_at = ?${columns.map((c) => `, ${c} = ?`).join('')}
+       WHERE id = ? AND state IN (${from.map(() => '?').join(', ')})`,
+    )
+    .run(to, now.toISOString(), ...columns.map((c) => set[c]!), id, ...from);
+  return res.changes > 0;
+}
+
+/** A person chose these labels, so they are confirmed and there is nothing left to ask. */
+export function setPlacement(db: Db, id: string, p: GalleryPlacement, now: Date): void {
+  tx(db, () => {
+    db.prepare(
+      `UPDATE gallery_files SET course = ?, quarter = ?, kind = ?, title = ?, confirmed = 1, question = NULL, updated_at = ?
+       WHERE id = ?`,
+    ).run(p.course, p.quarter, p.kind, p.title, now.toISOString(), id);
+    db.prepare('DELETE FROM gallery_instructors WHERE file_id = ?').run(id);
+    writeInstructors(db, id, p.instructors);
+  });
+}
+
+export function listCourses(db: Db): { course: string; syllabi: number; slides: number; quarters: string[] }[] {
+  const rows = db
+    .prepare("SELECT course, quarter, kind, COUNT(*) AS n FROM gallery_files WHERE state = 'shown' GROUP BY course, quarter, kind")
+    .all() as { course: string; quarter: string; kind: GalleryKind; n: number }[];
+  const courses = new Map<string, { syllabi: number; slides: number; quarters: Set<string> }>();
+  for (const row of rows) {
+    const c = courses.get(row.course) ?? { syllabi: 0, slides: 0, quarters: new Set<string>() };
+    courses.set(row.course, c);
+    c[row.kind === 'syllabus' ? 'syllabi' : 'slides'] += row.n;
+    c.quarters.add(row.quarter);
+  }
+  return [...courses]
+    .sort(([a], [b]) => natural.compare(a, b))
+    .map(([course, c]) => ({ course, syllabi: c.syllabi, slides: c.slides, quarters: [...c.quarters].sort(newestQuarterFirst) }));
+}
+
+export function listCourse(db: Db, course: string): CourseListing {
+  // Newest first, so the first name met for a key is the one used most recently and syllabi need no sort.
+  const rows = db
+    .prepare(
+      `SELECT f.id, f.quarter, f.kind, f.title, f.pages, f.created_at, i.key, i.name
+       FROM gallery_files f JOIN gallery_instructors i ON i.file_id = f.id
+       WHERE f.course = ? AND f.state = 'shown' ORDER BY f.created_at DESC, f.id`,
+    )
+    .all(course) as { id: string; quarter: string; kind: GalleryKind; title: string | null; pages: number; created_at: string; key: string; name: string }[];
+  const names = new Map<string, string>();
+  const quarters = new Map<string, Map<string, { syllabi: ListedFile[]; slides: ListedFile[] }>>();
+  for (const row of rows) {
+    if (!names.has(row.key)) names.set(row.key, row.name);
+    const instructors = quarters.get(row.quarter) ?? new Map<string, { syllabi: ListedFile[]; slides: ListedFile[] }>();
+    quarters.set(row.quarter, instructors);
+    const shelf = instructors.get(row.key) ?? { syllabi: [], slides: [] };
+    instructors.set(row.key, shelf);
+    shelf[row.kind === 'syllabus' ? 'syllabi' : 'slides'].push({ id: row.id, title: row.title, pages: row.pages, addedOn: row.created_at.slice(0, 10) });
+  }
+  return {
+    course,
+    quarters: [...quarters.keys()].sort(newestQuarterFirst).map((quarter) => ({
+      quarter,
+      instructors: [...quarters.get(quarter)!]
+        .map(([key, shelf]) => ({
+          name: names.get(key)!,
+          syllabi: shelf.syllabi,
+          slides: shelf.slides.sort((a, b) => natural.compare(a.title ?? '', b.title ?? '')),
+        }))
+        .sort((a, b) => natural.compare(a.name, b.name)),
+    })),
+  };
+}

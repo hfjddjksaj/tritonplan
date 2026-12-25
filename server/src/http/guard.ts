@@ -40,7 +40,13 @@ const QUARTER = 900_000;
 // The planner saves at most about once a second and reads far less, so only a script gets near this.
 const USER_REQUESTS_PER_QUARTER = 3000;
 
-export function requireUser(deps: Deps, limiter: RateLimiter): MiddlewareHandler<AppEnv> {
+/** A budget of its own takes the place of the shared one, for a route that is called far more often. */
+export function requireUser(
+  deps: Deps,
+  limiter: RateLimiter,
+  budget?: { name: string; limit: number; windowMs: number },
+): MiddlewareHandler<AppEnv> {
+  const { name, limit, windowMs } = budget ?? { name: 'user', limit: USER_REQUESTS_PER_QUARTER, windowMs: QUARTER };
   return async (c, next) => {
     const token = getCookie(c, SESSION_COOKIE);
     const session = token ? readSession(deps.db, token, deps.now()) : null;
@@ -50,7 +56,7 @@ export function requireUser(deps: Deps, limiter: RateLimiter): MiddlewareHandler
     if (session.refreshed) c.header('Set-Cookie', sessionCookie(token, deps.config), { append: true });
     // Per account, not per IP: a signed-in route reads or writes that account's whole state, and one account
     // must not be able to keep the server busy with it from however many addresses.
-    const hit = limiter.hit(`req:user:${session.userId}`, USER_REQUESTS_PER_QUARTER, QUARTER);
+    const hit = limiter.hit(`req:${name}:${session.userId}`, limit, windowMs);
     if (!hit.ok) return c.json({ error: 'rate_limited', retryAfter: hit.retryAfterSec }, 429);
     return next();
   };

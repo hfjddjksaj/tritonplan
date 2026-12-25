@@ -9,6 +9,7 @@ import { dataRoutes } from './data/routes';
 import { shareRoutes } from './share/routes';
 import { calendarRoutes } from './calendar/routes';
 import { rmpRoutes } from './rmp/routes';
+import { galleryRoutes } from './gallery/routes';
 import { createRateLimiter } from './http/rate-limit';
 import { apiHeaders, sameOriginJson, type AppEnv } from './http/guard';
 import type { Mailer } from './mail/mailer';
@@ -58,6 +59,7 @@ export function createApp(deps: Deps, ahead?: Mount): Hono<AppEnv> {
   app.route('/api', shareRoutes(deps, limiter));
   app.route('/api', calendarRoutes(deps, limiter));
   app.route('/api', rmpRoutes(deps, limiter));
+  app.route('/api/gallery', galleryRoutes(deps, limiter));
 
   // Never leak internals to the client; the log has the detail.
   app.onError((err, c) => {
