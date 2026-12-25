@@ -490,6 +490,33 @@ describe('the landmark', () => {
 });
 
 describe('skins.css', () => {
+  /** What the block opened by `opening` hides: the selectors of a rule in it that says `display: none`. */
+  const hiddenIn = (opening: string) => {
+    const [, rules = ''] = new RegExp(`${opening.replace(/[()]/g, '\\$&')}\\s*\\{((?:[^{}]*\\{[^{}]*\\})*)[^{}]*\\}`).exec(sheet) ?? [];
+    const [, selectors = ''] = /([^{}]*)\{\s*display:\s*none;?\s*\}/.exec(rules) ?? [];
+    return selectors.split(',').map((s) => s.trim());
+  };
+
+  it('draws no scene in a forced palette, on paper, or where the layer could not be clipped to its host', () => {
+    expect(hiddenIn('@media (forced-colors: active)')).toEqual(['.skinlayer', '.skinpreview', '.skincritter']);
+    expect(hiddenIn('@media print')).toEqual(['.skinlayer', '.skincritter']);
+    expect(hiddenIn('@supports not (overflow: clip)')).toEqual(['.skinlayer']);
+    // each outdoes `display: flex` by coming after it
+    for (const opening of ['@media (forced-colors: active)', '@media print', '@supports not (overflow: clip)']) {
+      expect(sheet.indexOf(opening)).toBeGreaterThan(sheet.indexOf('.skinlayer {'));
+    }
+  });
+
+  it('a piece that travels has a place of its own to stand still in: a drop where it lands, a puff part of the way up', () => {
+    const drop = declared(".skinlayer__strip > [data-part='drop']");
+    expect(drop).toMatch(/^\s*transform: translate\(calc\(var\(--skin-span-x\) \* 0\.4\), var\(--skin-span-y\)\);/);
+    const puff = declared(".skinlayer__strip > [data-part='puff']");
+    expect(puff).toMatch(
+      /^\s*transform: translate\(calc\(var\(--skin-span-x\) \* var\(--skin-rest\)\), calc\(var\(--skin-span-y\) \* var\(--skin-rest\)\)\);/,
+    );
+    expect(puff).toMatch(/opacity: calc\(0\.2 \+ var\(--skin-rest\) \* 0\.6\);/);
+  });
+
   it('draws nothing in a forced palette, the mist behind the empty week included', () => {
     const mist = '.cal-wrap > .skinlayer + .empty::before';
     const forced = [...sheet.matchAll(/@media \(forced-colors: active\)\s*\{((?:[^{}]*\{[^{}]*\})*)[^{}]*\}/g)];

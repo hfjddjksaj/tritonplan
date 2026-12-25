@@ -76,6 +76,20 @@
     display: none;
   }
 }
+/* Paper gets the week alone: pictures would print, and the fills of the blocks over them would not. */
+@media print {
+  .skinlayer,
+  .skincritter {
+    display: none;
+  }
+}
+/* Where nothing can be clipped without becoming a scroll container (Safari before 16), the particles would lengthen
+   the host's scroll on their way in and out. */
+@supports not (overflow: clip) {
+  .skinlayer {
+    display: none;
+  }
+}
 
 /* ==================================================================== motion */
 /* Only transforms and opacity move, and only on real elements. A piece brings its timing, and the distance it
@@ -455,59 +469,61 @@
 /* ============================================================= glass blocks */
 /* While a skin shows, the course blocks of a desktop calendar let a blurred view of it through. The calendar brings
    the student's settings (components/skins/glass.ts): --glass-fill, how solid a block's own colour stays; its blur,
-   as a class; and --glass-ink and --glass-tag, how much black goes into its words so that they read no worse than on
-   a solid block. See-through without the blur would be unreadable, so a browser that lacks any part of this keeps
-   the blocks of app.css. So does a full section everywhere: its grey is the message. */
-@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and (color: color-mix(in srgb, red, blue)) {
-  .glass .block:not(.block--full) {
+   as a class; and --glass-ink and --glass-tag, how much black goes into its words, so that they stay above the
+   design's readability line. It has them as soon as a skin is chosen; its blocks turn to glass once the scene is
+   drawn in it, and are solid for as long as the art is on its way or cannot be had. See-through without the blur would
+   be unreadable, so a browser that lacks any part of this keeps the blocks of app.css. So does a full section
+   everywhere: its grey is the message. */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and (color: color-mix(in srgb, red, blue)) and selector(:has(*)) {
+  .glass:has(.skinlayer__scene) .block:not(.block--full) {
     --rim: inset 0 1px 0 rgba(255, 255, 255, 0.7), inset 0 0 0 1px rgba(255, 255, 255, 0.3);
     background: color-mix(in srgb, var(--b-fill) var(--glass-fill), transparent);
     box-shadow: var(--rim);
   }
   /* One rule for each blur the student can choose, with the number written out. Some Safaris (18 and later on macOS
      14, by the reports) drop a backdrop-filter that has var() anywhere in it, and @supports cannot tell: the blocks
-     would be see-through and not blurred. WebKit bugs 289149, 289800 and 297620. */
-  .glass--b4 .block:not(.block--full) { -webkit-backdrop-filter: blur(4px) saturate(1.2); backdrop-filter: blur(4px) saturate(1.2); }
-  .glass--b5 .block:not(.block--full) { -webkit-backdrop-filter: blur(5px) saturate(1.2); backdrop-filter: blur(5px) saturate(1.2); }
-  .glass--b6 .block:not(.block--full) { -webkit-backdrop-filter: blur(6px) saturate(1.2); backdrop-filter: blur(6px) saturate(1.2); }
-  .glass--b7 .block:not(.block--full) { -webkit-backdrop-filter: blur(7px) saturate(1.2); backdrop-filter: blur(7px) saturate(1.2); }
-  .glass--b8 .block:not(.block--full) { -webkit-backdrop-filter: blur(8px) saturate(1.2); backdrop-filter: blur(8px) saturate(1.2); }
-  .glass--b9 .block:not(.block--full) { -webkit-backdrop-filter: blur(9px) saturate(1.2); backdrop-filter: blur(9px) saturate(1.2); }
-  .glass--b10 .block:not(.block--full) { -webkit-backdrop-filter: blur(10px) saturate(1.2); backdrop-filter: blur(10px) saturate(1.2); }
-  .glass--b11 .block:not(.block--full) { -webkit-backdrop-filter: blur(11px) saturate(1.2); backdrop-filter: blur(11px) saturate(1.2); }
-  .glass--b12 .block:not(.block--full) { -webkit-backdrop-filter: blur(12px) saturate(1.2); backdrop-filter: blur(12px) saturate(1.2); }
-  .glass--b13 .block:not(.block--full) { -webkit-backdrop-filter: blur(13px) saturate(1.2); backdrop-filter: blur(13px) saturate(1.2); }
-  .glass--b14 .block:not(.block--full) { -webkit-backdrop-filter: blur(14px) saturate(1.2); backdrop-filter: blur(14px) saturate(1.2); }
-  .glass--b15 .block:not(.block--full) { -webkit-backdrop-filter: blur(15px) saturate(1.2); backdrop-filter: blur(15px) saturate(1.2); }
-  .glass--b16 .block:not(.block--full) { -webkit-backdrop-filter: blur(16px) saturate(1.2); backdrop-filter: blur(16px) saturate(1.2); }
-  .glass--b17 .block:not(.block--full) { -webkit-backdrop-filter: blur(17px) saturate(1.2); backdrop-filter: blur(17px) saturate(1.2); }
-  .glass--b18 .block:not(.block--full) { -webkit-backdrop-filter: blur(18px) saturate(1.2); backdrop-filter: blur(18px) saturate(1.2); }
-  .glass--b19 .block:not(.block--full) { -webkit-backdrop-filter: blur(19px) saturate(1.2); backdrop-filter: blur(19px) saturate(1.2); }
-  .glass--b20 .block:not(.block--full) { -webkit-backdrop-filter: blur(20px) saturate(1.2); backdrop-filter: blur(20px) saturate(1.2); }
+     would be see-through and not blurred. WebKit bugs 289800 and 297620. */
+  .glass--b4:has(.skinlayer__scene) .block:not(.block--full) { -webkit-backdrop-filter: blur(4px) saturate(1.2); backdrop-filter: blur(4px) saturate(1.2); }
+  .glass--b5:has(.skinlayer__scene) .block:not(.block--full) { -webkit-backdrop-filter: blur(5px) saturate(1.2); backdrop-filter: blur(5px) saturate(1.2); }
+  .glass--b6:has(.skinlayer__scene) .block:not(.block--full) { -webkit-backdrop-filter: blur(6px) saturate(1.2); backdrop-filter: blur(6px) saturate(1.2); }
+  .glass--b7:has(.skinlayer__scene) .block:not(.block--full) { -webkit-backdrop-filter: blur(7px) saturate(1.2); backdrop-filter: blur(7px) saturate(1.2); }
+  .glass--b8:has(.skinlayer__scene) .block:not(.block--full) { -webkit-backdrop-filter: blur(8px) saturate(1.2); backdrop-filter: blur(8px) saturate(1.2); }
+  .glass--b9:has(.skinlayer__scene) .block:not(.block--full) { -webkit-backdrop-filter: blur(9px) saturate(1.2); backdrop-filter: blur(9px) saturate(1.2); }
+  .glass--b10:has(.skinlayer__scene) .block:not(.block--full) { -webkit-backdrop-filter: blur(10px) saturate(1.2); backdrop-filter: blur(10px) saturate(1.2); }
+  .glass--b11:has(.skinlayer__scene) .block:not(.block--full) { -webkit-backdrop-filter: blur(11px) saturate(1.2); backdrop-filter: blur(11px) saturate(1.2); }
+  .glass--b12:has(.skinlayer__scene) .block:not(.block--full) { -webkit-backdrop-filter: blur(12px) saturate(1.2); backdrop-filter: blur(12px) saturate(1.2); }
+  .glass--b13:has(.skinlayer__scene) .block:not(.block--full) { -webkit-backdrop-filter: blur(13px) saturate(1.2); backdrop-filter: blur(13px) saturate(1.2); }
+  .glass--b14:has(.skinlayer__scene) .block:not(.block--full) { -webkit-backdrop-filter: blur(14px) saturate(1.2); backdrop-filter: blur(14px) saturate(1.2); }
+  .glass--b15:has(.skinlayer__scene) .block:not(.block--full) { -webkit-backdrop-filter: blur(15px) saturate(1.2); backdrop-filter: blur(15px) saturate(1.2); }
+  .glass--b16:has(.skinlayer__scene) .block:not(.block--full) { -webkit-backdrop-filter: blur(16px) saturate(1.2); backdrop-filter: blur(16px) saturate(1.2); }
+  .glass--b17:has(.skinlayer__scene) .block:not(.block--full) { -webkit-backdrop-filter: blur(17px) saturate(1.2); backdrop-filter: blur(17px) saturate(1.2); }
+  .glass--b18:has(.skinlayer__scene) .block:not(.block--full) { -webkit-backdrop-filter: blur(18px) saturate(1.2); backdrop-filter: blur(18px) saturate(1.2); }
+  .glass--b19:has(.skinlayer__scene) .block:not(.block--full) { -webkit-backdrop-filter: blur(19px) saturate(1.2); backdrop-filter: blur(19px) saturate(1.2); }
+  .glass--b20:has(.skinlayer__scene) .block:not(.block--full) { -webkit-backdrop-filter: blur(20px) saturate(1.2); backdrop-filter: blur(20px) saturate(1.2); }
   /* The two shadows a block has in app.css, beside the rim. The rim comes first in each: lists of shadows blend into
      one another only while they agree from the start, and a hovered block's shadow fades in. */
-  .glass .block--conflict:not(.block--full) {
+  .glass:has(.skinlayer__scene) .block--conflict:not(.block--full) {
     box-shadow: var(--rim), 0 0 0 2px var(--conflict);
   }
-  .glass .block:not(.block--full):hover {
+  .glass:has(.skinlayer__scene) .block:not(.block--full):hover {
     box-shadow: var(--rim), var(--shadow-md);
   }
-  .glass .block:not(.block--full) :is(.block__code, .block__time, .block__loc, .block__instr) {
+  .glass:has(.skinlayer__scene) .block:not(.block--full) :is(.block__code, .block__time, .block__loc, .block__instr) {
     color: color-mix(in srgb, var(--b-text), black var(--glass-ink));
   }
-  .glass .block:not(.block--full) .block__type {
+  .glass:has(.skinlayer__scene) .block:not(.block--full) .block__type {
     color: color-mix(in srgb, var(--b-spine), black var(--glass-tag));
   }
 
-  /* Asked for less transparency, or for a forced palette: solid blocks again. */
-  @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  /* On paper, and for who asks for less transparency, more contrast or a palette of their own: solid blocks again. */
+  @media print, (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
     .glass {
       /* !important: over the calendar's inline ones */
       --glass-fill: 100% !important;
       --glass-ink: 0% !important;
       --glass-tag: 0% !important;
     }
-    .glass .block:not(.block--full) {
+    .glass:has(.skinlayer__scene) .block:not(.block--full) {
       --rim: 0 0 transparent;
       -webkit-backdrop-filter: none;
       backdrop-filter: none;

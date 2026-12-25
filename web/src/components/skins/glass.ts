@@ -7,21 +7,23 @@ import { useSkin } from './SkinProvider';
 const asksFor = (media: string) => typeof window.matchMedia === 'function' && window.matchMedia(media).matches;
 
 /**
- * Whether glass shows on this device at all: the browser can blur what is behind a block and mix colours, and the
- * student has not asked the system for less transparency or for a palette of their own. The stylesheet asks the same
- * before it draws any.
+ * Whether glass shows on this device at all: the browser can blur what is behind a block, mix colours and tell a
+ * calendar with a scene in it, and the student has not asked the system for less transparency, more contrast or a
+ * palette of their own. The stylesheet asks the same before it draws any.
  */
 export function glassSupported(): boolean {
   if (typeof CSS === 'undefined' || typeof CSS.supports !== 'function') return false;
   const blurs = CSS.supports('backdrop-filter', 'blur(1px)') || CSS.supports('-webkit-backdrop-filter', 'blur(1px)');
   const mixes = CSS.supports('color', 'color-mix(in srgb, red, blue)');
-  const solid = asksFor('(prefers-reduced-transparency: reduce)') || asksFor('(forced-colors: active)');
-  return blurs && mixes && !solid;
+  const tells = CSS.supports('selector(:has(*))');
+  const solid = ['(prefers-reduced-transparency: reduce)', '(prefers-contrast: more)', '(forced-colors: active)'].some(asksFor);
+  return blurs && mixes && tells && !solid;
 }
 
 /**
- * The classes and custom properties that make a calendar's course blocks glass; empty while they are solid. The blur
- * is a class, `glass--b7` for 7 px: some Safaris cannot take it from a custom property (skins.css says which).
+ * The classes and custom properties that make a calendar's course blocks glass once the scene is drawn in it (the
+ * stylesheet looks for that); empty while the student has them solid. The blur is a class, `glass--b7` for 7 px: some
+ * Safaris cannot take it from a custom property (skins.css says which).
  */
 export function useGlass(desktop: boolean): { className: string; style: CSSProperties } {
   const glass = useSkin()?.glass;

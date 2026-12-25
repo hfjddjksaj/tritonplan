@@ -60,6 +60,22 @@ const glassVars = ({ style }: HTMLElement) =>
 const DEFAULT_GLASS = { '--glass-fill': '52%', '--glass-ink': '26.4%', '--glass-tag': '20.64%' };
 /** The stylesheet without its comments, from disk: jsdom applies none, and Vitest hands an imported one over empty. */
 const sheet = readFileSync(join(import.meta.dirname, '../../styles/skins.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+/** The one block of `css` that opens with `opening`, to its own closing brace, and what stands around it. */
+function block(css: string, opening: string): { before: string; inside: string; after: string; outside: string } {
+  const parts = css.split(`${opening} {`);
+  expect(parts, opening).toHaveLength(2);
+  const [before, rest] = parts;
+  let end = 0;
+  for (let depth = 1; end < rest.length; end++) {
+    if (rest[end] === '{') depth++;
+    if (rest[end] === '}' && --depth === 0) break;
+  }
+  expect(end, opening).toBeLessThan(rest.length);
+  const after = rest.slice(end + 1);
+  return { before, inside: rest.slice(0, end), after, outside: before + after };
+}
+/** A block that may be see-through, in a calendar with a scene in it. */
+const ON_SCENE = ':has(.skinlayer__scene) .block:not(.block--full)';
 
 describe('glass course blocks', () => {
   it('marks a desktop calendar as glass with its blur and the three variables', () => {
@@ -101,17 +117,36 @@ describe('glass course blocks', () => {
     }
   });
 
-  it('is see-through only where it can also blur, and never on a full block', () => {
-    const guard = '@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and (color: color-mix(in srgb, red, blue)) {';
-    const [before, glass = ''] = sheet.split(guard);
-    expect(before).not.toMatch(/\.glass|backdrop-filter|color-mix/);
-    const selectors = glass.match(/\.glass(?:--b\d+)? \.block[^{]*(?=\{)/g) ?? [];
-    expect(selectors.length).toBeGreaterThan(0);
-    for (const selector of selectors) expect(selector).toContain(':not(.block--full)');
+  it('is see-through only where it can also blur, with a scene behind it, and never on a full block', () => {
+    const guard = '@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)))'
+      + ' and (color: color-mix(in srgb, red, blue)) and selector(:has(*))';
+    const { inside, outside } = block(sheet, guard);
+    expect(outside).not.toMatch(/\.glass|backdrop-filter|color-mix/);
+    const selectors = [...inside.matchAll(/([^{};]*\.block[^{};]*)\{/g)].map(([, selector]) => selector.trim());
+    expect(selectors.length).toBeGreaterThan(GLASS.blurMax - GLASS.blurMin);
+    // The class is on the calendar as soon as a skin is chosen; the scene is in it once its art has arrived.
+    for (const selector of selectors) {
+      expect(selector).toMatch(/^\.glass(--b\d+)?:has\(\.skinlayer__scene\) \.block/);
+      expect(selector).toContain(':not(.block--full)');
+    }
+  });
+
+  it('is solid again on paper and for who asks for less transparency, more contrast or a palette of their own', () => {
+    const { inside: media, before, after } = block(sheet,
+      '@media print, (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active)');
+    const rules = [...media.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .map(([, selector, body]) => [selector.trim(), body.split(';').map((line) => line.trim()).filter(Boolean)]);
+    expect(rules).toEqual([
+      ['.glass', ['--glass-fill: 100% !important', '--glass-ink: 0% !important', '--glass-tag: 0% !important']],
+      [`.glass${ON_SCENE}`, ['--rim: 0 0 transparent', '-webkit-backdrop-filter: none', 'backdrop-filter: none']],
+    ]);
+    // It outdoes a blur by coming last: its selector weighs the same as theirs.
+    expect(before).toContain(`.glass--b${GLASS.blurMax}${ON_SCENE} {`);
+    expect(after).not.toMatch(/backdrop-filter|--glass-|--rim:/);
   });
 
   it('has a blur of its own, in literal pixels, for every whole number the student can choose', () => {
-    const rules = [...sheet.matchAll(/\.glass--b(\d+) \.block:not\(\.block--full\)\s*\{([^}]*)\}/g)];
+    const rules = [...sheet.matchAll(/\.glass--b(\d+):has\(\.skinlayer__scene\) \.block:not\(\.block--full\)\s*\{([^}]*)\}/g)];
     const written = rules.map(([, n, body]) => [Number(n), body.split(';').map((line) => line.trim()).filter(Boolean)]);
     const wanted = Array.from({ length: GLASS.blurMax - GLASS.blurMin + 1 }, (_, i) => {
       const n = GLASS.blurMin + i;
@@ -124,15 +159,17 @@ describe('glass course blocks', () => {
 });
 
 describe('glassSupported', () => {
-  /** A browser that knows these properties and `color-mix`, on a system that asks for `media`, if anything. */
-  function browser(properties: string[], { mixes = true, asks = '' } = {}) {
-    const supports = (property: string, value: string) =>
-      value.startsWith('color-mix(') ? mixes : properties.includes(property);
+  /** A browser that knows these properties, `color-mix` and `:has()`, on a system that asks for `media`, if anything. */
+  function browser(properties: string[], { mixes = true, has = true, asks = '' } = {}) {
+    const supports = (property: string, value?: string) => {
+      if (value === undefined) return property === 'selector(:has(*))' && has;
+      return value.startsWith('color-mix(') ? mixes : properties.includes(property);
+    };
     vi.stubGlobal('CSS', { supports });
     vi.stubGlobal('matchMedia', (media: string) => ({ media, matches: media === asks }));
   }
 
-  it('is false where CSS.supports is missing, and under reduced transparency or a forced palette', () => {
+  it('is false where CSS.supports is missing, and under reduced transparency, more contrast or a forced palette', () => {
     vi.stubGlobal('CSS', undefined);
     expect(glassSupported()).toBe(false);
     vi.stubGlobal('CSS', {});
@@ -140,18 +177,20 @@ describe('glassSupported', () => {
 
     browser(['backdrop-filter']);
     expect(glassSupported()).toBe(true);
-    for (const asks of ['(prefers-reduced-transparency: reduce)', '(forced-colors: active)']) {
+    for (const asks of ['(prefers-reduced-transparency: reduce)', '(prefers-contrast: more)', '(forced-colors: active)']) {
       browser(['backdrop-filter'], { asks });
       expect(glassSupported()).toBe(false);
     }
   });
 
-  it('takes the blur under either name, and needs color-mix as well', () => {
+  it('takes the blur under either name, and needs color-mix and :has() as well', () => {
     browser(['-webkit-backdrop-filter']);
     expect(glassSupported()).toBe(true);
     browser([]);
     expect(glassSupported()).toBe(false);
     browser(['backdrop-filter'], { mixes: false });
+    expect(glassSupported()).toBe(false);
+    browser(['backdrop-filter'], { has: false });
     expect(glassSupported()).toBe(false);
   });
 });
