@@ -165,6 +165,8 @@ describe('CalendarGrid and how far it goes on under its canvas', () => {
     expect([foot(), ...watched]).toEqual(['']);
     act(() => root.render(skinned(week)));
     expect(foot()).toBe('7.3125px');
+    act(() => root.render(skinned(week, 'off'))); // and takes the measure back with the scene
+    expect(foot()).toBe('');
   });
 
   it('an error while measuring leaves the calendar as it is without the measure', async () => {

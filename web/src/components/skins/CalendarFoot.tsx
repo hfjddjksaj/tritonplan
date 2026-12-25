@@ -37,7 +37,10 @@ function useFoot(scroller: Scroller): void {
     // The canvas moves when the header above it changes height, which no observer of the canvas would hear of.
     const observer = new ResizeObserver(measure);
     for (const watched of [el, canvas, el.querySelector('.cal-head')]) if (watched) observer.observe(watched);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      el.style.removeProperty('--cal-foot');
+    };
   }, [scroller]);
 }
 

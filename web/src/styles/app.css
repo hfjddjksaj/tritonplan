@@ -1836,7 +1836,7 @@ p {
   appearance: none;
   flex: 1;
   min-width: 0;
-  height: 22px; /* the thumb and its focus ring; the track alone is a thin thing to hit */
+  height: 24px; /* the thumb and its focus ring, and what a finger needs; the track alone is a thin thing to hit */
   margin: 0;
   background: transparent;
   cursor: pointer;
