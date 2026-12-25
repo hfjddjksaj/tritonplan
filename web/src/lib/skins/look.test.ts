@@ -8,6 +8,7 @@ it('stored values are kept inside the sliders', () => {
   expect(readAppearance({ skin: 'off', glassFill: 0.1, glassBlur: 99 }))
     .toEqual({ skin: 'off', glassFill: 0.3, glassBlur: 20, glassCustom: true });
   expect(readAppearance({ glassFill: 2, glassBlur: 7.6 })).toMatchObject({ glassFill: 1, glassBlur: 8 });
+  expect(readAppearance({ glassBlur: 3 }).glassBlur).toBe(4);
 });
 
 it('a value that is not a finite number is the default', () => {

@@ -69,7 +69,7 @@ describe('AppearanceDialog', () => {
     expect(menuShown(picker())).toBe('Automatic');
     expect(menuOptions(picker()).map((o) => o.value)).toEqual(skinOptions(AVAILABLE).map((o) => o.value));
     expect([opacity()!.min, opacity()!.max, opacity()!.value, readout(opacity())]).toEqual(['30', '100', '52', '52%']);
-    expect([blur()!.min, blur()!.max, blur()!.value, readout(blur())]).toEqual(['3', '20', '7', '7px']);
+    expect([blur()!.min, blur()!.max, blur()!.value, readout(blur())]).toEqual(['4', '20', '7', '7px']);
   });
 
   it('the preview is the drawn skin under two sample blocks, for the eye only', () => {

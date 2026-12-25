@@ -7,7 +7,8 @@ export const ART_MIN_W = 110, ART_MAX_W = 1600; // art px a scene is composed at
 export const BACKDROP_H = 196; // art px
 export const LAYER_OPACITY = { backdrop: 0.6, strip: 0.55, particles: 1, critter: 0.6 } as const;
 export const PARTICLES = { area: 18_000, min: 8, max: 90, gap: 44 } as const; // one per `area` CSS px², `gap` px apart
-export const GLASS = { fill: 0.52, blur: 7, fillMin: 0.3, fillMax: 1, blurMin: 3, blurMax: 20 } as const;
+// From blurMin up, a block's words stay above the design's readability line at every fill, over every skin.
+export const GLASS = { fill: 0.52, blur: 7, fillMin: 0.3, fillMax: 1, blurMin: 4, blurMax: 20 } as const;
 // % black mixed into a course block's text per unit of transparency.
 const INK = { text: 55, tag: 43 } as const;
 

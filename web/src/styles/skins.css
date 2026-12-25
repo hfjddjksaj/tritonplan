@@ -467,7 +467,6 @@
   /* One rule for each blur the student can choose, with the number written out. Some Safaris (18 and later on macOS
      14, by the reports) drop a backdrop-filter that has var() anywhere in it, and @supports cannot tell: the blocks
      would be see-through and not blurred. WebKit bugs 289149, 289800 and 297620. */
-  .glass--b3 .block:not(.block--full) { -webkit-backdrop-filter: blur(3px) saturate(1.2); backdrop-filter: blur(3px) saturate(1.2); }
   .glass--b4 .block:not(.block--full) { -webkit-backdrop-filter: blur(4px) saturate(1.2); backdrop-filter: blur(4px) saturate(1.2); }
   .glass--b5 .block:not(.block--full) { -webkit-backdrop-filter: blur(5px) saturate(1.2); backdrop-filter: blur(5px) saturate(1.2); }
   .glass--b6 .block:not(.block--full) { -webkit-backdrop-filter: blur(6px) saturate(1.2); backdrop-filter: blur(6px) saturate(1.2); }
