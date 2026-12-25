@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
@@ -23,6 +23,8 @@ describe('galleryFiles', () => {
     expect(files.pagesDir(ID)).toBe(join(dir, ID, 'pages'));
     expect(files.page(ID, 7)).toBe(join(dir, ID, 'pages', 'p-0007.jpg'));
     expect(files.sheetsDir(ID)).toBe(join(dir, ID, 'sheets'));
+    expect(files.sheet(ID, 7)).toBe(join(dir, ID, 'sheets', 's-007.jpg'));
+    expect(files.text(ID)).toBe(join(dir, ID, 'text.txt'));
   });
 
   test.each(['', '..', '../x', `${ID}/..`, ID.toUpperCase(), 'abc'])('refuses the id %j', (id) => {
@@ -32,7 +34,10 @@ describe('galleryFiles', () => {
       () => files.page(id, 1),
       () => files.pagesDir(id),
       () => files.sheetsDir(id),
+      () => files.sheet(id, 1),
+      () => files.text(id),
       () => files.drop(id, 'all'),
+      () => files.drop(id, 'all but pages'),
     ]) {
       expect(use).toThrow();
     }
@@ -42,12 +47,11 @@ describe('galleryFiles', () => {
     expect(() => galleryFiles(dir).original(ID, ext)).toThrow();
   });
 
-  test('drops the original and keeps the pages, or drops all of it', () => {
+  test('drops everything but the pages, or all of it', () => {
     const files = galleryFiles(dir);
-    write(files.original(ID, 'docx'));
-    write(files.page(ID, 1));
-    files.drop(ID, 'original');
-    expect(existsSync(files.original(ID, 'docx'))).toBe(false);
+    for (const path of [files.original(ID, 'docx'), `${files.original(ID, 'docx')}.part`, files.sheet(ID, 1), files.text(ID), files.page(ID, 1)]) write(path);
+    files.drop(ID, 'all but pages');
+    expect(readdirSync(join(dir, ID))).toEqual(['pages']);
     expect(existsSync(files.page(ID, 1))).toBe(true);
     files.drop(ID, 'all');
     expect(existsSync(join(dir, ID))).toBe(false);
@@ -55,7 +59,7 @@ describe('galleryFiles', () => {
 
   test('dropping what is not there is quiet', () => {
     const files = galleryFiles(dir);
-    expect(() => files.drop(ID, 'original')).not.toThrow();
+    expect(() => files.drop(ID, 'all but pages')).not.toThrow();
     expect(() => files.drop(ID, 'all')).not.toThrow();
   });
 });

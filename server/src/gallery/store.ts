@@ -74,7 +74,7 @@ export function getFile(db: Db, id: string): FileRow | null {
 }
 
 // Column names go into the SQL text, so they come from this list and never from the object handed in.
-const SETTABLE = ['reason', 'question', 'merged_into', 'pages', 'doc_modified_at'] as const;
+const SETTABLE = ['title', 'reason', 'question', 'merged_into', 'pages', 'doc_modified_at'] as const;
 
 /** Moves a file on only if it is still in one of `from`, so two workers cannot both act on it. */
 export function setState(

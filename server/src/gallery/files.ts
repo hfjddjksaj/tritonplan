@@ -1,4 +1,4 @@
-import { rmSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -23,13 +23,18 @@ export function galleryFiles(filesDir: string) {
     return join(dir(id), `original.${ext}`);
   };
   const pagesDir = (id: string) => join(dir(id), 'pages');
+  const sheetsDir = (id: string) => join(dir(id), 'sheets');
   return {
     original,
     pagesDir,
     page: (id: string, n: number) => join(pagesDir(id), `p-${String(n).padStart(4, '0')}.jpg`),
-    sheetsDir: (id: string) => join(dir(id), 'sheets'),
-    drop(id: string, what: 'original' | 'all'): void {
-      const paths = what === 'all' ? [dir(id)] : EXTENSIONS.map((ext) => original(id, ext));
+    sheetsDir,
+    sheet: (id: string, n: number) => join(sheetsDir(id), `s-${String(n).padStart(3, '0')}.jpg`),
+    text: (id: string) => join(dir(id), 'text.txt'),
+    /** Everything but the pages is only needed until a file is shown. */
+    drop(id: string, what: 'all' | 'all but pages'): void {
+      const at = dir(id);
+      const paths = what === 'all' ? [at] : existsSync(at) ? readdirSync(at).filter((name) => name !== 'pages').map((name) => join(at, name)) : [];
       for (const path of paths) rmSync(path, { recursive: true, force: true });
     },
   };

@@ -25,7 +25,7 @@ const SYSTEM =
  */
 export const SHEET_BYTES_LIMIT = 12_000_000;
 
-const PAGES_PER_SHEET = 12;
+export const PAGES_PER_SHEET = 12;
 const TEXT_LIMIT = 40_000;
 /** For the whole call, retries and the waits between them included: files are reviewed one at a time. */
 const CALL_LIMIT_MS = 120_000;

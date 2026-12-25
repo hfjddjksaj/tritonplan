@@ -70,7 +70,7 @@ describe('a file row', () => {
     const id = add({}, '2026-01-15', 'held');
     expect(setState(db, id, ['shown', 'hidden'], 'blocked', { reason: 'no' }, at('2026-02-01'))).toBe(false);
     expect(getFile(db, id)).toMatchObject({ state: 'held', reason: null, updated_at: '2026-01-15T12:00:00.000Z' });
-    const set = { reason: 'why', question: 'which?', merged_into: 'other', pages: 5, doc_modified_at: '2025-12-01' };
+    const set = { title: 'Week 1', reason: 'why', question: 'which?', merged_into: 'other', pages: 5, doc_modified_at: '2025-12-01' };
     expect(setState(db, id, ['held'], 'asking', set, at('2026-02-01'))).toBe(true);
     expect(getFile(db, id)).toMatchObject({ state: 'asking', ...set, updated_at: '2026-02-01T12:00:00.000Z' });
     // Left alone when not given, cleared when given as null.

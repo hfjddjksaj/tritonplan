@@ -5,6 +5,7 @@ import { createApp, type Deps, type Mount } from './app';
 import { assertArgon2Available } from './auth/passwords';
 import { loadConfig } from './config';
 import { openDb } from './db/db';
+import { startGallery } from './gallery/pipeline';
 import { limitRequestTime, trackUploads } from './http/request-time';
 import { createConsoleMailer, createMemoryMailer, type Mailer } from './mail/mailer';
 import { createResendMailer } from './mail/resend';
@@ -50,6 +51,7 @@ export function start(extra?: (deps: Deps) => Mount | undefined): Running {
   const app = createApp(deps, extra?.(deps));
   const stopRmp = config.rmpRefresh ? startRmpRefresh(deps) : () => {};
   const stopSweep = startSharedSweep(deps);
+  const stopGallery = startGallery(deps);
   // A client that hangs up ends its connection but not the work begun for it, so the shutdown waits for these too.
   const answering = new Set<Promise<Response>>();
   const answer = (...request: Parameters<typeof app.fetch>) => {
@@ -78,6 +80,7 @@ export function start(extra?: (deps: Deps) => Mount | undefined): Running {
     shutdown ??= new Promise<void>((finished) => {
       stopRmp();
       stopSweep();
+      stopGallery();
       endUploads();
       server.close(async () => {
         await Promise.allSettled(answering);

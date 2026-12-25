@@ -1,0 +1,42 @@
+import { setImmediate as nextTurn } from 'node:timers/promises';
+import { normalizeCourse } from '@triton/shared';
+import type { Deps } from '../app';
+import type { Db } from '../db/db';
+
+const HOUR = 3_600_000;
+const POOL_PAGE = 200;
+
+const lastRead = new WeakMap<Db, { courses: Set<string>; readAt: number }>();
+
+/** Every course in anybody's pool or on a shown file, read again once an hour. */
+export async function knownCourses({ db, now }: Pick<Deps, 'db' | 'now'>, stop?: AbortSignal): Promise<ReadonlySet<string>> {
+  const at = now().getTime();
+  let known = lastRead.get(db);
+  if (!known || at - known.readAt >= HOUR) {
+    known = { courses: await readKnownCourses(db, stop), readAt: at };
+    lastRead.set(db, known);
+  }
+  return known.courses;
+}
+
+/** In pages, because reading all pools at once would hold up every other request. */
+async function readKnownCourses(db: Db, stop?: AbortSignal): Promise<Set<string>> {
+  const shown = db.prepare("SELECT DISTINCT course FROM gallery_files WHERE state = 'shown'").all() as { course: string }[];
+  const known = new Set(shown.map((row) => row.course));
+  // Clients write these documents. json_extract throws on one nested too deep, which json_valid finds out first; and
+  // node:sqlite throws on a number over 2^53, which as text is only a code that names no course.
+  const page = db.prepare(
+    `SELECT rowid AS at, CASE WHEN json_valid(data) THEN CAST(json_extract(data, '$.courseCode') AS TEXT) END AS code
+     FROM pool_courses WHERE rowid > ? ORDER BY rowid LIMIT ${POOL_PAGE}`,
+  );
+  for (let after = 0; ; await nextTurn()) {
+    stop?.throwIfAborted();
+    const rows = page.all(after) as { at: number; code: string | null }[];
+    for (const { code } of rows) {
+      const course = code && normalizeCourse(code);
+      if (course) known.add(course);
+    }
+    if (rows.length < POOL_PAGE) return known;
+    after = rows.at(-1)!.at;
+  }
+}

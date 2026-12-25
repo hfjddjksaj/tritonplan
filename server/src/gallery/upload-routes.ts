@@ -5,7 +5,6 @@ import { mkdir, open, rename } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { Readable } from 'node:stream';
 import type { ReadableStream as WebStream } from 'node:stream/web';
-import { setImmediate as nextTurn } from 'node:timers/promises';
 import type { HttpBindings } from '@hono/node-server';
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
@@ -20,6 +19,7 @@ import { requireUser, type AppEnv } from '../http/guard';
 import type { RateLimiter } from '../http/rate-limit';
 import { identityHashes, isBanned } from './access';
 import { extensionOf, galleryFiles, isFileId } from './files';
+import { knownCourses } from './known-courses';
 import { enqueue } from './queue';
 import { addInstructors, getFile, insertFile, setState, type FileRow, type GalleryState } from './store';
 
@@ -66,29 +66,6 @@ function readPlacement(b: z.infer<typeof createBody>, now: Date): GalleryPlaceme
   if (title === '') return 'title_required';
   if (title && (title.length > GALLERY_LIMITS.titleMax || /\p{Cc}/u.test(title))) return 'bad_title';
   return { course, quarter: b.quarter, kind: b.kind, instructors: [...people.values()], title };
-}
-
-const POOL_PAGE = 200;
-
-/** Every course in anybody's pool or on a shown file. In pages, because reading all pools at once would hold up every other request. */
-async function readKnownCourses(db: Db): Promise<Set<string>> {
-  const shown = db.prepare("SELECT DISTINCT course FROM gallery_files WHERE state = 'shown'").all() as { course: string }[];
-  const known = new Set(shown.map((row) => row.course));
-  // Clients write these documents. json_extract throws on one nested too deep, which json_valid finds out first; and
-  // node:sqlite throws on a number over 2^53, which as text is only a code that names no course.
-  const page = db.prepare(
-    `SELECT rowid AS at, CASE WHEN json_valid(data) THEN CAST(json_extract(data, '$.courseCode') AS TEXT) END AS code
-     FROM pool_courses WHERE rowid > ? ORDER BY rowid LIMIT ${POOL_PAGE}`,
-  );
-  for (let after = 0; ; await nextTurn()) {
-    const rows = page.all(after) as { at: number; code: string | null }[];
-    for (const { code } of rows) {
-      const course = code && normalizeCourse(code);
-      if (course) known.add(course);
-    }
-    if (rows.length < POOL_PAGE) return known;
-    after = rows.at(-1)!.at;
-  }
 }
 
 const HEAD_BYTES = 1024;
@@ -194,13 +171,6 @@ export function uploadRoutes(deps: Deps, limiter: RateLimiter, ucsdOnly: Middlew
     return deps.freeBytes() - 2 * coming >= GALLERY_LIMITS.minFreeBytes;
   };
 
-  let known: { courses: Set<string>; readAt: number } | undefined;
-  const isKnown = async (course: string) => {
-    const now = deps.now().getTime();
-    if (!known || now - known.readAt >= HOUR) known = { courses: await readKnownCourses(db), readAt: now };
-    return known.courses.has(course);
-  };
-
   const notBanned: MiddlewareHandler<AppEnv> = async (c, next) =>
     isBanned(db, identityHashes(db, c.get('userId'))) ? c.json({ error: 'uploads_off' }, 403) : next();
 
@@ -215,7 +185,7 @@ export function uploadRoutes(deps: Deps, limiter: RateLimiter, ucsdOnly: Middlew
     const ext = extensionOf(fileName);
     if (!ext) return c.json({ error: 'bad_type' }, 400);
     if (bytes > GALLERY_LIMITS.maxFileBytes) return c.json({ error: 'too_large' }, 413);
-    if (!newCourse && !(await isKnown(placement.course))) return c.json({ error: 'unknown_course' }, 409);
+    if (!newCourse && !(await knownCourses(deps)).has(placement.course)) return c.json({ error: 'unknown_course' }, 409);
 
     // Nothing below waits, so two requests at once cannot both take the last place.
     const uploaderId = c.get('userId');

@@ -1,5 +1,5 @@
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { request, type IncomingMessage, type Server } from 'node:http';
 import { connect, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -211,6 +211,30 @@ describe('stopping while requests are under way', () => {
     await stopsSoon(running);
     expect(answered).toMatch(/^HTTP\/1.1 200 OK\r\n[^]*done$/);
     expect(stateAfter()).toBe('uploading');
+  });
+
+  test('what the converter has finished is taken in while the server runs, and not once it stops', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const { running, deps, port, path, headers } = await withUpload();
+      const req = request({ port, method: 'PUT', path, headers, agent: false });
+      req.end(half.padEnd(5000));
+      const [res] = (await once(req, 'response')) as [IncomingMessage];
+      res.resume();
+      const [name] = readdirSync(join(dir, 'queue', 'in'));
+      const id = name!.slice(0, -4);
+      const out = join(dir, 'queue', 'out', id);
+      mkdirSync(out, { recursive: true });
+      writeFileSync(join(out, 'result.json'), '{"ok":false,"reason":"locked"}');
+      vi.advanceTimersByTime(2000);
+      await vi.waitFor(() => expect(getFile(deps.db, id)).toMatchObject({ state: 'failed', reason: 'locked' }));
+      await vi.waitFor(() => expect(existsSync(out)).toBe(false));
+      await stopsSoon(running);
+      vi.advanceTimersByTime(3_600_000); // the closed database would throw
+      await sleep(20);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test('an upload that has arrived whole is recorded, queued and answered', async () => {
