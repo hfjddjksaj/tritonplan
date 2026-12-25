@@ -9,8 +9,10 @@ Host: one Debian 13 box (Tencent Cloud Lighthouse). Caddy terminates TLS for
 /srv/tritonplan/
   releases/<UTC timestamp>[-placeholder]/{web,app,web-assets.list}   root-owned, read-only
   web -> releases/<name>/web      served by Caddy
-  app -> releases/<name>/app      main.mjs run by the service
-  data/      tritonplan.db (+ -wal/-shm)   tritonplan:tritonplan 750
+  app -> releases/<name>/app      main.mjs run by the service, convert.mjs by the converter
+  data/      tritonplan.db (+ -wal/-shm), gallery/   tritonplan:tritonplan 750
+  convert/   the converter's queue              root:tpconvert 750
+    in/ busy/ out/ work/                        tpconvert:tpconvert 2770
   backups/   tritonplan-YYYY-MM-DD.db      tritonplan:tritonplan 750
 /etc/tritonplan/env   secrets, root:tritonplan 640
 ```
@@ -30,11 +32,14 @@ each time (so a re-run never installs stale files) and runs `provision.sh` from
 that copy (not piped, so no child process can swallow the script).
 Provisioning installs Node 24, Caddy, the `tritonplan` user, directories, the
 service and nightly backup timer, the Caddyfile, and the log-retention config.
-The service is enabled but skipped until the first deploy
-(`ConditionPathExists`).
+For the gallery it also installs LibreOffice, poppler and ImageMagick, the
+`tpconvert` user with its queue, the `tritonplan-convert` unit, and a 2 GB
+`/swapfile` if the box has no swap. The services are enabled but skipped until a
+deploy ships their bundle (`ConditionPathExists`).
 
-Notes on re-runs: provisioning does not restart `tritonplan`, so a changed unit
-file takes effect at the next deploy (or `systemctl restart tritonplan`). If DNS
+Notes on re-runs: provisioning does not restart `tritonplan` or
+`tritonplan-convert`, so a changed unit file takes effect at the next deploy (or
+with `systemctl restart`). If DNS
 was not resolving when Caddy first started, run `systemctl reload caddy` once it
 does so Caddy retries the certificates.
 
@@ -66,6 +71,10 @@ Builds web and server locally, uploads a release, swaps both symlinks
 atomically, restarts the service, waits up to 10 s for `/api/health`, and keeps
 only the newest 5 releases (never one a live link points at). It prints the
 release name.
+
+Then it restarts `tritonplan-convert`, if the box has that unit and it is
+enabled. A file being converted is put back and done again. If the restart
+fails, the deploy says so with a `WARNING` and still succeeds: the planner is up.
 
 Before the swap, the new release also gets the live release's own
 `web/assets/*` files that it lacks (never overwriting one), so a tab opened
@@ -111,7 +120,11 @@ ln -sfn $R/web /srv/tritonplan/web
 ln -sfn $R/app /srv/tritonplan/app
 systemctl restart tritonplan
 curl -fsS http://127.0.0.1:8787/api/health
+systemctl try-restart tritonplan-convert
 ```
+
+A release from before the gallery has no `convert.mjs`; the converter is then
+skipped.
 
 A `-placeholder` release has no `app/`; only roll the `web` link to it.
 
@@ -140,6 +153,10 @@ and `rclone` is installed (destination `cos:tritonplan-backups`; override with
 `TP_RCLONE_DEST=...` in `/etc/tritonplan/backup.env`, which the backup unit
 reads if present). Set it up once the Tencent COS bucket exists; cutover does
 not wait for it.
+
+Gallery files are not backed up. The database backup holds their labels (course,
+quarter, instructors, state), not the pages. After a lost disk or a restore the
+files that are gone have to be uploaded again.
 
 ### Restore from a backup
 
@@ -176,6 +193,110 @@ over the restored file.
    matches the live database.
 7. Stop the second instance, `rm -f /tmp/restore.db*`.
 
+## Gallery
+
+Course syllabi and slides that students upload. The server takes a file, the
+converter (`tritonplan-convert`, user `tpconvert`, no network, no secrets, none
+of the planner's data) turns it into page images, Claude reviews them, and what
+it does not clearly pass waits for the owner. It is off unless
+`/etc/tritonplan/env` says `TP_GALLERY=on`; while off, `/api/gallery/*` answers
+404. Caddy lets up to 501 MB through to `/api/gallery/uploads/*`.
+
+### Opening it
+
+In this order:
+
+1. Provision: `TP_SSH=... bash server/deploy/provision-remote.sh`.
+2. Deploy: `TP_SSH=... bash server/deploy/deploy.sh`.
+3. Have the new privacy policy live (`PRIVACY.md` and
+   `web/public/privacy.html`). It has to say that the content of an upload goes
+   to Anthropic for review, without anything about the uploader, and that files
+   stay after their uploader's account is deleted.
+4. Dry run with a file of your own. This works while the gallery is off, and
+   tries the converter alone. On the server, as root:
+
+   ```sh
+   id=$(cat /proc/sys/kernel/random/uuid)
+   q=/srv/tritonplan/convert
+   install -m 660 -o tpconvert -g tpconvert /root/mine.pptx $q/in/$id.part
+   mv $q/in/$id.part $q/in/$id.pptx          # .pdf .doc .docx .ppt .pptx
+   journalctl -u tritonplan-convert -f       # wait for "<id> pptx ok 12s"
+   cat $q/out/$id/result.json                # pages are beside it: p-0001.jpg ...
+   rm -rf $q/out/$id
+   ```
+
+5. Put these into `/etc/tritonplan/env` by hand (`nano`), then
+   `systemctl restart tritonplan`:
+   - `TP_GALLERY=on`
+   - `TP_GALLERY_ADMIN_EMAIL=`: the email of your own account. The address must
+     be verified.
+   - `ANTHROPIC_API_KEY=`: a key from a workspace of its own in the Claude
+     Console, with a spend limit of 5 dollars a month. Without a key, or past the
+     limit, every upload waits for you.
+
+Upload one file on the site and check that it shows.
+
+### The owner's actions
+
+A report changes nothing by itself. Only the owner acts, signed in with the
+account above. Mail tells of reports (at most 10 a day), and a daily one says
+what waits. The routes are under `/api/gallery/owner`; the review page that uses
+them (`/gallery/review`) belongs to the web side of the gallery.
+
+- `GET /queue`: held files and open reports.
+- `POST /files/:id` with `{"action": ...}`:
+  - `approve`, `refuse`: show a held file, or delete it. `refuse` also takes a
+    shown or hidden file.
+  - `refuse_ban`: refuse, and turn uploads off for its uploader.
+  - `hide`, `restore`: take a file out of sight and back.
+  - `block`: delete the pages and turn away the same or a similar document from
+    then on. For an instructor's request, and for exams.
+  - `remove`: delete without that. For a file that is wrong or out of date.
+  - `move`, with `placement`: correct course, quarter, kind or instructors.
+- `POST /reports/:id/close`.
+
+A held file nobody decides on is deleted after 30 days, except one held as
+explicit.
+
+### Suspected sexual images of minors
+
+- Do not open the file any further.
+- Do not delete it: no `refuse`, `block` or `remove`. Do not copy, mail or
+  download it.
+- If it is shown, `hide` it. That keeps the files.
+- Report it to NCMEC's CyberTipline (https://report.cybertip.org). US law
+  requires this and requires keeping what was reported.
+- A held file is kept by itself only if it was held as explicit. Otherwise it is
+  deleted after 30 days, and `hide` does not take a held file. Turn the gallery
+  off (below), which stops the deleting, and keep it off until it is settled.
+
+### Turning it off
+
+Set `TP_GALLERY=off` in `/etc/tritonplan/env`, then
+`systemctl restart tritonplan`. Everything under `/api/gallery` is 404 at once,
+and no file is deleted. To stop the converter too:
+`systemctl disable --now tritonplan-convert` (provisioning enables it again).
+
+### Looking at it
+
+```sh
+systemctl status tritonplan-convert
+journalctl -u tritonplan-convert -n 30     # one line per file: id, type, result, seconds
+journalctl -u tritonplan | grep -i gallery
+ls /srv/tritonplan/convert/{in,busy,out}   # waiting, being converted, done
+df -h /                                    # what is free
+du -sh /srv/tritonplan/data/gallery /srv/tritonplan/convert /srv/tritonplan/backups /swapfile
+```
+
+The accounts' database is on the same disk, so the gallery stops in steps as it
+fills:
+
+| Free space below | What stops |
+|---|---|
+| 8 GB | New uploads are refused. |
+| 6 GB | No new conversion begins. |
+| 4 GB | No result is taken in and nothing is queued again. |
+
 ## Page CSP
 
 Caddy sends a `Content-Security-Policy` with everything it serves from disk
@@ -207,5 +328,5 @@ Caddy has no access log. The journal keeps error logs only;
 policy's promise that error logs are deleted within 14 days. The host's rsyslog
 would otherwise copy them into `/var/log/syslog` (about 4 weeks of retention), so
 `/etc/rsyslog.d/10-tritonplan.conf` drops messages from `tritonplan`,
-`tritonplan-backup` and `caddy`; rsyslog itself stays (the host security agent
-reads auth logs). Do not add an access log without updating the policy.
+`tritonplan-backup`, `tritonplan-convert` and `caddy`; rsyslog itself stays (the
+host security agent reads auth logs). Do not add an access log without updating the policy.

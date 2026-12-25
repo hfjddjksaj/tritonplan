@@ -12,7 +12,7 @@ set -euo pipefail
 SRC=${TP_DEPLOY_SRC:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}
 
 [ "$(id -u)" -eq 0 ] || { echo "error: run as root" >&2; exit 1; }
-for f in Caddyfile tritonplan.service tritonplan-backup.service tritonplan-backup.timer backup.sh env.example; do
+for f in Caddyfile tritonplan.service tritonplan-convert.service tritonplan-backup.service tritonplan-backup.timer backup.sh env.example; do
   [ -f "$SRC/$f" ] || { echo "error: $SRC/$f not found" >&2; exit 1; }
 done
 
@@ -46,6 +46,13 @@ if [ ! -f /etc/apt/sources.list.d/caddy-stable.list ]; then
 fi
 apt_install caddy
 
+echo "== gallery converter tools"
+# Without recommends: a desktop's worth of extras would come along. libreoffice-math: without it the equations of
+# a Word file vanish.
+apt_install --no-install-recommends libreoffice-impress-nogui libreoffice-writer-nogui libreoffice-math-nogui \
+  poppler-utils imagemagick zip unzip \
+  fonts-liberation fonts-crosextra-carlito fonts-crosextra-caladea fonts-noto-core fonts-noto-cjk
+
 echo "== user and directories"
 id tritonplan >/dev/null 2>&1 ||
   useradd --system --user-group --home /srv/tritonplan --shell /usr/sbin/nologin tritonplan
@@ -55,6 +62,13 @@ mkdir -p /srv/tritonplan/releases /srv/tritonplan/data /srv/tritonplan/backups
 chmod 755 /srv/tritonplan /srv/tritonplan/releases
 chown tritonplan:tritonplan /srv/tritonplan/data /srv/tritonplan/backups
 chmod 750 /srv/tritonplan/data /srv/tritonplan/backups
+
+# The gallery's converter and the queue between it and the server. The queue itself is root's, so that a converter
+# taken over by a file cannot swap one of the directories in it for a link into the server's data.
+id tpconvert >/dev/null 2>&1 ||
+  useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin tpconvert
+install -d -m 0750 -o root -g tpconvert /srv/tritonplan/convert
+install -d -m 2770 -o tpconvert -g tpconvert /srv/tritonplan/convert/{in,busy,out,work}
 
 install -d -m 750 -o root -g tritonplan /etc/tritonplan
 if [ ! -f /etc/tritonplan/env ]; then
@@ -83,17 +97,17 @@ if command -v rsyslogd >/dev/null; then
   cat > /etc/rsyslog.d/10-tritonplan.conf <<'EOF'
 # TritonPlan: app and Caddy logs stay only in the 14-day journal (see the
 # privacy policy), never in /var/log/syslog.
-if $programname == "tritonplan" or $programname == "tritonplan-backup" or $programname == "caddy" then stop
+if $programname == "tritonplan" or $programname == "tritonplan-backup" or $programname == "tritonplan-convert" or $programname == "caddy" then stop
 EOF
   systemctl restart rsyslog
 fi
 
 echo "== systemd units and backup script"
 install -m 755 "$SRC/backup.sh" /usr/local/bin/tritonplan-backup
-install -m 644 "$SRC/tritonplan.service" "$SRC/tritonplan-backup.service" "$SRC/tritonplan-backup.timer" /etc/systemd/system/
+install -m 644 "$SRC/tritonplan.service" "$SRC/tritonplan-convert.service" "$SRC/tritonplan-backup.service" "$SRC/tritonplan-backup.timer" /etc/systemd/system/
 systemctl daemon-reload
-# The app unit is skipped (ConditionPathExists) until the first deploy.
-systemctl enable tritonplan
+# The app and converter units are skipped (ConditionPathExists) until a deploy ships their bundle.
+systemctl enable tritonplan tritonplan-convert
 systemctl enable --now tritonplan-backup.timer
 
 echo "== Caddy config"
@@ -102,5 +116,25 @@ caddy validate --config "$SRC/Caddyfile" --adapter caddyfile
 install -m 644 "$SRC/Caddyfile" /etc/caddy/Caddyfile
 systemctl enable caddy
 systemctl reload-or-restart caddy
+
+# Last, so that a disk with no room for it leaves everything else in place. The converter is measured with 1 GB
+# of swap in use, and the box has 1.9 GB of memory.
+echo "== swap"
+if [ -z "$(swapon --show --noheadings)" ]; then
+  if [ ! -e /swapfile ]; then
+    # Under another name until it is whole, so that a run cut short is simply done again.
+    install -m 600 /dev/null /swapfile.new
+    fallocate -l 2G /swapfile.new
+    mkswap /swapfile.new
+    mv /swapfile.new /swapfile
+  fi
+  swapon /swapfile
+  if ! grep -q '^/swapfile[[:space:]]' /etc/fstab; then
+    # A last line without its newline would swallow ours.
+    [ -z "$(tail -c 1 /etc/fstab)" ] || echo >> /etc/fstab
+    echo '/swapfile none swap sw 0 0' >> /etc/fstab
+  fi
+fi
+swapon --show
 
 echo "provisioning done"

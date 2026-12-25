@@ -43,7 +43,7 @@ npm run watch -w @triton/extension   # watch mode (implies --dev)
 
 npm run dev -w @triton/server        # API server (tsx watch, reads server/.env.local)
 npm test -w @triton/server           # server tests
-npm run build -w @triton/server      # esbuild → server/dist/main.mjs
+npm run build -w @triton/server      # esbuild → server/dist/main.mjs and convert.mjs
 
 npm test                             # vitest across all workspaces, then the web suite again at the next two archive boundaries
 npm run test:clock -w @triton/web    # just that future-clock run (scripts/test-future-clocks.mjs; TP_TEST_DAYS=2026-12-21,2027-03-23 to pick days)
@@ -277,6 +277,25 @@ Configure the server through `server/.env.local`. It is gitignored; secrets neve
 | `RESEND_API_KEY` | — | Required when the transport is `resend`. |
 | `TP_MAIL_FROM` | `TritonPlan <noreply@tritonplan.cn>` | From address for outgoing mail. |
 | `TP_RMP_REFRESH` | `on` | Monthly RateMyProfessors roster download. Only the literal `off` disables it. Set `off` in `server/.env.local` so a dev server never calls RMP. |
+| `TP_GALLERY` | off | The syllabus gallery. Only the literal `on` enables it; otherwise `/api/gallery/*` answers 404. |
+| `TP_GALLERY_DIR` | required when on | Where gallery files are kept, e.g. `.data/gallery`. |
+| `TP_GALLERY_QUEUE` | required when on | Directory through which files go to the converter and back, e.g. `.data/convert`. The converter reads it too. |
+| `TP_GALLERY_ADMIN_EMAIL` | — | The verified account with this email is the gallery's owner: reports, held files. |
+| `ANTHROPIC_API_KEY` | — | Claude API key that reviews uploads. Without it every upload waits for the owner. |
+
+### The gallery's converter
+
+A second process (`server/src/convert/`, bundled as `dist/convert.mjs`) turns uploads into page
+images with LibreOffice, poppler, ImageMagick and `zip`/`unzip`. It runs on Linux only; without it
+an upload stays queued. Run it beside the server with the same queue, given as an absolute path:
+
+```sh
+TP_GALLERY_QUEUE="$PWD/server/.data/convert" npx tsx server/src/convert/main.ts
+```
+
+The tests that use the real tools (`src/convert/real-tools.test.ts`) are skipped where
+`soffice` and `pdftocairo` are not installed. On the server it runs in a unit of its own without
+network; see "Gallery" in `server/deploy/README.md`.
 
 ### A local entry
 

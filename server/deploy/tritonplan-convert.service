@@ -1,0 +1,58 @@
+[Unit]
+Description=TritonPlan gallery file converter
+After=local-fs.target
+# Enabled by provision.sh before the first deploy that ships the bundle.
+ConditionPathExists=/srv/tritonplan/app/convert.mjs
+# Never gives up: a full disk or a bad moment must not switch it off for good.
+StartLimitIntervalSec=0
+
+[Service]
+User=tpconvert
+Group=tpconvert
+# No EnvironmentFile: this process opens strangers' files and gets none of the secrets.
+Environment=TP_GALLERY_QUEUE=/srv/tritonplan/convert
+# Stable name so rsyslog can be told to drop our messages (provision.sh).
+SyslogIdentifier=tritonplan-convert
+ExecStart=/usr/bin/node /srv/tritonplan/app/convert.mjs
+Restart=always
+RestartSec=10
+# The server is another user of the same group and has to read and delete what is made here.
+UMask=0007
+
+# A file may take over whatever opens it. From here there is no network and nothing of the planner's to read.
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+InaccessiblePaths=/srv/tritonplan/data /srv/tritonplan/backups /etc/tritonplan
+ProtectSystem=strict
+ReadWritePaths=/srv/tritonplan/convert
+ProtectHome=yes
+PrivateTmp=yes
+ProtectProc=invisible
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+SystemCallArchitectures=native
+# No MemoryDenyWriteExecute (Node compiles at run time) and no RestrictSUIDSGID (the queue's directories are setgid).
+
+# The planner comes first: this one gets the CPU that is left, and runs out of memory alone.
+MemoryMax=900M
+MemorySwapMax=1G
+# The default would stop the unit when a tool is killed for memory, and the same file would be tried for ever.
+OOMPolicy=continue
+# The converter ends its tools itself and puts the file back; what is left after it is killed.
+KillMode=mixed
+LimitFSIZE=2G
+CPUWeight=20
+Nice=10
+
+[Install]
+WantedBy=multi-user.target
