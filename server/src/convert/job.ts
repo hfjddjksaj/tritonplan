@@ -38,7 +38,7 @@ const MAGICK_LIMITS = ['-limit', 'memory', '256MiB', '-limit', 'map', '256MiB'];
 
 /**
  * LibreOffice's settings for a document from a stranger: no macro runs, and pictures that HTML links to are not
- * fetched. They do not cover what a chunk links to (removeChunks takes those out), HTML's stylesheets, INCLUDEPICTURE
+ * fetched. They do not cover what a chunk links to (cleanXml takes those out), HTML's stylesheets, INCLUDEPICTURE
  * of a file on this disk in RTF, or INCLUDEPICTURE in a binary .doc, for which the server named there is still asked.
  * The main wall is the service this runs in, a unit without network. DisableActiveContent is not here on purpose: it
  * takes the charts out of a document.
@@ -125,7 +125,7 @@ async function convert({ id, ext, path }: QueuedFile, work: string, out: string,
     const files = await tidy(Buffer.from(tree), timeLeft); // before anything in it is opened
     modifiedAt = await modifiedInside(tree);
     await shrinkPictures(files, tree, work, tool);
-    await removeChunks(files, timeLeft);
+    await cleanXml(files, work, timeLeft);
     document = join(work, `${id}.${ext}`);
     if ((await step('zip', ['-0', '-q', '-r', document, '.'], tree)).code !== 0) throw new Failed('broken');
   }
@@ -245,49 +245,80 @@ async function shrinkPictures(files: Buffer[], tree: string, work: string, tool:
   for (const e of ended) if (e.status === 'rejected') throw e.reason;
 }
 
-/** The start of Word's altChunk or of its end tag, in UTF-8 or UTF-16, with any prefix. The last letter is apart. */
-const CHUNK = new RegExp(`((?:<\\0{0,3}/?|:)${[...'altChun'].map((c) => `\\0{0,3}${c}`).join('')}\\0{0,3})k`, 'g');
-const LONGEST_CHUNK = 64;
-/** The declarations Office writes, in encodings where a letter is always the same bytes. UTF-7 for one can hide it. */
+/** Word's altChunk where a tag starts or ends, with any prefix. */
+const CHUNK = /(<\/?|:)altChunk/g;
+const LONGEST_CHUNK = '</altChunk'.length;
+/** What an XML part may declare: nothing, or an encoding that UTF-8 includes. */
 const DECLARATION =
-  /^<\?xml\s+version\s*=\s*["']1\.\d["'](\s+encoding\s*=\s*["'](utf-?8|utf-?16|us-ascii|iso-8859-\d+|windows-125\d)["'])?(\s+standalone\s*=\s*["'](yes|no)["'])?\s*\?>/i;
+  /^<\?xml\s+version\s*=\s*["']1\.\d["'](\s+encoding\s*=\s*["'](utf-?8|(us-)?ascii)["'])?(\s+standalone\s*=\s*["'](yes|no)["'])?\s*\?>/i;
+const OUR_DECLARATION = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 
 /**
  * Word can keep a whole other document inside a .docx, as a chunk: HTML, RTF or another .docx. LibreOffice opens it in
  * place and fetches what it links to, whatever the settings say. It finds the chunk by the altChunk element alone and
  * takes any type for the relationship, so the element is what has to go: one letter of its name is changed, and
- * LibreOffice skips an element it does not know. Any file of the archive can be the one that holds the text.
+ * LibreOffice skips an element it does not know.
+ *
+ * That holds only if we and LibreOffice read the same letters, and it takes an encoding from anywhere in the first
+ * line. So every XML part gets a first line of ours, and one that is not UTF-8 is left out. Any file of the archive can
+ * be the part that holds the text: what counts is how it starts, not its name.
  */
-async function removeChunks(files: Buffer[], check: () => void): Promise<void> {
-  const buffer = Buffer.alloc(1 << 20);
+async function cleanXml(files: Buffer[], work: string, check: () => void): Promise<void> {
+  const clean = join(work, 'clean.xml');
   for (const path of files) {
-    if (!(await isReadableXml(path))) {
-      await unlink(path);
-      continue;
-    }
-    const file = await open(path, 'r+');
-    try {
-      for (let at = 0; ; ) {
-        check();
-        const { bytesRead } = await file.read(buffer, 0, buffer.length, at);
-        const text = buffer.toString('latin1', 0, bytesRead);
-        const changed = text.replace(CHUNK, '$1X');
-        if (changed !== text) await file.write(Buffer.from(changed, 'latin1'), 0, bytesRead, at);
-        if (bytesRead <= LONGEST_CHUNK) break;
-        at += bytesRead - LONGEST_CHUNK; // one can lie across the end of what was read
-      }
-    } finally {
-      await file.close();
-    }
+    check();
+    if (!(await startsLikeXml(path))) continue;
+    if (await writeClean(path, clean, check)) await rename(clean, path);
+    else await unlink(path);
   }
 }
 
-/** False for XML in an encoding that Office does not write and LibreOffice reads. True for all that is not XML. */
-async function isReadableXml(path: Buffer): Promise<boolean> {
-  const start = (await readStart(path, 1024)).toString('latin1').replaceAll('\0', '');
-  if (start.startsWith('\x4c\x6f\xa7\x94')) return false; // <?xm in EBCDIC
-  const xml = start.replace(/^(\xef\xbb\xbf|\xff\xfe|\xfe\xff)/, '');
-  return !/^<\?xml\s/.test(xml) || DECLARATION.test(xml);
+/**
+ * Whether LibreOffice could read a file as XML: it starts with a tag, after any blanks and byte-order marks, in any
+ * encoding that is known by its first bytes. One that has nothing else at its start counts too.
+ */
+async function startsLikeXml(path: Buffer): Promise<boolean> {
+  const start = (await readStart(path, 1024)).toString('latin1');
+  const rest = start.replaceAll('\0', '').replace(/^([\t\n\r ]|\xef\xbb\xbf|\xff\xfe|\xfe\xff)+/, '');
+  if (rest.length < 3) return start !== ''; // at most a part of a mark is left
+  return rest.startsWith('<') || rest.startsWith('\x4c\x6f\xa7'); // <?x in EBCDIC
+}
+
+/** Writes an XML part again, with our first line and without chunks. False when it is not what we can read. */
+async function writeClean(from: Buffer, to: string, check: () => void): Promise<boolean> {
+  const decoder = new TextDecoder('utf-8', { fatal: true }); // drops a byte-order mark
+  const buffer = Buffer.alloc(1 << 20);
+  const source = await open(from);
+  const target = await open(to, 'w');
+  try {
+    let text = '';
+    for (let first = true, more = true; more; first = false) {
+      check();
+      const { bytesRead } = await source.read(buffer, 0, buffer.length);
+      more = bytesRead > 0;
+      try {
+        text += decoder.decode(buffer.subarray(0, bytesRead), { stream: more });
+      } catch {
+        return false;
+      }
+      if (text.includes('\0')) return false; // UTF-16 without a mark
+      if (first) {
+        const declaration = DECLARATION.exec(text)?.[0];
+        if (!declaration && /^<\?xml\s/.test(text)) return false;
+        text = OUR_DECLARATION + text.slice(declaration?.length ?? 0);
+      }
+      text = text.replace(CHUNK, '$1altChunX');
+      // What could be the start of a chunk waits for the rest, and so does half of a surrogate pair.
+      let ready = more ? Math.max(0, text.length - LONGEST_CHUNK) : text.length;
+      if (/^[\udc00-\udfff]/.test(text.slice(ready, ready + 1))) ready--;
+      await target.writeFile(text.slice(0, ready));
+      text = text.slice(ready);
+    }
+    return true;
+  } finally {
+    await source.close();
+    await target.close();
+  }
 }
 
 async function pictureType(path: Buffer): Promise<'jpg' | 'png' | null> {

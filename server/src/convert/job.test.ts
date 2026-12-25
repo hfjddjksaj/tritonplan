@@ -347,42 +347,69 @@ describe('a document inside the document (altChunk) does not reach LibreOffice',
     expect(result().ok).toBe(true);
     return found;
   };
-  const swapped = (b: Buffer) => Buffer.from(b).swap16();
+  const OURS = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 
-  test('its element loses its name, under any prefix and in UTF-16 as well', async () => {
+  test('its element loses its name, under any prefix', async () => {
     const part = (name: string) => `<w:p/><${name} r:id="c1"/><w:${name}><w:${name}Pr/></w:${name}></${name}>`;
-    const [before, after] = [part('altChunk'), part('altChunX')];
-    const found = await packed({
-      'word/document.xml': before,
-      'word/media/cover.jpg': before, // any part can be the document: names mean nothing
-      'word/le.xml': Buffer.from(before, 'utf16le'),
-      'word/be.xml': swapped(Buffer.from(before, 'utf16le')),
-    });
-    expect(found['word/document.xml']!.toString()).toBe(after);
-    expect(found['word/media/cover.jpg']!.toString()).toBe(after);
-    expect(found['word/le.xml']!.toString('utf16le')).toBe(after);
-    expect(swapped(found['word/be.xml']!).toString('utf16le')).toBe(after);
+    const before = part('altChunk');
+    const found = await packed({ 'word/document.xml': before, 'word/media/cover.jpg': before }); // any part can be the document
+    expect(found['word/document.xml']!.toString()).toBe(OURS + part('altChunX'));
+    expect(found['word/media/cover.jpg']!.toString()).toBe(OURS + part('altChunX'));
   });
 
-  test('wherever it is in a long part, and the text around it stays', async () => {
-    const long = Array.from({ length: 60_000 }, (_, i) => `<w:t>altChunk ${i}, see /altChunk</w:t><w:altChunk/>`).join('');
-    const found = await packed({ 'word/document.xml': long });
-    expect(found['word/document.xml']!.toString()).toBe(long.replaceAll('<w:altChunk/>', '<w:altChunX/>'));
+  test.each([0, 1, 2, 3])('wherever it is in a long part, and the text around it stays (moved by %d)', async (by) => {
+    const long = `${'x'.repeat(by)}<w:t>潮汐 é 🌊🌊🌊 altChunk, see /altChunk</w:t><w:altChunk/>`.repeat(60_000);
+    const found = await packed({ 'word/document.xml': `<a>${long}</a>` });
+    expect(found['word/document.xml']!.toString() === `${OURS}<a>${long.replaceAll('<w:altChunk/>', '<w:altChunX/>')}</a>`).toBe(true);
   });
 
-  test('a part in an encoding that could hide it is left out, the ones Office writes are not', async () => {
+  test('every XML part starts with a declaration of ours, whatever it had', async () => {
+    const heads = {
+      none: '',
+      word: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
+      bare: `<?xml version='1.0'?>`,
+      lxml: `<?xml version='1.0' encoding='ASCII'?>`,
+      elementTree: `<?xml version='1.0' encoding='us-ascii'?>`,
+      mark: '\ufeff<?xml version="1.0" encoding="utf-8" ?>',
+    };
+    const found = await packed(Object.fromEntries(Object.entries(heads).map(([name, head]) => [`word/${name}.xml`, `${head}<a>é</a>`])));
+    expect(Object.keys(found)).toHaveLength(6);
+    for (const [name, part] of Object.entries(found)) expect([name, part.toString()]).toEqual([name, `${OURS}<a>é</a>`]);
+  });
+
+  test('blanks and byte-order marks before the first tag do not make it something else than XML', async () => {
+    const heads = ['\r\n\t ', ' '.repeat(5000), '\ufeff\ufeff', '\ufeff'.repeat(2000)];
+    const found = await packed(Object.fromEntries(heads.map((head, i) => [`word/${i}.xml`, `${head}<altChunk/>`])));
+    expect(Object.keys(found)).toHaveLength(4);
+    for (const part of Object.values(found)) {
+      expect(part.toString().startsWith(OURS)).toBe(true);
+      expect(part.toString().endsWith('<altChunX/>')).toBe(true);
+    }
+  });
+
+  test('a part in another encoding, or in one that is not what it says, is left out', async () => {
     const declared = (encoding: string) => `<?xml version="1.0" encoding="${encoding}" standalone="yes"?>\r\n<a/>`;
+    const utf16 = Buffer.from(`\ufeff${declared('utf-16')}`, 'utf16le');
     const found = await packed({
       'word/a.xml': declared('UTF-8'),
-      'word/b.xml': Buffer.from(`\ufeff${declared('utf-16')}`, 'utf16le'),
-      'word/c.xml': '<?xml version="1.0"?><a/>',
-      'word/d.xml': '<a/>',
       'word/utf7.xml': declared('UTF-7'),
+      'word/latin1.xml': declared('ISO-8859-1'),
+      'word/le.xml': utf16,
+      'word/be.xml': Buffer.from(utf16).swap16(),
+      'word/unmarked.xml': Buffer.from('<a/>', 'utf16le'),
       'word/far.xml': `<?xml version="1.0" ${' '.repeat(5000)}encoding="UTF-7"?><a/>`,
       'word/odd.xml': `<?xml version="encoding='utf-8'" encoding="UTF-7"?><a/>`,
+      'word/open.xml': '<?xml version="1.0"',
       'word/ebcdic.xml': Buffer.from('4c6fa7949340', 'hex'), // <?xml
+      'word/bytes.xml': Buffer.from('<a>\xe9</a>', 'latin1'),
+      'word/late.xml': Buffer.concat([Buffer.from(`<a>${'é'.repeat(1_000_000)}`), Buffer.from([0xc3])]), // ends inside a letter
     });
-    expect(Object.keys(found)).toEqual(['word/a.xml', 'word/b.xml', 'word/c.xml', 'word/d.xml']);
+    expect(Object.keys(found)).toEqual(['word/a.xml']);
+  });
+
+  test('what is not XML stays as it is', async () => {
+    const tree = { 'word/embeddings/a.bin': Buffer.from('d0cf11e0a1b11ae1003c616c744368756e6b3e', 'hex'), 'word/media/clip.mp4': '\0\0\0 ftyp<altChunk>', 'word/empty.bin': '' };
+    expect(await packed(tree)).toEqual(Object.fromEntries(Object.entries(tree).map(([name, content]) => [name, Buffer.from(content)])));
   });
 });
 

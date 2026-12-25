@@ -250,19 +250,44 @@ describe.skipIf(!installed)('with the real tools (runs only where soffice and pd
     ['HTML that is called a picture', (...links) => withChunk(html(...links), { type: `${OFFICE}/officeDocument/2006/relationships/image` })],
     ['HTML with its type in character references', (...links) => withChunk(html(...links), { type: `${OFFICE}/officeDocument/2006/relationships/aFChun&#107;` })],
     ['HTML in strict OOXML', (...links) => withChunk(html(...links), { type: 'http://purl.oclc.org/ooxml/officeDocument/relationships/aFChunk' })],
-    ['HTML in a document in UTF-16', (...links) => withChunk(html(...links), { encode: (xml) => Buffer.from(`\ufeff${xml}`, 'utf16le') })],
+    ['HTML in a document that declares ASCII, as lxml writes it,', (...links) => withChunk(html(...links), { encode: (xml) => Buffer.from(xml.replace('"1.0"', `"1.0" encoding='ASCII'`)) })],
   ])('a chunk of %s is left out, and the text around it stays', async (_, make) => {
     const requests = await withLinks(async (...links) => convert('docx', make(...links)));
     expect(result()).toMatchObject({ ok: true, pages: 1 });
     expect({ requests, red: showsRed(out('p-0001.jpg')), text: text().split(/\s+/).filter(Boolean) }).toEqual({ requests: [], red: false, text: ['Before', 'After'] });
   });
 
-  test('a chunk cannot hide in an encoding that Office does not write', async () => {
-    const requests = await withLinks(async (...links) => {
-      const encode = (xml: string) => Buffer.from(xml.replace('"1.0"', '"1.0" encoding="UTF-7"').replace('altChunk', '+AGE-ltChunk'));
-      await convert('docx', withChunk(html(...links), { encode }));
-    });
+  // LibreOffice takes an encoding from anywhere in the first line, if that starts with <?xml.
+  test.each<[string, string, string?]>([
+    ['the declaration', `<?xml version='1.0' encoding='UTF-7'?>`],
+    ['a comment', `<?xml version='1.0'?><!-- encoding='UTF-7' -->`],
+    ['a comment, far away', `<?xml version='1.0'?><!-- ${'x'.repeat(5000)} encoding='UTF-7' -->`],
+    ['a comment after another one', `<?xml version='1.0'\tencoding='UTF-8'?><!-- encoding='UTF-7' -->`],
+    ['an attribute', `<?xml version='1.0'?>`, ` xmlns:o="urn:x" o:x=" encoding='UTF-7'"`],
+    ['a stylesheet instruction', `<?xml-stylesheet encoding='UTF-7'?>`],
+  ])('a chunk cannot hide in UTF-7 that is named in %s', async (_, head, attribute = '') => {
+    const encode = (xml: string) => Buffer.from(xml.replace('<?xml version="1.0"?>', head).replace('<w:document', `<w:document${attribute}`).replace('altChunk', '+AGE-ltChunk'));
+    const requests = await withLinks(async (...links) => convert('docx', withChunk(html(...links), { encode })));
     expect({ requests, result: result() }).toEqual({ requests: [], result: { ok: false, reason: 'broken' } });
+  });
+
+  test('files that LibreOffice wrote look the same as without our changes to them', async () => {
+    const soffice = async (to: string, path: string, ...more: string[]) => {
+      const ended = await createRun(new AbortController().signal)('soffice', [`-env:UserInstallation=file://${queue}/profile`, '--headless', ...more, '--convert-to', to, '--outdir', queue, path], { timeoutMs: 30_000, cwd: queue });
+      expect(ended.code).toBe(0);
+    };
+    writeFileSync(join(queue, 'new.html'), '<html><head><meta charset="utf-8"></head><body><h1>Señales, 潮汐, 🌊</h1><table border><tr><td>a &lt; b</td><td>é</td></tr></table><ul><li>one</li></ul></body></html>');
+    await soffice('docx:MS Word 2007 XML', join(queue, 'new.html'), '--infilter=HTML (StarWriter)');
+    await soffice('pptx', fixture('deck.ppt'));
+    for (const name of ['syllabus.docx', 'new.docx', 'deck.pptx']) {
+      const path = name === 'syllabus.docx' ? fixture(name) : join(queue, name);
+      await soffice('pdf', path);
+      const pdf = join(queue, name.replace(/\w+$/, 'pdf'));
+      await convert(name.split('.')[1]!, readFileSync(path));
+      expect({ name, text: text() }).toEqual({ name, text: spawnSync('pdftotext', [pdf, '-']).stdout.toString() });
+      expect(spawnSync('pdfinfo', [pdf]).stdout.toString()).toContain(`\nPages:           ${result().pages}\n`);
+    }
+    expect(text()).toContain('Reading a Tide Table');
   });
 
   test('a chart is drawn: no setting against active content takes it away', async () => {
