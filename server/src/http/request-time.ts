@@ -1,7 +1,17 @@
 import type { IncomingMessage, Server } from 'node:http';
+import { getPath } from 'hono/utils/url';
 import { isFileUpload } from './guard';
 
-const isUpload = (req: IncomingMessage): boolean => isFileUpload(req.method ?? '', (req.url ?? '').split('?')[0]!);
+/**
+ * The path the way Hono and its Node adapter read it, who route "/api/x/../%66ile" to "/api/file". Must not throw,
+ * whatever was sent: nothing would catch it. A Request made of the URL would, over one with a password in it.
+ */
+function pathOf({ url = '' }: IncomingMessage): string {
+  const whole = URL.parse(url.startsWith('/') ? `http://localhost${url}` : url);
+  return whole ? getPath({ url: whole.href } as Request) : '';
+}
+
+const isUpload = (req: IncomingMessage): boolean => req.method === 'PUT' && isFileUpload(req.method, pathOf(req));
 
 /**
  * How long a request may take to arrive; answering it may take longer. Node has one such limit for the whole

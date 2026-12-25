@@ -22,6 +22,30 @@ describe('the known courses', () => {
     expect(reads()).toBe(1);
   });
 
+  test('a code too long to be one is ignored, and no more of it is read than it takes to tell', async () => {
+    const deps = testDeps();
+    const { id } = createUser(deps.db, { email: 'up@ucsd.edu', verified: true }, deps.now());
+    const codes = [`MATH${' '.repeat(26)}1`, `MATH${' '.repeat(27)}20`, `MATH 3${' '.repeat(30)}`, 'x'.repeat(500_000)];
+    codes.forEach((courseCode, n) =>
+      deps.db.prepare('INSERT INTO pool_courses (user_id, course_id, data, updated_at) VALUES (?, ?, ?, ?)').run(id, `c${n}`, JSON.stringify({ courseCode }), 'now'),
+    );
+    const read: string[] = [];
+    const prepare = deps.db.prepare.bind(deps.db);
+    vi.spyOn(deps.db, 'prepare').mockImplementation((sql) => {
+      const statement = prepare(sql);
+      const all = statement.all.bind(statement);
+      statement.all = (...args: never[]) => {
+        const rows = all(...args);
+        read.push(...rows.flatMap((row) => (typeof row.code === 'string' ? [row.code] : [])));
+        return rows;
+      };
+      return statement;
+    });
+    expect([...(await knownCourses(deps))]).toEqual(['MATH 1']);
+    expect(read).toHaveLength(4);
+    expect(Math.max(...read.map((code) => code.length))).toBeLessThan(40);
+  });
+
   test('a read that failed is forgotten', async () => {
     const { deps, reads } = setup();
     await expect(knownCourses(deps, AbortSignal.abort())).rejects.toThrow();

@@ -5,6 +5,8 @@ import type { Db } from '../db/db';
 
 const HOUR = 3_600_000;
 const POOL_PAGE = 200;
+/** Longer than any course code, with whatever is between its parts. */
+const CODE_LENGTH = 32;
 
 // The read itself is kept, not its result, so that all who ask while it runs wait for the same one.
 const lastRead = new WeakMap<Db, { courses: Promise<Set<string>>; readAt: number }>();
@@ -29,16 +31,17 @@ async function readKnownCourses(db: Db, stop?: AbortSignal): Promise<Set<string>
   const shown = db.prepare("SELECT DISTINCT course FROM gallery_files WHERE state = 'shown'").all() as { course: string }[];
   const known = new Set(shown.map((row) => row.course));
   // Clients write these documents. json_extract throws on one nested too deep, which json_valid finds out first; and
-  // node:sqlite throws on a number over 2^53, which as text is only a code that names no course.
+  // node:sqlite throws on a number over 2^53, which as text is only a code that names no course. Of a code of up to a
+  // megabyte no more leaves SQLite than shows that it is too long.
   const page = db.prepare(
-    `SELECT rowid AS at, CASE WHEN json_valid(data) THEN CAST(json_extract(data, '$.courseCode') AS TEXT) END AS code
+    `SELECT rowid AS at, CASE WHEN json_valid(data) THEN substr(json_extract(data, '$.courseCode'), 1, ${CODE_LENGTH + 1}) END AS code
      FROM pool_courses WHERE rowid > ? ORDER BY rowid LIMIT ${POOL_PAGE}`,
   );
   for (let after = 0; ; await nextTurn()) {
     stop?.throwIfAborted();
     const rows = page.all(after) as { at: number; code: string | null }[];
     for (const { code } of rows) {
-      const course = code && normalizeCourse(code);
+      const course = code && code.length <= CODE_LENGTH && normalizeCourse(code);
       if (course) known.add(course);
     }
     if (rows.length < POOL_PAGE) return known;

@@ -1,11 +1,13 @@
 import { fork } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { open as openFile } from 'node:fs/promises';
 import { Agent, request, type IncomingMessage, type Server } from 'node:http';
 import { connect, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { serve } from '@hono/node-server';
 import { GALLERY_LIMITS } from '@triton/shared';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -408,6 +410,31 @@ describe('sending the file', () => {
     expect(row(id)!.state).toBe('converting');
   });
 
+  test('three files of one account arrive at once, a fourth is refused unread until one of them is done', async () => {
+    const { created, put, signIn, row } = setup();
+    const three = [byHand(), byHand(), byHand()];
+    const sending: Promise<Response>[] = [];
+    for (const one of three) sending.push(put(await created(), one.body) as Promise<Response>);
+    const fourth = await created();
+    const pulled = vi.fn();
+    const untouched = new ReadableStream({ pull: pulled }, { highWaterMark: 0 });
+    expect(await answer(put(fourth, untouched))).toEqual([429, { error: 'too_many_open' }]);
+    expect(pulled).not.toHaveBeenCalled();
+    expect(row(fourth)!.state).toBe('uploading');
+    // Each account has its own three.
+    const other = signIn('other@ucsd.edu');
+    expect((await put(await created({}, other), fileOf('pdf'), other)).status).toBe(200);
+
+    three[0]!.fail();
+    expect((await sending[0]!).status).toBe(400);
+    expect((await put(fourth, fileOf('pdf'))).status).toBe(200);
+    for (const one of three.slice(1)) {
+      one.push(fileOf('pdf'));
+      one.end();
+    }
+    expect((await Promise.all(sending.slice(1))).map((res) => res.status)).toEqual([200, 200]);
+  });
+
   test('free space is looked at again', async () => {
     const free = { bytes: 40e9 };
     const { created, put, row } = setup({ freeBytes: () => free.bytes });
@@ -617,6 +644,15 @@ describe('giving an upload up', () => {
     expect(onDisk(sent)).toEqual(['original.pdf']);
   });
 
+  test('takes along what a crash left of it on the disk', async () => {
+    const { created, remove, row, onDisk, files } = setup();
+    const id = await created();
+    mkdirSync(join(files.original(id, 'pdf'), '..'), { recursive: true });
+    writeFileSync(`${files.original(id, 'pdf')}.part`, 'half of it');
+    expect(await answer(remove(id))).toEqual([200, { ok: true }]);
+    expect([row(id), onDisk(id)]).toEqual([null, []]);
+  });
+
   test('stops the file that is arriving', async () => {
     const { created, put, remove, row, onDisk, queued } = setup();
     const id = await created();
@@ -756,6 +792,34 @@ describe('over a real connection', () => {
     req.write(fileOf('pdf', 4000));
     await ended;
     await vi.waitFor(async () => expect((await put(id, fileOf('pdf'))).status).toBe(200));
+  });
+
+  test.each(['while the file is written', 'before its first byte'])('a disk that fails %s is no fault of the client: 500, logged by id, and the file may be sent again', async (when) => {
+    const { created, open, put, onDisk, row, files } = await listening();
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const id = await created();
+    const handles = await openFile(import.meta.filename);
+    const append = vi.spyOn(Object.getPrototypeOf(handles) as typeof handles, 'appendFile');
+    await handles.close();
+    if (when.startsWith('while')) {
+      append.mockImplementation(async () => {
+        await sleep(30); // by now the body has been read to its end
+        throw Object.assign(new Error('SECRET'), { code: 'ENOSPC' });
+      });
+    } else writeFileSync(join(files.original(id, 'pdf'), '../..'), 'a file where the directory should be');
+    try {
+      const req = open(id, { 'Content-Length': 5000 });
+      req.end(fileOf('pdf'));
+      const [res] = (await once(req, 'response')) as [IncomingMessage];
+      expect([res.statusCode, await read(res)]).toEqual([500, { error: 'server' }]);
+      expect(log.mock.calls).toEqual([[expect.stringMatching(new RegExp(`^Gallery: ${id} failed: E[A-Z]+$`))]]);
+    } finally {
+      append.mockRestore();
+      log.mockRestore();
+    }
+    if (!when.startsWith('while')) return;
+    expect([onDisk(id), row(id)!.state]).toEqual([[], 'uploading']);
+    expect((await put(id, fileOf('pdf'))).status).toBe(200);
   });
 
   test('a client that hangs up leaves nothing, and may send the file again', async () => {

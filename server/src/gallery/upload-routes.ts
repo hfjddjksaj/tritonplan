@@ -1,7 +1,7 @@
 /// <reference lib="es2024.arraybuffer" /> for ArrayBuffer.transfer
 import { createHash } from 'node:crypto';
 import { on } from 'node:events';
-import { mkdir, open, rename } from 'node:fs/promises';
+import { mkdir, open, rename, type FileHandle } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { Readable } from 'node:stream';
 import type { ReadableStream as WebStream } from 'node:stream/web';
@@ -19,6 +19,7 @@ import { requireUser, type AppEnv } from '../http/guard';
 import type { RateLimiter } from '../http/rate-limit';
 import { identityHashes, isBanned } from './access';
 import { extensionOf, galleryFiles, isFileId } from './files';
+import { logFailure } from './import';
 import { knownCourses } from './known-courses';
 import type { Question } from './mismatch';
 import { enqueue } from './queue';
@@ -30,6 +31,8 @@ import {
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const LISTED_DAYS = 30;
+/** Files of one account that may arrive at the same moment. Each holds back disk space from everybody else's. */
+const OPEN_AT_ONCE = 3;
 
 const STATUS: Record<GalleryState, UploadStatus> = {
   uploading: 'working', converting: 'working', checking: 'working',
@@ -97,18 +100,22 @@ function bodyOf(c: Context<AppEnv>): Readable {
   return web ? Readable.fromWeb(web) : Readable.from([]);
 }
 
+/** Why a file was not received, and with which status that is answered. The last is our own disk's fault. */
+const NOT_RECEIVED = { too_large: 413, incomplete: 400, bad_type: 400, server: 500 } as const;
+
 /** Streams a body to `path`, a chunk in memory at a time, and stops at the first sign that it is not the announced file. */
 async function receive(
   body: Readable,
   path: string,
-  { ext, bytes }: FileRow,
-): Promise<{ sha256: string } | { error: 'too_large' | 'incomplete' | 'bad_type' }> {
+  { id, ext, bytes }: FileRow,
+): Promise<{ sha256: string } | { error: keyof typeof NOT_RECEIVED }> {
   const hash = createHash('sha256');
   let head = Buffer.alloc(0);
   let size = 0;
-  await mkdir(dirname(path), { recursive: true });
-  const out = await open(path, 'w');
+  let out: FileHandle | undefined;
   try {
+    await mkdir(dirname(path), { recursive: true });
+    out = await open(path, 'w');
     if (body.destroyed) return { error: 'incomplete' }; // it would have no event left to wait for
     // Not the stream's own iterator: that one joins waiting chunks into new ones, and leaving it early would cut the
     // connection the answer still has to go out over.
@@ -126,10 +133,11 @@ async function receive(
       if (chunk.length === chunk.buffer.byteLength) chunk.buffer.transfer(0);
     }
   } catch (e) {
-    if (!body.destroyed) throw e; // the disk, not the connection
-    return { error: 'incomplete' };
+    if (e === body.errored) return { error: 'incomplete' }; // the connection; everything else is the disk
+    logFailure(id, e);
+    return { error: 'server' };
   } finally {
-    await out.close();
+    await out?.close();
   }
   if (size < bytes) return { error: 'incomplete' };
   return looksLike(ext, head) ? { sha256: hash.digest('hex') } : { error: 'bad_type' };
@@ -171,7 +179,7 @@ export function uploadRoutes(deps: Deps, limiter: RateLimiter, ucsdOnly: Middlew
   const auth = requireUser(deps, limiter);
 
   // The files arriving or being queued now. In memory is enough: a restart ends their connections too.
-  const arriving = new Map<string, { body: Readable; bytes: number }>();
+  const arriving = new Map<string, { body: Readable; bytes: number; userId: string }>();
 
   /**
    * Whether the disk can take one more file besides those on their way. Each needs its size twice, for the original
@@ -264,18 +272,20 @@ export function uploadRoutes(deps: Deps, limiter: RateLimiter, ucsdOnly: Middlew
     if (file.state !== 'uploading') return c.json({ error: 'already_uploaded' }, 409);
     if (arriving.has(id)) return c.json({ error: 'already_uploading' }, 409);
     if (Number(c.req.header('content-length') ?? 0) > bytes) return c.json({ error: 'too_large' }, 413);
+    const userId = c.get('userId');
+    if ([...arriving.values()].filter((upload) => upload.userId === userId).length >= OPEN_AT_ONCE) return c.json({ error: 'too_many_open' }, 429);
     if (!hasRoomFor(bytes)) return c.json({ error: 'full' }, 503);
 
     const body = bodyOf(c);
     // Taken now: deleting the account while the file arrives must not get it past a ban.
-    const sender = identityHashes(db, c.get('userId'));
+    const sender = identityHashes(db, userId);
     const original = files.original(id, ext);
     const part = `${original}.part`;
     let kept = false;
-    arriving.set(id, { body, bytes });
+    arriving.set(id, { body, bytes, userId });
     try {
       const got = await receive(body, part, file);
-      if ('error' in got) return c.json({ error: got.error }, got.error === 'too_large' ? 413 : 400);
+      if ('error' in got) return c.json({ error: got.error }, NOT_RECEIVED[got.error]);
       await rename(part, original);
       // Asked again, half an hour may have passed. Nothing waits between this and the record.
       if (isBanned(db, sender)) return c.json({ error: 'uploads_off' }, 403);
@@ -301,7 +311,9 @@ export function uploadRoutes(deps: Deps, limiter: RateLimiter, ucsdOnly: Middlew
     if (file.state !== 'uploading') return c.json({ error: 'already_uploaded' }, 409);
     db.prepare('DELETE FROM gallery_files WHERE id = ?').run(file.id);
     // Ends the PUT, which then clears up after itself. Left alone it could fill the disk with files no limit counts.
-    arriving.get(file.id)?.body.destroy();
+    const upload = arriving.get(file.id);
+    if (upload) upload.body.destroy();
+    else files.drop(file.id, 'all'); // what a crash left of one
     return c.json({ ok: true });
   });
 

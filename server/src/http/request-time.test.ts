@@ -1,6 +1,6 @@
 import { once } from 'node:events';
 import { request, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { connect, type AddressInfo } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
@@ -50,7 +50,7 @@ async function drip(method: string, path: string, gapMs: number) {
 }
 
 test('a body that takes longer than the limit ends with 408 and the connection', async () => {
-  const others = [['POST', '/api/auth/login'], ['PUT', '/api/calendar'], ['POST', UPLOAD], ['PUT', `${UPLOAD}/x`]] as const;
+  const others = [['POST', '/api/auth/login'], ['PUT', '/api/calendar'], ['POST', UPLOAD], ['PUT', `${UPLOAD}/x`], ['PUT', `//x${UPLOAD}`], ['PUT', UPLOAD.replace('/file', '%2ffile')]] as const;
   await Promise.all(others.map(async ([method, path]) => {
     const res = await drip(method, path, 80);
     expect(res.status, path).toBe(408);
@@ -60,10 +60,23 @@ test('a body that takes longer than the limit ends with 408 and the connection',
 });
 
 test('an upload has a limit of its own, which is the one the server enforces', async () => {
-  expect(await drip('PUT', UPLOAD, 50)).toMatchObject({ status: 200, text: '{"bytes":10}' });
+  // However the path is written that Hono routes there.
+  const written = [UPLOAD, `${UPLOAD}?x=1`, UPLOAD.replace('/file', '/%66ile'), UPLOAD.replace('/api', '/api/x/../.'), `http://127.0.0.1${UPLOAD}`];
+  await Promise.all(written.map(async (path) => {
+    expect(await drip('PUT', path, 50), path).toMatchObject({ status: 200, text: '{"bytes":10}' });
+  }));
   expect(server.requestTimeout).toBe(5_000);
   // Node's limit on the headers alone stays as it was.
   expect(server.headersTimeout).toBe(60_000);
+});
+
+test('a target that is no path of ours does no harm', async () => {
+  for (const target of ['*', `http://a:b@127.0.0.1${UPLOAD}`, 'http://[', '/%', '/%zz']) {
+    const socket = connect((server.address() as AddressInfo).port, '127.0.0.1').on('error', () => {});
+    socket.resume().end(`PUT ${target} HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+    await new Promise((closed) => socket.on('close', closed));
+  }
+  expect((await drip('PUT', UPLOAD, 1)).status).toBe(200);
 });
 
 test('a body nobody reads is limited too', async () => {
