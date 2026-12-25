@@ -8,7 +8,7 @@ import { sha256Hex } from '../auth/tokens';
 import { createUser } from '../auth/users';
 import { testDeps } from '../test-helpers';
 import { galleryFiles } from './files';
-import { tick } from './pipeline';
+import { sweep, tick } from './pipeline';
 import type { ReviewResult } from './review';
 import { getFile, setState, type GalleryState } from './store';
 
@@ -450,7 +450,7 @@ describe('what the owner does', () => {
       expect((await queue()).reports).toMatchObject([{ fileId: fresh }]);
     });
 
-    test.each(['hide', 'block'])('one the owner keeps comes back, or moves, although the same document is under "%s" elsewhere', async (action) => {
+    test.each(['hide', 'refuse', 'block'])('one the owner keeps comes back, or moves, although the same document is under "%s" elsewhere', async (action) => {
       const { acted, upload } = setup();
       const [gone, restored, moved] = [await upload(TEXT), await upload(TEXT, { quarter: 'SP25' }), await upload(TEXT, { quarter: 'FA25' })];
       await acted(restored, 'hide');
@@ -590,6 +590,7 @@ describe('what the owner does', () => {
       ['unsure', undefined],
       ['unavailable', undefined],
       ['like_hidden', undefined],
+      ['like_refused', undefined],
     ])('a file held as "%s": its uploader reads the reason %s', async (reason, told) => {
       const { acted, upload, to, get, me } = setup();
       const id = await upload(TEXT);
@@ -598,6 +599,67 @@ describe('what the owner does', () => {
       const { uploads } = (await (await get('/uploads', me)).json()) as { uploads: object[] };
       expect(uploads).toEqual([expect.objectContaining({ status: 'refused' })]);
       expect((uploads[0] as { reason?: string }).reason).toBe(told);
+    });
+  });
+
+  describe('what is like a refused file', () => {
+    test('is held, whatever the review says and wherever it is sent; only the owner lets it in', async () => {
+      const { acted, last, upload, outcome, listed, statuses, signIn } = await versions();
+      await acted(last, 'refuse');
+      const again = signIn('again@ucsd.edu');
+      const sent: string[] = [];
+      for (const text of [v1, v2, v3]) {
+        sent.push(await upload(text, {}, { who: again }), await upload(text.replace(' w200 ', ' tuesday '), elsewhere, { who: again }));
+      }
+      expect(sent.map(outcome)).toEqual(sent.map(() => ['held', 'like_refused']));
+      expect(Object.values(await statuses(again))).toEqual(sent.map(() => 'review'));
+      expect(await listed()).toEqual([]);
+      expect(await acted(sent[0]!, 'approve')).toBe('shown');
+      expect(await acted(sent[1]!, 'refuse')).toBe('refused');
+      expect(await listed()).toEqual(['MATH 20D']);
+    });
+
+    test('is held also when its uploader, or the owner for them, answers a question about it', async () => {
+      const { acted, upload, outcome, post, me } = setup();
+      const asked = [await upload(`Winter 2024 ${TEXT}`), await upload(`Winter 2024 ${NEARLY}`, elsewhere)] as const;
+      await acted(await upload(TEXT, { quarter: 'FA25' }), 'refuse');
+      const answered = { ...elsewhere, kind: 'syllabus' };
+      expect(await answer(post(`/uploads/${asked[0]}/answer`, { who: me, body: { ...answered, newCourse: true } }))).toEqual([200, { status: 'review' }]);
+      expect(await acted(asked[1], 'move', { placement: answered })).toBe('held');
+      expect(asked.map(outcome)).toEqual([['held', 'like_refused'], ['held', 'like_refused']]);
+    });
+
+    test('is looked at in this order: blocked, hidden, refused, shown; and each only while it is there', async () => {
+      const { acted, upload, outcome, row } = setup();
+      const at = (quarter: string) => upload(TEXT, { quarter });
+      const [shown, refused, hidden, blocked] = [await at('WI26'), await at('SP25'), await at('FA25'), await at('WI25')];
+      await acted(refused, 'refuse');
+      await acted(hidden, 'hide');
+      await acted(blocked, 'block');
+      /** The same file and one with another date, where the first is shown. */
+      const sent = async () => [outcome(await upload(TEXT)), outcome(await upload(NEARLY))];
+      const both = (...is: unknown[]) => [is, is];
+      expect(await sent()).toEqual(both('refused', 'taken_down'));
+      // Those two were refused as copies of the blocked one, so they stand in nobody's way without it.
+      await acted(blocked, 'remove');
+      expect(await sent()).toEqual(both('held', 'like_hidden'));
+      await acted(hidden, 'remove');
+      expect(await sent()).toEqual(both('held', 'like_refused'));
+      await acted(refused, 'remove');
+      expect(await sent()).toEqual(both('merged', null));
+      expect(row(shown)!.state).toBe('shown');
+    });
+
+    test('goes through the review like any other once the refused file has been deleted after a month', async () => {
+      const { deps, clock, acted, upload, outcome, signIn } = setup();
+      const id = await upload(TEXT);
+      await acted(id, 'refuse');
+      clock.t = new Date(clock.t.getTime() + 30 * DAY - HOUR);
+      await sweep(deps);
+      expect(outcome(await upload(NEARLY, {}, { who: signIn('a@ucsd.edu') }))).toEqual(['held', 'like_refused']);
+      clock.t = new Date(clock.t.getTime() + HOUR);
+      await sweep(deps);
+      expect(outcome(await upload(NEARLY, {}, { who: signIn('b@ucsd.edu') }))).toEqual(['shown', null]);
     });
   });
 

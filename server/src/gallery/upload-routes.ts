@@ -23,7 +23,9 @@ import { knownCourses } from './known-courses';
 import type { Question } from './mismatch';
 import { enqueue } from './queue';
 import { advance, decide } from './pipeline';
-import { addInstructors, getFile, insertFile, JOIN_TAKEN_AWAY, setPlacement, setState, type FileRow, type GalleryState } from './store';
+import {
+  addInstructors, getFile, insertFile, JOIN_TAKEN_AWAY, NO_BLOCKED_COPY, setPlacement, setState, type FileRow, type GalleryState,
+} from './store';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -139,10 +141,12 @@ function settle(db: Db, file: FileRow, sha256: string, now: Date): GalleryState 
     const same = db
       .prepare(
         `SELECT f.id, COALESCE(m.state, f.state) AS state
-         FROM gallery_prints p JOIN gallery_files f ON f.id = p.file_id ${JOIN_TAKEN_AWAY} WHERE p.sha256 = ?`,
+         FROM gallery_prints p JOIN gallery_files f ON f.id = p.file_id ${JOIN_TAKEN_AWAY} WHERE p.sha256 = ? AND ${NO_BLOCKED_COPY}`,
       )
       .all(sha256) as { id: string; state: GalleryState }[];
     const blocked = same.some((other) => other.state === 'blocked');
+    // Not merged then, although it may be shown here too: once it is converted it is held for the owner.
+    const waits = same.some((other) => other.state === 'hidden' || other.state === 'refused');
     const keys = new Set(file.instructors.map((i) => i.key));
     const shown = same.filter((other) => other.state === 'shown').map((other) => getFile(db, other.id)!);
     const twin = shown.find(
@@ -150,8 +154,8 @@ function settle(db: Db, file: FileRow, sha256: string, now: Date): GalleryState 
         other.course === file.course && other.quarter === file.quarter && other.kind === file.kind &&
         other.instructors.some((i) => keys.has(i.key)),
     );
-    const state = blocked ? 'refused' : twin ? 'merged' : 'converting';
-    const set = blocked ? { reason: 'taken_down' } : twin ? { merged_into: twin.id } : {};
+    const state = blocked ? 'refused' : twin && !waits ? 'merged' : 'converting';
+    const set = state === 'refused' ? { reason: 'taken_down' } : state === 'merged' ? { merged_into: twin!.id } : {};
     if (!setState(db, file.id, ['uploading'], state, set, now)) return null;
     db.prepare('INSERT INTO gallery_prints (file_id, sha256) VALUES (?, ?)').run(file.id, sha256);
     if (state === 'merged') addInstructors(db, twin!.id, file.instructors);

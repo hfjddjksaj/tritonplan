@@ -550,6 +550,22 @@ describe('a file whose bytes are already here', () => {
     expect(row(first)!.instructors).toHaveLength(1);
   });
 
+  test.each<[string, GalleryState, string | null, GalleryState]>([
+    ['is hidden', 'hidden', null, 'converting'],
+    ['was refused by the owner', 'refused', null, 'converting'],
+    ['was refused as a copy of a blocked one', 'refused', 'taken_down', 'merged'],
+  ])('shown in this place, while one elsewhere %s', async (_, state, reason, expected) => {
+    const { deps, clock, created, put, stored, row } = setup();
+    const file = fileOf('pdf');
+    const elsewhere = await stored('held', file, { course: 'CSE 12' });
+    const shown = await stored('shown', file);
+    setState(deps.db, elsewhere, ['held'], state, { reason }, clock.t);
+    const id = await created({ instructors: ['Jane Doe', 'Amy Adams'] });
+    expect((await put(id, file)).status).toBe(200);
+    expect(row(id)!.state).toBe(expected);
+    expect(row(shown)!.instructors).toHaveLength(expected === 'merged' ? 2 : 1);
+  });
+
   test('taken down anywhere: refused, even when it is also shown in this place', async () => {
     const { created, put, stored, row, onDisk, print } = setup();
     const file = fileOf('pdf');

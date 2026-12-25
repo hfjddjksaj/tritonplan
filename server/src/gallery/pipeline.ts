@@ -15,7 +15,7 @@ import { sendDigest } from './owner-mail';
 import { betterOf, sameDocument, type Print } from './prints';
 import { enqueue, replacedInQueue } from './queue';
 import { claudeReview, PAGES_PER_SHEET, SHEET_BYTES_LIMIT, type Review, type ReviewResult } from './review';
-import { addInstructors, getFile, JOIN_TAKEN_AWAY, setState, type FileRow, type GalleryState } from './store';
+import { addInstructors, getFile, JOIN_TAKEN_AWAY, NO_BLOCKED_COPY, setState, type FileRow, type GalleryState } from './store';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -169,7 +169,10 @@ export function advance(db: Db, id: string, now: Date, by?: 'owner'): Leftovers 
   return [];
 }
 
-/** Shows a file, unless it is a near-copy of one that was taken away or of a better one. Also for one restored or moved. */
+/**
+ * Shows a file, unless it is a near-copy of one that was taken away or refused, or of a better one. Also for one
+ * restored or moved.
+ */
 export function publish(db: Db, id: string, now: Date, by?: 'owner'): Leftovers {
   const file = getFile(db, id);
   return file && PUBLISHABLE.includes(file.state) ? place(db, file, now, by) : [];
@@ -199,8 +202,9 @@ function place(db: Db, file: FileRow, now: Date, by?: 'owner'): Leftovers {
   if (!kept && twins.some((twin) => twin.state === 'blocked')) {
     return move(id, 'refused', { reason: 'taken_down', question: null }, 'all');
   }
-  if (by !== 'owner' && twins.some((twin) => twin.state === 'hidden')) {
-    setState(db, id, [state], 'held', { reason: 'like_hidden' }, now);
+  const like = (['hidden', 'refused'] as const).find((decided) => twins.some((twin) => twin.state === decided));
+  if (by !== 'owner' && like) {
+    setState(db, id, [state], 'held', { reason: `like_${like}` }, now);
     return [];
   }
 
@@ -233,15 +237,16 @@ interface Twin extends StoredPrint {
 }
 
 /**
- * The files with the same bytes or nearly the same text, the oldest first: taken away from anywhere, shown only in the
- * same place. One that was merged into a file taken away counts like it, unless that is the file asked about.
+ * The files with the same bytes or nearly the same text, the oldest first: taken away or refused by the owner from
+ * anywhere, shown only in the same place. One that was merged into a file taken away counts like it, unless that is the
+ * file asked about.
  */
 function twinsOf(db: Db, file: FileRow, mine: StoredPrint): Twin[] {
   const others = db
     .prepare(
       `SELECT f.id, COALESCE(m.state, f.state) AS state, f.title, f.doc_modified_at AS modifiedAt, p.sha256, p.words, p.shingles
        FROM gallery_files f JOIN gallery_prints p ON p.file_id = f.id ${JOIN_TAKEN_AWAY}
-       WHERE f.id <> ? AND m.id IS NOT ? AND (f.state IN ('blocked', 'hidden') OR m.id IS NOT NULL OR (
+       WHERE f.id <> ? AND m.id IS NOT ? AND ${NO_BLOCKED_COPY} AND (f.state IN ('blocked', 'hidden', 'refused') OR m.id IS NOT NULL OR (
          f.state = 'shown' AND f.course = ? AND f.quarter = ? AND f.kind = ?
          AND EXISTS (SELECT 1 FROM gallery_instructors WHERE file_id = f.id AND key IN (SELECT key FROM gallery_instructors WHERE file_id = ?))))
        ORDER BY f.created_at, f.rowid`,

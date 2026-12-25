@@ -80,6 +80,12 @@ export function getFile(db: Db, id: string): FileRow | null {
 export const JOIN_TAKEN_AWAY =
   "LEFT JOIN gallery_files m ON f.state = 'merged' AND m.id = f.merged_into AND m.state IN ('blocked', 'hidden')";
 
+/**
+ * SQL: leaves out a file `f` that was refused as a copy of a blocked one. It counts only through that one, which the
+ * owner may remove. Any other file that is `refused` was refused by the owner.
+ */
+export const NO_BLOCKED_COPY = "f.reason IS NOT 'taken_down'";
+
 // Column names go into the SQL text, so they come from this list and never from the object handed in.
 const SETTABLE = ['title', 'reason', 'question', 'merged_into', 'pages', 'doc_modified_at'] as const;
 
