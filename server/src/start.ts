@@ -1,10 +1,11 @@
-import { mkdirSync, statfsSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import type { Server } from 'node:http';
 import { serve, type ServerType } from '@hono/node-server';
 import { createApp, type Deps, type Mount } from './app';
 import { assertArgon2Available } from './auth/passwords';
 import { loadConfig } from './config';
 import { openDb } from './db/db';
+import { freeBytesAt } from './gallery/files';
 import { startGallery } from './gallery/pipeline';
 import { limitRequestTime, trackUploads } from './http/request-time';
 import { createConsoleMailer, createMemoryMailer, type Mailer } from './mail/mailer';
@@ -42,10 +43,7 @@ export function start(extra?: (deps: Deps) => Mount | undefined): Running {
 
   const { enabled, filesDir, queueDir } = config.gallery;
   if (enabled) for (const dir of [filesDir, queueDir]) mkdirSync(dir, { recursive: true });
-  const freeBytes = () => {
-    const disk = statfsSync(filesDir);
-    return disk.bavail * disk.bsize;
-  };
+  const freeBytes = () => freeBytesAt(filesDir);
 
   const deps: Deps = { db, config, mailer: buildMailer(), now: () => new Date(), fetch, freeBytes };
   const app = createApp(deps, extra?.(deps));

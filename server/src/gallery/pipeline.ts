@@ -76,13 +76,13 @@ async function requeueLost({ db, config, freeBytes, now }: Deps, stop?: AbortSig
       if (places.some((place) => existsSync(join(queueDir, place)))) continue;
       const original = files.original(id, ext);
       if (!existsSync(original)) {
-        setState(db, id, ['converting'], 'failed', { reason: 'broken' }, now());
-        files.drop(id, 'all');
+        if (setState(db, id, ['converting'], 'failed', { reason: 'broken' }, now())) files.drop(id, 'all');
         continue;
       }
-      if (freeBytes() - bytes < GALLERY_LIMITS.minFreeBytes) continue;
-      // Counts the two minutes anew, so a copy that fails is not tried again with every tick.
-      setState(db, id, ['converting'], 'converting', {}, now());
+      if (freeBytes() - bytes < GALLERY_LIMITS.minWorkingBytes) continue;
+      // Counts the two minutes anew, so a copy that fails is not tried again with every tick. No longer converting: the
+      // owner decided on it while the ones before it were copied.
+      if (!setState(db, id, ['converting'], 'converting', {}, now())) continue;
       await enqueue(queueDir, id, ext, original, stop);
     } catch (e) {
       stop?.throwIfAborted();
@@ -266,10 +266,11 @@ const shinglesOf = ({ shingles }: PrintRow) => shingles && new Uint32Array(new U
 
 /** Deletes what nobody has decided on for a month, and what a crash left behind. */
 export function sweep(deps: Deps, stop?: AbortSignal): Promise<void> {
-  const { db, config, now } = deps;
+  const { db, config, freeBytes, now } = deps;
   const files = galleryFiles(config.gallery.filesDir);
   const before = (ms: number) => new Date(now().getTime() - ms).toISOString();
   return untilStopped(stop, async () => {
+    if (freeBytes() < GALLERY_LIMITS.minWorkingBytes) console.error('Gallery: the disk is nearly full, so nothing is converted or taken in');
     // Questions whose uploaders have left since. The owner has a month from now.
     db.prepare("UPDATE gallery_files SET state = 'held', reason = 'unsure', updated_at = ? WHERE state = 'asking' AND uploader_id IS NULL").run(before(0));
     // Explicit files wait for the owner, who may have to report them.

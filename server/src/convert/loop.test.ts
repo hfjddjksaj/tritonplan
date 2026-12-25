@@ -1,6 +1,8 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { GALLERY_LIMITS } from '@triton/shared';
 import { afterEach, beforeEach, expect, test, vi, type MockInstance } from 'vitest';
 import { enqueue } from '../gallery/queue';
 import { Stopped, type Run } from './job';
@@ -15,6 +17,7 @@ beforeEach(() => {
   queue = mkdtempSync(join(tmpdir(), 'tp-loop-'));
   mkdirSync(join(queue, 'in'));
   stop = new AbortController();
+  free = GALLERY_LIMITS.minWorkingBytes;
   log = vi.spyOn(console, 'log').mockImplementation(() => {});
 });
 afterEach(async () => {
@@ -44,7 +47,8 @@ function pdfs() {
   };
   return { ran, run };
 }
-const start = (run: Run) => (loop = convertQueue(queue, run, stop.signal));
+let free = 0;
+const start = (run: Run) => (loop = convertQueue(queue, run, stop.signal, () => free));
 
 test('takes the files one at a time, the oldest first, and empties the queue', async () => {
   waiting(`${id(1)}.pdf`, 10);
@@ -57,6 +61,18 @@ test('takes the files one at a time, the oldest first, and empties the queue', a
   await vi.waitFor(() => expect(list('busy')).toEqual([]));
   expect(list('in')).toEqual([]);
   expect(list('out')).toEqual([id(1), id(2), id(3)]);
+});
+
+test('takes no file while the disk is nearly full, and looks again', async () => {
+  free = GALLERY_LIMITS.minWorkingBytes - 1;
+  waiting(`${id(1)}.pdf`);
+  const { ran, run } = pdfs();
+  start(run);
+  await vi.waitFor(() => expect(existsSync(join(queue, 'busy'))).toBe(true));
+  await sleep(100);
+  expect([ran, list('in'), list('busy')]).toEqual([[], [`${id(1)}.pdf`], []]);
+  free++;
+  await answered(1);
 });
 
 test('finds what the server queues later, also before there is an in/', async () => {
@@ -141,6 +157,6 @@ test('a result that cannot be written ends the converter, and the file stays in 
     writeFileSync(join(queue, 'out'), 'the disk is gone');
     return run(...call);
   };
-  await expect(convertQueue(queue, breaking, stop.signal)).rejects.toThrow();
+  await expect(convertQueue(queue, breaking, stop.signal, () => free)).rejects.toThrow();
   expect(list('busy')).toEqual([`${id(1)}.pdf`]);
 });

@@ -61,7 +61,10 @@ export const GALLERY_LIMITS: {
   maxPages: number;
   perDayFiles: number;
   perDayBytes: number;
+  /** Below this much free space no more uploads are taken. */
   minFreeBytes: number;
+  /** Below this, what has been uploaded is not worked on either: the accounts' database is on the same disk. */
+  minWorkingBytes: number;
   maxInstructors: 4;
   titleMax: 80;
 } = {
@@ -70,6 +73,7 @@ export const GALLERY_LIMITS: {
   perDayFiles: 60,
   perDayBytes: 6_000_000_000,
   minFreeBytes: 8_000_000_000,
+  minWorkingBytes: 4_000_000_000,
   maxInstructors: 4,
   titleMax: 80,
 };

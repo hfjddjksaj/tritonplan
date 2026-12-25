@@ -1,6 +1,8 @@
-import { chmod, lstat, mkdir, readdir, rename, rm } from 'node:fs/promises';
+import type { Dir } from 'node:fs';
+import { chmod, lstat, mkdir, opendir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { GALLERY_LIMITS } from '@triton/shared';
 import { answerCrashed, convertOne, Stopped, type QueuedFile, type Run } from './job';
 
 /** The names the server gives (gallery/queue.ts). Everything else in the queue is left alone. */
@@ -10,21 +12,22 @@ const LOOK_EVERY_MS = 1000;
 /**
  * Converts what the server puts in in/, one file at a time, until told to stop. A file stays in busy/ while it is
  * worked on, so one found there at the start is one the converter did not survive: it is answered and not tried
- * again. An error that is not about the file ends the converter, and leaves the file there too.
+ * again. An error that is not about the file ends the converter, and leaves the file there too. While the disk is nearly
+ * full nothing is taken: the server leaves the results where they are then, and they would fill the rest of it.
  */
-export async function convertQueue(queueDir: string, run: Run, stop: AbortSignal): Promise<void> {
+export async function convertQueue(queueDir: string, run: Run, stop: AbortSignal, freeBytes: () => number): Promise<void> {
   const [incoming, busy] = [join(queueDir, 'in'), join(queueDir, 'busy')];
   // The server is another user of the same group. The directories pass the group on to what is made in them (setgid).
   for (const dir of [busy, join(queueDir, 'out'), join(queueDir, 'work')]) {
     if (await mkdir(dir, { recursive: true })) await chmod(dir, 0o2770);
   }
-  for (const file of await filesIn(busy)) {
+  for await (const file of filesIn(busy)) {
     await answerCrashed(file, queueDir);
     await rm(file.path, { force: true });
   }
 
   while (!stop.aborted) {
-    const [next] = await filesIn(incoming);
+    const next = freeBytes() < GALLERY_LIMITS.minWorkingBytes ? undefined : await oldestIn(incoming);
     if (!next) {
       await sleep(LOOK_EVERY_MS, undefined, { signal: stop }).catch(() => {});
       continue;
@@ -47,19 +50,28 @@ export async function convertQueue(queueDir: string, run: Run, stop: AbortSignal
   }
 }
 
-/** The files the server queued in a directory, the oldest first. */
-async function filesIn(dir: string): Promise<QueuedFile[]> {
-  const found: (QueuedFile & { mtimeMs: number })[] = [];
-  const names = await readdir(dir).catch((e: NodeJS.ErrnoException) => {
-    if (e.code === 'ENOENT') return []; // the server makes in/ with the first upload
+async function oldestIn(dir: string): Promise<QueuedFile | undefined> {
+  let oldest: Found | undefined;
+  for await (const file of filesIn(dir)) if (!oldest || file.mtimeMs < oldest.mtimeMs) oldest = file;
+  return oldest;
+}
+
+type Found = QueuedFile & { mtimeMs: number };
+
+/** The files the server queued in a directory. One name at a time: a file that took a converter over can leave any number. */
+async function* filesIn(dir: string): AsyncGenerator<Found> {
+  let names: Dir;
+  try {
+    names = await opendir(dir);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return; // the server makes in/ with the first upload
     throw e;
-  });
-  for (const name of names) {
+  }
+  for await (const { name } of names) {
     const [, id, ext] = NAME_RE.exec(name) ?? [];
     if (!id || !ext) continue;
     const path = join(dir, name);
     const stat = await lstat(path).catch(() => null);
-    if (stat?.isFile()) found.push({ id, ext, path, mtimeMs: stat.mtimeMs });
+    if (stat?.isFile()) yield { id, ext, path, mtimeMs: stat.mtimeMs };
   }
-  return found.sort((a, b) => a.mtimeMs - b.mtimeMs);
 }

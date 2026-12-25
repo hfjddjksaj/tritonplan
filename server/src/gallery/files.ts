@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync, statfsSync } from 'node:fs';
 import { join } from 'node:path';
 
 const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -10,6 +10,12 @@ export const isFileId = (id: string): boolean => ID_RE.test(id);
 export function extensionOf(fileName: string): string | null {
   const ext = fileName.slice(fileName.lastIndexOf('.') + 1).toLowerCase();
   return fileName.includes('.') && EXTENSIONS.includes(ext) ? ext : null;
+}
+
+/** Free space on the disk that holds a directory. */
+export function freeBytesAt(dir: string): number {
+  const disk = statfsSync(dir);
+  return disk.bavail * disk.bsize;
 }
 
 /** Where each gallery file lives. Every path is built from a checked id; nothing from a request reaches a path. */

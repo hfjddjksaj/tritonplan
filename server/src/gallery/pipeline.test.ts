@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setImmediate as nextTurn } from 'node:timers/promises';
@@ -301,15 +301,44 @@ describe('a result the converter would not write (Review Focus 3)', () => {
     let lists = 0;
     watch.fs = (name) => {
       // The first list is of out/ itself, the second of what is in the result.
-      if (name !== 'readdir' || ++lists !== 2) return;
+      if (name !== 'opendir' || ++lists !== 2) return;
       renameSync(join(queueDir, 'out', id), join(dir, 'moved'));
       symlinkSync(accounts, join(queueDir, 'out', id));
     };
-    await tick(deps, pass());
-    await tick(deps, pass());
+    await sweep(deps);
+    await sweep(deps);
     expect(lists).toBeGreaterThan(1);
     expect(readdirSync(accounts)).toEqual(['tritonplan.db']);
     expect(queue('out')).toEqual([]);
+  });
+
+  test('however many names the converter leaves, none of its directories is read whole, and a tick reads only what it waits for', async () => {
+    const { deps, queueDir, filesDir, arrive, converted, outcome, queue } = setup();
+    for (let n = 0; n < 50; n++) writeFileSync(join(queueDir, 'out', `junk ${n}`), '');
+    const id = arrive();
+    // Far more than a result has: what a tick does not get to is left to the sweep.
+    converted(id, { files: Object.fromEntries(Array.from({ length: 1100 }, (_, n) => [`junk ${n}`, ''])) });
+    const listed: [string, string][] = [];
+    watch.fs = (name, path) => void (['readdir', 'opendir'].includes(name) && listed.push([name, path]));
+    await tick(deps, pass());
+    expect(outcome(id)).toEqual(['shown', null]);
+    expect(listed).toHaveLength(1);
+    expect(listed[0]![0]).toBe('opendir');
+    expect(readdirSync(join(queueDir, 'out', id)).length).toBeGreaterThan(50);
+
+    await sweep(deps);
+    expect(listed.filter(([name]) => name === 'readdir')).toEqual([['readdir', filesDir]]);
+    expect(queue('out')).toHaveLength(50);
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  test('leftovers that cannot be deleted make one line together', async () => {
+    const { deps, queueDir, queue } = setup();
+    for (const n of [1, 2, 3]) mkdirSync(join(queueDir, 'out', `1b4e28ba-2fa1-41d2-883f-00000000000${n}`, 'a directory'), { recursive: true });
+    await sweep(deps);
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(error.mock.calls[0]![0]).toContain('3 ');
+    expect(queue('out')).toHaveLength(3);
   });
 
   posixOnly.each([
@@ -372,6 +401,80 @@ describe('a result the converter would not write (Review Focus 3)', () => {
     expect(readdirSync(elsewhere, { recursive: true }).sort()).toEqual(before);
     if (name !== 'in') expect(queue('in')).toEqual([]);
     if (name !== 'out') expect(queue('out')).toEqual([finished]);
+  });
+});
+
+describe('room on the disk', () => {
+  const FLOOR = GALLERY_LIMITS.minWorkingBytes;
+  /** Pages of zeros after the signature, which take no room where the file system can leave holes. */
+  const pagesOf = (out: string, count: number, bytes: number) => {
+    for (let n = 1; n <= count; n++) truncateSync(join(out, `p-${String(n).padStart(4, '0')}.jpg`), bytes);
+  };
+
+  test('pages of 200 MB together are taken, a byte more is too heavy, and that is known before anything is copied', async () => {
+    const { deps, queueDir, arrive, converted, outcome, onDisk, queue } = setup();
+    const [full, over] = [arrive(), arrive({ quarter: 'WI25' })];
+    converted(full, { pages: 20 });
+    pagesOf(join(queueDir, 'out', full), 20, 10_000_000);
+    await tick(deps, pass());
+    expect(outcome(full)).toEqual(['shown', null]);
+
+    converted(over, { pages: 21 });
+    pagesOf(join(queueDir, 'out', over), 20, 10_000_000);
+    truncateSync(join(queueDir, 'out', over, 'p-0021.jpg'), 1);
+    const opened: string[] = [];
+    watch.fs = (name, path) => void (name === 'open' && path.endsWith('.jpg') && opened.push(path));
+    await tick(deps, pass());
+    expect(outcome(over)).toEqual(['failed', 'too_heavy']);
+    expect(opened).toEqual([]);
+    expect([onDisk(over), queue('out')]).toEqual([null, []]);
+  });
+
+  test('pages that grow after they were weighed are too heavy as well', async () => {
+    const { deps, queueDir, files, arrive, converted, outcome, onDisk } = setup();
+    const id = arrive();
+    converted(id, { pages: 21 });
+    watch.fs = (name, path) => void (name === 'open' && path === files.page(id, 1) && pagesOf(join(queueDir, 'out', id), 21, 10_000_000));
+    await tick(deps, pass());
+    expect(outcome(id)).toEqual(['failed', 'too_heavy']);
+    expect(onDisk(id)).toBeNull();
+  });
+
+  test('with less than 4 GB free, results stay in out/ and nothing is queued again, while reviews go on', async () => {
+    let free = FLOOR;
+    const { deps, clock, arrive, converted, outcome, queue } = setup({ freeBytes: () => free });
+    const [checking, finished, lost] = [arrive(), arrive({ quarter: 'WI25' }), arrive({ quarter: 'SP25' })];
+    converted(checking);
+    let reviews = 0;
+    await tick(deps, async () => {
+      reviews++;
+      free = FLOOR - 1;
+      converted(finished);
+      clock.t = new Date(clock.t.getTime() + HOUR);
+      return { pass: true };
+    });
+    await tick(deps, pass());
+    expect(reviews).toBe(1);
+    expect([checking, finished, lost].map((id) => outcome(id)[0])).toEqual(['shown', 'converting', 'converting']);
+    expect([queue('out'), queue('in')]).toEqual([[finished], []]);
+    expect(error).not.toHaveBeenCalled();
+    await sweep(deps);
+    expect(error.mock.calls.flat()).toEqual([expect.stringContaining('disk')]);
+    expect(queue('out')).toEqual([finished]);
+
+    free = FLOOR + 1000; // the lost one is 1000 bytes
+    await tick(deps, pass());
+    expect(outcome(finished)).toEqual(['shown', null]);
+    expect(queue('in')).toEqual([`${lost}.pdf`]);
+  });
+
+  test('it is looked at before each result', async () => {
+    let free = FLOOR;
+    const { deps, arrive, converted, outcome } = setup({ freeBytes: () => free-- });
+    const [first, second] = [arrive(), arrive({ quarter: 'WI25' })];
+    for (const id of [first, second]) converted(id);
+    await tick(deps, pass());
+    expect([outcome(first)[0], outcome(second)[0]]).toEqual(['shown', 'converting']);
   });
 });
 
@@ -838,7 +941,7 @@ describe('after a restart', () => {
   });
 
   test('without room on the disk it waits', async () => {
-    let free = GALLERY_LIMITS.minFreeBytes + 999;
+    let free = GALLERY_LIMITS.minWorkingBytes + 999;
     const { deps, clock, arrive, outcome, queue } = setup({ freeBytes: () => free });
     const id = arrive();
     later(clock, HOUR);
@@ -874,6 +977,22 @@ describe('after a restart', () => {
     expect(onDisk(id)).toBeNull();
   });
 
+  test('a file that was decided on while others were queued keeps what it has', async () => {
+    const { deps, clock, files, arrive, to, outcome, onDisk, queue } = setup();
+    const [first, second, third] = [arrive(), arrive({ quarter: 'WI25' }), arrive({ quarter: 'SP25' })];
+    rmSync(files.original(second, 'pdf'));
+    mkdirSync(files.pagesDir(second));
+    later(clock, HOUR);
+    watch.fs = (name, path) => {
+      if (name !== 'rename' || !path.includes(first)) return;
+      to(second, 'shown');
+      to(third, 'blocked');
+    };
+    await tick(deps, pass());
+    expect([outcome(second), onDisk(second)]).toEqual([['shown', null], ['pages']]);
+    expect([outcome(third)[0], queue('in')]).toEqual(['blocked', [`${first}.pdf`]]);
+  });
+
   test('an import cut short is done again and ends the same', async () => {
     const { deps, files, arrive, converted, outcome } = setup();
     const id = arrive();
@@ -892,7 +1011,7 @@ describe('after a restart', () => {
     const shown = await add();
     converted(shown);
     converted('1b4e28ba-2fa1-41d2-883f-0016d3cca427');
-    await tick(deps, pass());
+    await sweep(deps);
     expect(queue('out')).toEqual([]);
     expect([outcome(shown), onDisk(shown)]).toEqual([['shown', null], ['pages']]);
   });
@@ -1086,6 +1205,7 @@ describe('stopping', () => {
       stopped = await stopAt(n, deps, (stop) => tick(deps, pass(), stop));
       seen.add(outcome(id)[0]!);
       await tick(deps, pass());
+      await sweep(deps); // for a result that was stored and not deleted yet
       expect(outcome(id)).toEqual(['shown', null]);
       expect([onDisk(id), readdirSync(files.pagesDir(id)).length, queue('out')]).toEqual([['pages'], 2, []]);
     }

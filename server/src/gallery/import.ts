@@ -1,8 +1,8 @@
 // Takes what the converter made of a file into the gallery. The converter opens strangers' files and may have been
 // taken over by one, so nothing in out/ is trusted: not what kind of file is there, nor its size, nor what it says.
 
-import { constants } from 'node:fs';
-import { lstat, mkdir, open, readdir, rm, rmdir, unlink, writeFile, type FileHandle } from 'node:fs/promises';
+import { constants, lstatSync } from 'node:fs';
+import { lstat, mkdir, open, opendir, rm, rmdir, unlink, writeFile, type FileHandle } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { z } from 'zod';
 import { GALLERY_LIMITS } from '@triton/shared';
@@ -13,16 +13,20 @@ import { galleryFiles, isFileId } from './files';
 import { knownCourses } from './known-courses';
 import { findMismatch } from './mismatch';
 import { printOf } from './prints';
-import { enter, type Entered } from './queue';
+import { enter, ignoreMissing, type Entered } from './queue';
 import { PAGES_PER_SHEET } from './review';
 import { getFile, setState } from './store';
 
 const HOUR = 3_600_000;
 const PAGE_BYTES = 10_000_000;
+/** Of all pages of one file together. They stay for as long as the file does. */
+const PAGES_BYTES = 200_000_000;
 const SHEET_BYTES = 3_000_000;
 const RESULT_BYTES = 10_000;
 /** Of the text, which has no limit of its own. Comparing more would hold up every other request. */
 const TEXT_BYTES = 1_000_000;
+/** More than twice the names in the largest result. */
+const RESULT_NAMES = 1000;
 const JPEG = Buffer.from([0xff, 0xd8, 0xff]);
 
 const REASONS = ['locked', 'broken', 'too_many_pages', 'too_heavy', 'too_slow'] as const satisfies FailReason[];
@@ -44,22 +48,56 @@ export function logFailure(what: string, e: unknown): void {
   console.error(`Gallery: ${what} failed: ${kind}`);
 }
 
-/** Takes in every finished conversion and deletes the results nobody waits for. What fails has its turn again next time. */
+/** Takes in every conversion that has finished, the oldest file first. What fails has its turn again next time. */
 export const importFinished = (deps: Deps, stop?: AbortSignal): Promise<void> =>
-  eachInOut(deps, stop, async (path, name) => {
-    if (isFileId(name)) await importResult(deps, name, path, stop);
+  insideOut(deps, stop, async (out) => {
+    // Asked for by name. What else the converter put there could be a million names, and is no concern of this.
+    const waiting = deps.db.prepare("SELECT id FROM gallery_files WHERE state = 'converting' ORDER BY created_at, rowid").all() as { id: string }[];
+    for (const { id } of waiting) {
+      const from = join(out, id);
+      if (!lstatSync(from, { throwIfNoEntry: false })) continue;
+      if (deps.freeBytes() < GALLERY_LIMITS.minWorkingBytes) return;
+      try {
+        await importResult(deps, id, from, stop);
+      } catch (e) {
+        stop?.throwIfAborted();
+        logFailure(id, e);
+      }
+      stop?.throwIfAborted();
+    }
   });
 
-/** Clears out/ of what a conversion cut short leaves there, .<id>.tmp. None takes an hour. Any other name is not ours to delete. */
+/**
+ * Clears out/ of results nobody waits for, <id>, and of what a conversion cut short leaves there, .<id>.tmp; none takes
+ * an hour. Any other name is not ours to delete. One name at a time, as there can be any number.
+ */
 export const clearOut = (deps: Deps, stop?: AbortSignal): Promise<void> =>
-  eachInOut(deps, stop, async (path, name) => {
-    if (!(name.startsWith('.') && name.endsWith('.tmp') && isFileId(name.slice(1, -4)))) return;
-    const { mtimeMs } = await lstat(path);
-    stop?.throwIfAborted();
-    if (deps.now().getTime() - mtimeMs > HOUR) await remove(path, stop);
+  insideOut(deps, stop, async (out) => {
+    let failed = 0;
+    let why: unknown;
+    for await (const { name } of await opendir(out)) {
+      stop?.throwIfAborted();
+      const path = join(out, name);
+      try {
+        if (isFileId(name)) {
+          if (getFile(deps.db, name)?.state === 'converting') continue;
+        } else {
+          if (!(name.startsWith('.') && name.endsWith('.tmp') && isFileId(name.slice(1, -4)))) continue;
+          const { mtimeMs } = await lstat(path);
+          stop?.throwIfAborted();
+          if (deps.now().getTime() - mtimeMs <= HOUR) continue;
+        }
+        await remove(path, Infinity, stop);
+      } catch (e) {
+        failed++;
+        why = e;
+      }
+      stop?.throwIfAborted();
+    }
+    if (failed) logFailure(`clearing out/ of ${failed} entries`, why);
   });
 
-async function eachInOut(deps: Deps, stop: AbortSignal | undefined, act: (path: string, name: string) => Promise<void>): Promise<void> {
+async function insideOut(deps: Deps, stop: AbortSignal | undefined, work: (out: string) => Promise<void>): Promise<void> {
   let out: Entered;
   try {
     out = await enter(join(deps.config.gallery.queueDir, 'out'));
@@ -69,15 +107,7 @@ async function eachInOut(deps: Deps, stop: AbortSignal | undefined, act: (path: 
   }
   try {
     stop?.throwIfAborted();
-    for (const name of await readdir(out.path)) {
-      stop?.throwIfAborted();
-      try {
-        await act(join(out.path, name), name);
-      } catch (e) {
-        stop?.throwIfAborted();
-        logFailure(isFileId(name) ? name : 'clearing out/', e);
-      }
-    }
+    await work(out.path);
   } finally {
     await out.close();
   }
@@ -96,7 +126,7 @@ async function importResult(deps: Deps, id: string, from: string, stop?: AbortSi
     stop?.throwIfAborted();
   }
   // Only now: until the state is stored, a crash means that the import is done again.
-  await remove(from, stop);
+  await remove(from, RESULT_NAMES, stop);
 }
 
 /** Copies a result, then stores what is known of the file with its move to `checking`. */
@@ -110,17 +140,25 @@ async function take(deps: Deps, id: string, from: string, stop?: AbortSignal): P
   try {
     stop?.throwIfAborted();
     const result = await readResult(join(dir.path, 'result.json'), stop);
+    const pages = Array.from({ length: result.pages }, (_, i) => files.page(id, i + 1));
+    // The converter and the gallery give a page the same name.
+    const source = (to: string) => join(dir.path, basename(to));
+    const weight = pages.reduce((sum, page) => sum + (lstatSync(source(page), { throwIfNoEntry: false })?.size ?? 0), 0);
+    if (weight > PAGES_BYTES) throw new NoPages('too_heavy');
     for (const made of [files.pagesDir(id), files.sheetsDir(id)]) {
       await rm(made, { recursive: true, force: true }); // an import cut short may have left some
       stop?.throwIfAborted();
       await mkdir(made, { recursive: true });
       stop?.throwIfAborted();
     }
-    // The converter and the gallery give a page the same name.
+    let copied = 0;
     const copy = (to: string, limit: number) =>
-      withFile(join(dir.path, basename(to)), limit, stop, (file) => copyJpeg(file, to, limit, buffer, stop));
-    for (let n = 1; n <= result.pages; n++) {
-      if (!(await copy(files.page(id, n), PAGE_BYTES))) throw new NoPages('broken');
+      withFile(source(to), limit, stop, async (file) => {
+        copied += await copyJpeg(file, to, limit, buffer, stop);
+      });
+    for (const page of pages) {
+      if (!(await copy(page, PAGE_BYTES))) throw new NoPages('broken');
+      if (copied > PAGES_BYTES) throw new NoPages('too_heavy'); // they have grown since they were weighed
       stop?.throwIfAborted();
     }
     for (let n = 1; n <= Math.ceil(result.pages / PAGES_PER_SHEET); n++) {
@@ -173,8 +211,8 @@ async function readResult(path: string, stop?: AbortSignal): Promise<{ pages: nu
   return { pages: result.pages, modifiedAt: Number.isNaN(modified.getTime()) ? null : modified.toISOString() };
 }
 
-/** Copies from the open file, so that what was checked is what is stored. */
-async function copyJpeg(from: FileHandle, to: string, limit: number, buffer: Buffer, stop?: AbortSignal): Promise<void> {
+/** Copies from the open file, so that what was checked is what is stored. Returns how much it was. */
+async function copyJpeg(from: FileHandle, to: string, limit: number, buffer: Buffer, stop?: AbortSignal): Promise<number> {
   const target = await open(to, 'w');
   try {
     let size = 0;
@@ -182,7 +220,7 @@ async function copyJpeg(from: FileHandle, to: string, limit: number, buffer: Buf
       stop?.throwIfAborted();
       const chunk = await fill(buffer, from, stop);
       if (size === 0 && !chunk.subarray(0, JPEG.length).equals(JPEG)) throw new NoPages('broken');
-      if (chunk.length === 0) return;
+      if (chunk.length === 0) return size;
       size += chunk.length;
       if (size > limit) throw new NoPages('broken'); // it has grown since it was opened
       await target.writeFile(chunk);
@@ -236,27 +274,34 @@ async function withFile(
   }
 }
 
-/** Deletes an entry of out/. What the converter makes there is flat, so a directory inside it is an error and stays. */
-async function remove(path: string, stop?: AbortSignal): Promise<void> {
+/**
+ * Deletes an entry of out/, or of a directory there that holds more than `most` names only as many: the sweep goes on.
+ * What the converter makes there is flat, so a directory inside it is an error and stays.
+ */
+async function remove(path: string, most: number, stop?: AbortSignal): Promise<void> {
   let dir: Entered;
   try {
     dir = await enter(path);
   } catch (e) {
     stop?.throwIfAborted();
+    if (codeOf(e) === 'ENOENT') return;
     if (!isNoDirectory(e)) throw e;
-    return unlink(path); // of a link, the link itself
+    return unlink(path).catch(ignoreMissing); // of a link, the link itself
   }
   try {
     stop?.throwIfAborted();
-    for (const name of await readdir(dir.path)) {
+    let left = most;
+    for await (const { name } of await opendir(dir.path)) {
       stop?.throwIfAborted();
-      await unlink(join(dir.path, name));
+      if (left-- === 0) return;
+      await unlink(join(dir.path, name)).catch(ignoreMissing); // a tick and a sweep can meet here
+      stop?.throwIfAborted();
     }
   } finally {
     await dir.close();
   }
   stop?.throwIfAborted();
-  await rmdir(path);
+  await rmdir(path).catch(ignoreMissing);
 }
 
 const codeOf = (e: unknown) => (e as NodeJS.ErrnoException).code;
