@@ -110,6 +110,29 @@ function withChunk(chunk: string | Buffer, { type = `${OFFICE}/officeDocument/20
   ]);
 }
 
+/** A deck of one slide with four pictures in a row: the still of a video, the one of a sound, a GIF and a TIFF. */
+function withMedia(parts: Record<'red.png' | 'moving.gif' | 'blue.tiff' | 'video.mp4' | 'sound.mp3', Buffer>) {
+  const relationships = `${OFFICE}/officeDocument/2006/relationships`;
+  const part = (name: string, xml: string) => ({ name, data: Buffer.from(`<?xml version="1.0"?>${xml}`) });
+  const links = (...all: [id: string, type: string, target: string][]) =>
+    `<Relationships xmlns="${OFFICE}/package/2006/relationships">${all.map(([id, type, target]) => `<Relationship Id="${id}" Type="${type.includes(':') ? type : `${relationships}/${type}`}" Target="${target}"/>`).join('')}</Relationships>`;
+  const embedded = 'http://schemas.microsoft.com/office/2007/relationships/media';
+  const plays = (kind: string, id: string) => `<a:${kind}File r:link="${id}"/><p:extLst><p:ext uri="{DAA4B4D4-6D71-4841-9C94-3DE7FCFB9230}"><p14:media xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" r:embed="${id}e"/></p:ext></p:extLst>`;
+  const picture = (n: number, id: string, more = '') => `<p:pic><p:nvPicPr><p:cNvPr id="${n + 2}" name="${id}"/><p:cNvPicPr/><p:nvPr>${more}</p:nvPr></p:nvPicPr><p:blipFill><a:blip r:embed="${id}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="${n * 2_000_000}" y="0"/><a:ext cx="2000000" cy="6858000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`;
+  const types = { rels: 'application/vnd.openxmlformats-package.relationships+xml', png: 'image/png', gif: 'image/gif', tiff: 'image/tiff', mp4: 'video/mp4', mp3: 'audio/mpeg' };
+  const presentation = 'application/vnd.openxmlformats-officedocument.presentationml';
+  const spaces = `xmlns:p="${OFFICE}/presentationml/2006/main" xmlns:a="${OFFICE}/drawingml/2006/main" xmlns:r="${relationships}"`;
+  return withEntries(Buffer.concat([Buffer.from('PK\x05\x06'), Buffer.alloc(18)]), [
+    part('[Content_Types].xml', `<Types xmlns="${OFFICE}/package/2006/content-types">${Object.entries(types).map(([ext, type]) => `<Default Extension="${ext}" ContentType="${type}"/>`).join('')}<Override PartName="/ppt/presentation.xml" ContentType="${presentation}.presentation.main+xml"/><Override PartName="/ppt/slides/slide1.xml" ContentType="${presentation}.slide+xml"/></Types>`),
+    part('_rels/.rels', links(['p', 'officeDocument', 'ppt/presentation.xml'])),
+    part('ppt/_rels/presentation.xml.rels', links(['s', 'slide', 'slides/slide1.xml'])),
+    part('ppt/presentation.xml', `<p:presentation ${spaces}><p:sldIdLst><p:sldId id="256" r:id="s"/></p:sldIdLst><p:sldSz cx="8000000" cy="6858000"/><p:notesSz cx="6858000" cy="9144000"/></p:presentation>`),
+    part('ppt/slides/_rels/slide1.xml.rels', links(['red', 'image', '../media/red.png'], ['gif', 'image', '../media/moving.gif'], ['tiff', 'image', '../media/blue.tiff'], ['v', 'video', '../media/video.mp4'], ['ve', embedded, '../media/video.mp4'], ['a', 'audio', '../media/sound.mp3'], ['ae', embedded, '../media/sound.mp3'])),
+    part('ppt/slides/slide1.xml', `<p:sld ${spaces}><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>${picture(0, 'red', plays('video', 'v'))}${picture(1, 'red', plays('audio', 'a'))}${picture(2, 'gif')}${picture(3, 'tiff')}</p:spTree></p:cSld></p:sld>`),
+    ...Object.entries(parts).map(([name, data]) => ({ name: `ppt/media/${name}`, data })),
+  ]);
+}
+
 describe.skipIf(!installed)('with the real tools (runs only where soffice and pdftocairo are installed)', { timeout: 60_000 }, () => {
   test.each([
     ['syllabus.pdf', 2, 'MARI 118: Tides and Shallow Seas', '2026-09-18T16:30:00.000Z'],
@@ -288,6 +311,24 @@ describe.skipIf(!installed)('with the real tools (runs only where soffice and pd
       expect(spawnSync('pdfinfo', [pdf]).stdout.toString()).toContain(`\nPages:           ${result().pages}\n`);
     }
     expect(text()).toContain('Reading a Tide Table');
+  });
+
+  test('a deck with a video, a sound, an animated GIF and a TIFF shows the stills of all four', async () => {
+    const drawn = (name: string, ...colours: string[]) => {
+      expect(spawnSync('convert', ['-delay', '10', '-size', '2000x2000', ...colours.map((c) => `xc:${c}`), join(queue, name)]).status).toBe(0);
+      return readFileSync(join(queue, name));
+    };
+    await convert('pptx', withMedia({
+      'red.png': drawn('red.png', 'red'),
+      'moving.gif': drawn('moving.gif', 'lime', 'black', 'black'),
+      'blue.tiff': drawn('blue.tiff', 'blue'),
+      'video.mp4': Buffer.concat([Buffer.from('\0\0\0\x18ftypmp42\0\0\0\0mp42isom'), Buffer.alloc(100_000, 1)]),
+      'sound.mp3': Buffer.concat([Buffer.from('ID3\x03\0\0\0\0\0\0'), Buffer.alloc(100_000, 1)]),
+    }));
+    expect(result()).toMatchObject({ ok: true, pages: 1 });
+    const rgb = (x: number) => `${['r', 'g', 'b'].map((c) => `%[fx:round(p{${x},800}.${c})]`).join('')} `;
+    const colours = spawnSync('convert', [out('p-0001.jpg'), '-format', [250, 750, 1250, 1750].map(rgb).join(''), 'info:']);
+    expect(colours.stdout.toString()).toBe('100 100 010 001 '); // red, red, green, blue
   });
 
   test('a chart is drawn: no setting against active content takes it away', async () => {

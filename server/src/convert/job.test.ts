@@ -52,7 +52,7 @@ function tools({ pages = 2, tree = DECK as Record<string, string | Buffer> } = {
       const dir = args[args.indexOf('-d') + 1]!;
       for (const [name, content] of Object.entries(tree)) put(join(dir, name), content);
     },
-    mogrify: (args) => put(join(args[args.indexOf('-path') + 1]!, basename(args.at(-1)!)), 'shrunk'),
+    mogrify: (args) => put(join(args[args.indexOf('-path') + 1]!, basename(args.at(-1)!).replace('[0]', '')), 'shrunk'),
     zip: (args, { cwd }) => put(args.at(-2)!, JSON.stringify(readdirSync(cwd, { recursive: true }))),
     soffice: (args) => put(join(args[args.indexOf('--outdir') + 1]!, `${ID}.pdf`), '%PDF-1.7'),
     pdfinfo: () => ({ stdout: `Title:           x\nPages:           ${pages}\nEncrypted:       no\n` }),
@@ -174,7 +174,76 @@ describe('the steps', () => {
     await convert('pptx', run);
     expect(most).toBe(2);
     expect(names).toHaveLength(7);
-    for (const name of names) expect(basename(name)).toMatch(/^\d+\.jpg$/);
+    for (const name of names) expect(basename(name)).toMatch(/^\d+\.jpg\[0\]$/);
+  });
+
+  /** Converts a deck of the given parts and returns those that are in it when it is packed again. */
+  const packed = async (tree: Record<string, string | Buffer>, over: Record<string, Tool> = {}) => {
+    const found: Record<string, string> = {};
+    const { run, calls } = fake({
+      ...over,
+      zip: (args, { cwd }) => {
+        for (const name of Object.keys(tree)) if (existsSync(join(cwd, name))) found[name] = readFileSync(join(cwd, name), 'latin1');
+        put(args.at(-2)!, 'zip');
+      },
+    }, tools({ tree }));
+    await convert('pptx', run);
+    expect(result().ok).toBe(true);
+    return { found, calls };
+  };
+
+  test('of a GIF and a TIFF the first picture is shrunk, in the format they had', async () => {
+    const tree = {
+      'ppt/media/a.gif': 'GIF89a and many frames',
+      'ppt/media/b.GIF': 'GIF87a',
+      'ppt/media/c.tif': 'II*\0 little',
+      'ppt/media/d.tiff': 'MM\0* big',
+      'ppt/media/e.tiff': 'MM\0+ over 4 GB',
+      'ppt/media/f.png': 'GIF89a by another name',
+    };
+    const { found, calls } = await packed(tree);
+    expect(Object.values(found)).toEqual(Array(6).fill('shrunk'));
+    const read = calls.filter((c) => c.cmd === 'mogrify').map((c) => basename(c.args.at(-1)!));
+    expect(read.map((name) => name.replace(/^\d+/, '')).sort()).toEqual([...Array(3).fill('.gif[0]'), ...Array(3).fill('.tiff[0]')]);
+  });
+
+  test('sound and video never reach LibreOffice, whatever they are called and wherever they are', async () => {
+    const mp3 = Buffer.from([0xff, 0xfb, 0x90, 0x64, 1, 2, 3]);
+    const transport = Buffer.alloc(188 * 3, 'x');
+    for (const at of [0, 188, 376]) transport[at] = 0x47;
+    const gone = {
+      'ppt/media/a.mp4': '\0\0\0\x18ftypmp42',
+      'ppt/media/a.mov': '\0\0\0\x14ftypqt  ',
+      'ppt/media/a.m4a': '\0\0\0\x20ftypM4A ',
+      'ppt/media/b.mov': '\0\0\x0b\x18moov\0\0\0lmvhd',
+      'ppt/media/c.mov': Buffer.from('0d72a1f06d646174', 'hex'), // mdat
+      'ppt/media/d.mov': '\0\0\0\x08wide\0\0\0\0mdat',
+      'ppt/media/a.avi': 'RIFF\0\0\0\0AVI LIST',
+      'ppt/media/a.wav': 'RIFF\0\0\0\0WAVEfmt ',
+      'ppt/media/a.wmv': Buffer.from('3026b2758e66cf11a6d900aa0062ce6c', 'hex'),
+      'ppt/media/a.mp3': mp3,
+      'ppt/media/b.mp3': 'ID3\x03\0\0\0\0\0\0',
+      'ppt/media/a.webm': Buffer.from('1a45dfa3010000', 'hex'),
+      'ppt/media/a.mpg': Buffer.from('000001ba44', 'hex'),
+      'ppt/media/b.mpg': Buffer.from('000001b314', 'hex'),
+      'ppt/media/a.ts': transport,
+      'ppt/media/picture.jpeg': mp3,
+      'elsewhere/a.xml': '\0\0\0\x18ftypisom',
+    };
+    const kept = {
+      'ppt/presentation.xml': '<?xml version="1.0"?><p:presentation/>',
+      'ppt/media/a.heic': '\0\0\0\x18ftypheic',
+      'ppt/media/a.avif': '\0\0\0\x1cftypavif',
+      'ppt/media/a.webp': 'RIFF\0\0\0\0WEBPVP8 ',
+      'ppt/media/a.emf': Buffer.from('010000006c0000002b0100007a00000020454d46', 'hex'),
+      'ppt/media/a.gif': `GIF89a${'G'.repeat(600)}`,
+      'ppt/media/a.jpeg': JPEG,
+      'ppt/embeddings/a.bin': Buffer.from('d0cf11e0a1b11ae1', 'hex'),
+      'ppt/embeddings/note.txt': 'The free lunch',
+      'ppt/embeddings/utf16.txt': Buffer.from('\ufefftext', 'utf16le'),
+    };
+    const { found } = await packed({ ...gone, ...kept });
+    expect(Object.keys(found)).toEqual(Object.keys(kept));
   });
 
   test('a picture that does not shrink stays as it is', async () => {
@@ -408,7 +477,7 @@ describe('a document inside the document (altChunk) does not reach LibreOffice',
   });
 
   test('what is not XML stays as it is', async () => {
-    const tree = { 'word/embeddings/a.bin': Buffer.from('d0cf11e0a1b11ae1003c616c744368756e6b3e', 'hex'), 'word/media/clip.mp4': '\0\0\0 ftyp<altChunk>', 'word/empty.bin': '' };
+    const tree = { 'word/embeddings/a.bin': Buffer.from('d0cf11e0a1b11ae1003c616c744368756e6b3e', 'hex'), 'word/media/a.wdp': '\0\0\0 other<altChunk>', 'word/empty.bin': '' };
     expect(await packed(tree)).toEqual(Object.fromEntries(Object.entries(tree).map(([name, content]) => [name, Buffer.from(content)])));
   });
 });

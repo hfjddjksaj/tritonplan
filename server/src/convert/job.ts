@@ -34,6 +34,8 @@ const MAX_ENTRIES = 5000;
 const MAX_DIRECTORIES = 20_000;
 const PAGES_PER_SHEET = 12;
 const PICTURES_AT_ONCE = 2;
+/** The pictures that are shrunk, by how they start. Each stays in its format, which the document names. */
+const PICTURES = { jpg: /^\xff\xd8\xff/, png: /^\x89PNG\r\n\x1a\n/, gif: /^GIF8[79]a/, tiff: /^(II[*+]\0|MM\0[*+])/ };
 const MAGICK_LIMITS = ['-limit', 'memory', '256MiB', '-limit', 'map', '256MiB'];
 
 /**
@@ -122,7 +124,7 @@ async function convert({ id, ext, path }: QueuedFile, work: string, out: string,
   if (ext === 'docx' || ext === 'pptx') {
     const tree = join(work, 'tree');
     await unpack(path, tree, step);
-    const files = await tidy(Buffer.from(tree), timeLeft); // before anything in it is opened
+    const files = await removeRecordings(await tidy(Buffer.from(tree), timeLeft)); // before anything in it is opened
     modifiedAt = await modifiedInside(tree);
     await shrinkPictures(files, tree, work, tool);
     await cleanXml(files, work, timeLeft);
@@ -218,9 +220,35 @@ async function tidy(dir: Buffer, check: () => void = () => {}): Promise<Buffer[]
   return files;
 }
 
+/** How sound and video files start: MP4 and QuickTime, AVI and WAV, AIFF, Windows Media, MP3, Matroska, Ogg, MPEG. */
+const RECORDING = new RegExp(
+  [
+    '[^]{4}(ftyp(?!hei|hev|mif1|msf1|avif|avis)|moov|mdat)', // the exceptions are pictures
+    '\\0\\0[^]{2}(wide|free|skip|pnot)',
+    'RIFF[^]{4}(AVI |WAVE)',
+    'FORM[^]{4}AIF[FC]',
+    '\\x30\\x26\\xb2\\x75\\x8e\\x66\\xcf\\x11',
+    'ID3|\\xff[\\xe2\\xe3\\xf2-\\xf5\\xfa-\\xfd][\\x10-\\xef]',
+    '\\x1a\\x45\\xdf\\xa3',
+    'OggS',
+    '\\0\\0\\x01[\\xb3\\xba]',
+    'G(?!IF)[^]{187}G[^]{187}G',
+  ].map((start) => `^(?:${start})`).join('|'),
+);
+
+/** Deletes sound and video, and returns the other files. Pages are still: a slide shows the picture kept for it. */
+async function removeRecordings(files: Buffer[]): Promise<Buffer[]> {
+  const others: Buffer[] = [];
+  for (const path of files) {
+    if (RECORDING.test((await readStart(path, 377)).toString('latin1'))) await unlink(path);
+    else others.push(path);
+  }
+  return others;
+}
+
 /** Large photos are what makes LibreOffice run out of memory. */
 async function shrinkPictures(files: Buffer[], tree: string, work: string, tool: Tool): Promise<void> {
-  const pictures: { path: Buffer; type: 'jpg' | 'png' }[] = [];
+  const pictures: { path: Buffer; type: string }[] = [];
   for (const path of files) {
     const inTree = path.subarray(Buffer.byteLength(tree) + 1).toString('latin1');
     const type = /^[^/]+\/media\//.test(inTree) && (await pictureType(path));
@@ -237,7 +265,7 @@ async function shrinkPictures(files: Buffer[], tree: string, work: string, tool:
       const original = join(work, `${i}.${type}`);
       const smaller = join(shrunk, `${i}.${type}`);
       await rename(path, original);
-      const { code } = await tool('mogrify', [...MAGICK_LIMITS, '-path', shrunk, '-resize', '1600x1600>', original]);
+      const { code } = await tool('mogrify', [...MAGICK_LIMITS, '-path', shrunk, '-resize', '1600x1600>', `${original}[0]`]); // the first frame
       await rename(code === 0 && existsSync(smaller) ? smaller : original, path);
     }
   };
@@ -322,10 +350,9 @@ async function writeClean(from: Buffer, to: string, check: () => void): Promise<
   }
 }
 
-async function pictureType(path: Buffer): Promise<'jpg' | 'png' | null> {
-  const start = await readStart(path, 8);
-  if (start.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return 'jpg';
-  return start.equals(Buffer.from('\x89PNG\r\n\x1a\n', 'latin1')) ? 'png' : null;
+async function pictureType(path: Buffer): Promise<string | undefined> {
+  const start = (await readStart(path, 8)).toString('latin1');
+  return Object.entries(PICTURES).find(([, signature]) => signature.test(start))?.[0];
 }
 
 /** When a .docx or .pptx was last saved, from its own properties. */
