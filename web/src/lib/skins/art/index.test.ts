@@ -1,0 +1,21 @@
+import golden from './golden.json';
+import { critterSig } from './golden-sig';
+import { AVAILABLE, loadArt } from './index';
+
+describe('the skin art registry', () => {
+  it('has the five finished skins', () => {
+    expect([...AVAILABLE].sort()).toEqual(['autumn', 'lunar-new-year', 'spring', 'summer', 'winter']);
+  });
+
+  it('loads each skin under its own id', async () => {
+    const stripH: Record<string, number> = golden.stripH;
+    for (const id of AVAILABLE) expect((await loadArt(id))!.stripH).toBe(stripH[id]);
+    // Four of the five are equally tall, so the height alone would not notice two of them swapped.
+    const critters: Record<string, string> = golden.critters;
+    for (const id of AVAILABLE) expect(critterSig((await loadArt(id))!.critter)).toBe(critters[id]);
+  });
+
+  it('answers null for a skin whose art does not exist yet', async () => {
+    expect(await loadArt('halloween')).toBeNull();
+  });
+});

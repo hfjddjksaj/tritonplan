@@ -160,10 +160,6 @@ export class Px {
     });
     return this;
   }
-  blit(o: Px, x: number, y: number): this {
-    for (let j = 0; j < o.h; j++) for (let i = 0; i < o.w; i++) { const c = o.get(i, j); if (c) this.set(x + i, y + j, c); }
-    return this;
-  }
   /** Paint `color` on every empty pixel that touches a filled one (4-neighbour, or 8 with diag). */
   outline(color: string | ((c: string) => string), { diag = false, only }: { diag?: boolean; only?: (c: string) => boolean } = {}): this {
     const add: [number, number, string][] = [];

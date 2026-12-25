@@ -1,10 +1,14 @@
 import golden from './golden.json';
 import { backSig, critterSig, particlesSig, stripSig } from './golden-sig';
+import { art as autumn } from './autumn';
+import { art as lunarNewYear } from './lunar-new-year';
+import { art as spring } from './spring';
+import { art as summer } from './summer';
 import { art as winter } from './winter';
 
-const ARTS = { winter };
+const ARTS = { winter, spring, summer, autumn, 'lunar-new-year': lunarNewYear };
 
-describe.each(['winter'] as const)('%s matches the generator pixel for pixel', (id) => {
+describe.each(['winter', 'spring', 'summer', 'autumn', 'lunar-new-year'] as const)('%s matches the generator pixel for pixel', (id) => {
   const art = ARTS[id];
 
   it.each(Object.entries(golden.strips[id]))('strip %s', (key, want) => {

@@ -1,6 +1,7 @@
-// What two or more skins draw with: the ground, the lines around things, the pieces that move, the far scenery.
+// What two or more skins draw with: the ground, the lines around things, the pieces that move, broadleaf trees (the
+// three kinds side by side), the far scenery.
 // A skin's file holds only what is its own, and no skin imports another.
-import { Px, rng, noise2, hexToRgb, rgbToHsl, hslToHex, type Color, type Dice } from './px';
+import { Px, rng, mound, noise2, hexToRgb, rgbToHsl, hslToHex, type Color, type Dice } from './px';
 import type { Part, Strip } from './types';
 
 /** How tall a season's strip is. */
@@ -11,6 +12,8 @@ export type HeightFn = (x: number) => number;
 export interface Piece { px: Px; x: number; y: number }
 
 export const clampI = (v: number, a: number, b: number): number => Math.max(a, Math.min(b, Math.round(v)));
+/** One of the list, by a roll of the dice. */
+export const pick = <T>(r: Dice, list: readonly T[]): T => list[Math.floor(r() * list.length)];
 /** One decimal, for the seconds a move takes. */
 export const T = (v: number): number => +v.toFixed(1);
 
@@ -67,6 +70,35 @@ export function terrain(px: Px, hf: HeightFn, { top, body, seed = 1, topDepth = 
   }
 }
 
+/** A tree trunk, lit from the left, a little wider where it meets the ground. */
+export function trunk(px: Px, cx: number, baseY: number, height: number, width: number, cols: string[], seed = 3): void {
+  const r = rng(seed);
+  for (let i = 0; i < height; i++) {
+    const y = baseY - i;
+    const w = width + (i === 0 ? 2 : i === 1 ? 1 : 0);
+    const x0 = Math.round(cx - w / 2);
+    for (let k = 0; k < w; k++) {
+      let c = cols[1];
+      if (k === 0) c = cols[2];
+      else if (k >= w - (w > 4 ? 2 : 1)) c = cols[0];
+      else if (r() < 0.14) c = cols[0];
+      px.set(x0 + k, y, c);
+    }
+  }
+}
+
+/** Blades of grass along the ground line, up to column `to`. */
+export function grassBlades(px: Px, hf: HeightFn, cols: string[], seed: number, { density = 0.5, from = 0, to }: { density?: number; from?: number; to: number }): void {
+  const r = rng(seed);
+  for (let x = from; x < to; x++) {
+    const hgt = hf(x);
+    if (hgt <= 0 || r() > density) continue;
+    const ty = px.h - hgt;
+    const len = 1 + Math.floor(r() * 2.4);
+    for (let i = 1; i <= len; i++) px.set(x, ty - i, i === len ? cols[0] : cols[1]);
+  }
+}
+
 interface GroundOptions { lo?: number; hi?: number; every?: number; flats?: [number, number, number][] }
 /** Rolling ground. `flats`: [x0, x1, height] spans that stay level (a building needs one). */
 export function ground(w: number, r: Dice, { lo = 5, hi = 9, every = 44, flats = [] }: GroundOptions = {}): HeightFn {
@@ -101,6 +133,8 @@ export const boxOf = (w: number, h: number, x0: number, y0: number, x1: number, 
 export const one = (rows: string[], pal: Record<string, string>): Px => { const p = new Px(Math.max(...rows.map((s) => s.length)), rows.length); p.sprite(rows, pal, 0, 0); return p; };
 /** The same with a line around it. */
 export const framed = (rows: string[], pal: Record<string, string>): Px => { const p = new Px(Math.max(...rows.map((s) => s.length)) + 2, rows.length + 2); p.sprite(rows, pal, 1, 1); p.outline((c) => contour(c)); return p; };
+/** The mirror image, left to right. */
+export const flipped = (p: Px): Px => { const o = new Px(p.w, p.h); for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) o.d[y * p.w + (p.w - 1 - x)] = p.d[y * p.w + x]; return o; };
 
 /* ----------------------------------------------------------- moving pieces */
 /** Trim a drawing to what is on it, leave room for a line around it, draw the line, say where it sits. */
@@ -144,6 +178,49 @@ export function smoke(parts: Part[], x: number, y: number, { rise = 24, drift = 
     p.disc(s / 2, s / 2, rad, cols[i % 2]);
     parts.push({ type: 'puff', px: p, x, y, rise, drift, dur, delay: +(-(i / n) * dur).toFixed(2), at: (i + 0.6) / n });
   }
+}
+
+/* --------------------------------------------------------- broadleaf trees */
+/** The lobes of a full-grown crown: [dx, dy, radius] from the foot of the trunk. */
+const CANOPY: [number, number, number][] = [[0, -45, 13], [-13, -38, 10], [13, -38, 10], [-8, -50, 9], [8, -50, 9], [0, -33, 9], [-20, -32, 6], [20, -31, 6]];
+/** One kind of tree: its bark (dark, base, light), its foliage dark to light, the specks in it, what falls from it. */
+export interface TreeKit { bark: string[]; pal: string[]; hi: string; lo: string; ribbons?: boolean; leaf: (r: Dice) => Px }
+export const SAKURA: TreeKit = { bark: ['#5B3D32', '#7B5544', '#9C7460'], pal: ['#B25581', '#D0709A', '#E98FB0', '#F7B9CF', '#FDDDE8'], hi: '#FFF1F6', lo: '#C0608B',
+  leaf: (r) => one(pick(r, [['a'], ['ab'], ['a', 'b']]), { a: '#F29DB7', b: '#F7C3D4' }) };
+export const MAPLE: TreeKit = { bark: ['#4E3529', '#6B4A3A', '#8A6652'], pal: ['#A4442A', '#CB5A2E', '#E87E36', '#F6B04E', '#FBD777'], hi: '#FDE9A8', lo: '#9A3A25',
+  leaf: (r) => one(pick(r, [['a'], ['ab'], ['ab', 'b.']]), { a: pick(r, ['#E87E36', '#F6B04E', '#C24E2B']), b: pick(r, ['#C24E2B', '#E87E36']) }) };
+export const PEACH: TreeKit = { bark: ['#5B3D32', '#7B5544', '#9C7460'], pal: ['#C4527A', '#DE6E93', '#F08FAE', '#F9B9CD', '#FEDDE7'], hi: '#FFF1F6', lo: '#CC5F85', ribbons: true,
+  leaf: (r) => one(pick(r, [['a'], ['ab']]), { a: '#F29DB7', b: '#F9C7D6' }) };
+/** Every colour of these trees: they get the softer line. */
+export const vegOf = (...kits: TreeKit[]): Set<string> => new Set(kits.flatMap((k) => [...k.bark, ...k.pal, k.hi, k.lo]));
+
+/** Trunk and boughs, on the strip. */
+export function bole(fg: Px, cx: number, base: number, s: number, seed: number, kit: TreeKit): void {
+  trunk(fg, cx, base, Math.round(25 * s), s < 0.9 ? 4 : 5, kit.bark, seed);
+  fg.line(cx - 2, base - 20 * s, cx - 10 * s, base - 28 * s, kit.bark[1]);
+  fg.line(cx + 2, base - 21 * s, cx + 10 * s, base - 29 * s, kit.bark[0]);
+}
+/** The crown of that tree, as its own piece: it leans in two bands and sheds now and then. */
+export function crown(parts: Part[], cx: number, base: number, s: number, seed: number, gy: HeightFn, kit: TreeKit): Piece {
+  const r = rng(seed + 5);
+  const W = Math.ceil(60 * s) + 10, H = Math.ceil(46 * s) + 10;
+  const ox = Math.round(cx - W / 2), oy = Math.round(base - 62 * s) - 3;
+  const c = new Px(W, H);
+  mound(c, CANOPY.map(([dx, dy, rad]): [number, number, number] => [cx - ox + (dx + (r() - 0.5) * 3) * s, base - oy + (dy + (r() - 0.5) * 3) * s, rad * s]), kit.pal, { seed, noise: 0.24, grain: 2.2, rim: false });
+  for (let i = 0; i < 28 * s; i++) {
+    const x = Math.round(cx - ox - 25 * s + r() * 50 * s), y = Math.round(base - oy - 59 * s + r() * 31 * s);
+    if (!c.get(x, y)) continue;
+    c.set(x, y, r() < 0.48 ? kit.hi : kit.lo);
+  }
+  if (kit.ribbons) for (let i = 0; i < 10 * s; i++) { // red slips tied in the boughs
+    const x = Math.round(cx - ox - 18 * s + r() * 36 * s), y = Math.round(base - oy - 46 * s + r() * 18 * s);
+    if (!c.get(x, y) || !c.get(x, y + 3)) continue;
+    c.set(x, y, '#E0574A'); c.set(x, y + 1, '#D9483B'); c.set(x, y + 2, '#F6C945');
+  }
+  const p = cut(c, ox, oy, soft)!; // never empty: the crown was just drawn
+  sway(parts, p, r, { top: 2, low: 1 });
+  if (kit.leaf) shed(parts, r, { x0: p.x + 5, x1: p.x + p.px.w - 6, y0: p.y + p.px.h * 0.5, y1: p.y + p.px.h - 3, ground: gy, n: s > 0.9 ? 3 : 2, make: kit.leaf });
+  return p;
 }
 
 /* ------------------------------------------------------------- far scenery */
@@ -204,6 +281,40 @@ export function mountains(px: Px, r: Dice, { n, minH, maxH, floor = 0, roll = 8,
     if (Math.abs(a - b) > 1) for (let y = Math.min(a, b); y <= Math.max(a, b); y++) px.set(a < b ? x - 1 : x, y, rim);
   }
   return tops;
+}
+
+interface RoundTreesOptions {
+  pal: (r: Dice) => string[]; gap?: [number, number]; size?: [number, number]; trunk?: string | null;
+  from?: number; to?: number; lift?: number; clump?: boolean;
+}
+/** Round-topped trees (or bushes) standing on a line. `pal` returns [light, base, dark] per tree. */
+export function roundTrees(px: Px, top: number[], r: Dice, { gap = [8, 16], size = [4, 8], pal, trunk = '#C9B8A8', from = 0, to = px.w, lift = 2, clump = false }: RoundTreesOptions): void {
+  for (let x = from + Math.floor(r() * gap[1]); x < to; x += gap[0] + Math.floor(r() * (gap[1] - gap[0] + 1))) {
+    const rad = size[0] + Math.floor(r() * (size[1] - size[0] + 1));
+    const base = px.h - top[clampI(x, 0, px.w - 1)];
+    const [li, mid, dk] = pal(r);
+    const cy = base - lift - rad + 1;
+    if (trunk) for (let i = 0; i <= lift + 1; i++) px.set(x, base - i, trunk);
+    const shade = (X: number, Y: number) => (X - x < -rad * 0.2 && Y - cy < 0 ? li : X - x > rad * 0.5 || Y - cy > rad * 0.45 ? dk : mid);
+    if (clump) {
+      px.ellipse(x - rad * 0.55 + 0.5, cy + rad * 0.3 + 0.5, rad * 0.68, rad * 0.6, shade);
+      px.ellipse(x + rad * 0.6 + 0.5, cy + rad * 0.25 + 0.5, rad * 0.7, rad * 0.62, shade);
+      px.ellipse(x + 0.5, cy - rad * 0.2 + 0.5, rad * 0.8, rad * 0.72, shade);
+    } else px.ellipse(x + 0.5, cy + 0.5, rad + 0.2, rad * 0.9, shade);
+  }
+}
+
+/** A flat-bottomed cloud. */
+export function cloud(px: Px, cx: number, cy: number, wd: number, [li, mid, dk]: string[], r: Dice): void {
+  const n = Math.max(3, Math.round(wd / 7));
+  const blobs: [number, number, number][] = [];
+  for (let i = 0; i < n; i++) {
+    const t = n === 1 ? 0.5 : i / (n - 1);
+    const rad = (3.2 + Math.sin(Math.PI * t) * (wd / 6.5)) * (0.8 + r() * 0.4);
+    blobs.push([cx - wd / 2 + t * wd, cy - rad * 0.55, rad]);
+  }
+  const floorY = Math.round(cy);
+  for (const [bx, by, rad] of blobs) px.disc(bx, by, rad, (X, Y) => (Y >= floorY ? null : Y >= floorY - 1 ? dk : Y < by - rad * 0.35 && X < bx + rad * 0.2 ? li : mid));
 }
 
 interface MistOptions { from?: number; to?: number; steps?: number; seed?: number }
