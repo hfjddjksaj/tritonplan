@@ -40,6 +40,11 @@ type Change = Partial<Pick<Frame, 'x' | 'y' | 'sx' | 'sy' | 'rot' | 'opacity'>>;
 
 /** On foot: px a second, and the ms no walk is over sooner than. */
 const SPEED = 24, QUICKEST = 250;
+/**
+ * The bob of a walk, for whoever plays one: every `ms` on foot is a step, and for the second half of a step the
+ * picture is `up` px higher.
+ */
+export const STEP = { ms: 440, up: 2 } as const;
 /** One walk covers more than `over` px and less than `under`, where the card has a place to rest that far off. */
 const STRIDE = { over: 60, under: 190 };
 /** A turn is a paper cut-out flipped over: thin in `ms`, and as long again to its full width the other way round. */

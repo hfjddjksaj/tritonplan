@@ -13,10 +13,11 @@ import { sharedController } from '../../hooks/sharedController';
 import { makeClashPlan } from '../../lib/fixtures';
 import { loadArt } from '../../lib/skins/art';
 import { rng } from '../../lib/skins/art/px';
+import { art as spring } from '../../lib/skins/art/spring';
 import { art as winter } from '../../lib/skins/art/winter';
 import { freeAt, type Body, type Box, type Card } from '../../lib/skins/critter';
 import { LAYER_OPACITY } from '../../lib/skins/look';
-import { fixedPrefsStore, type PrefsStore } from '../../lib/skins/store';
+import { createPrefsStore, fixedPrefsStore, type PrefsStore } from '../../lib/skins/store';
 import { CoursePanel } from '../CoursePanel';
 import { SkinCritter } from './SkinCritter';
 import { SkinProvider } from './SkinProvider';
@@ -111,6 +112,9 @@ class FakeResizeObserver {
   disconnect() {
     this.targets.clear();
   }
+  /** Still watching something; and something that is no longer in the page. */
+  get busy() { return this.targets.size > 0; }
+  get stale() { return [...this.targets].some((target) => !target.isConnected); }
 }
 /** What a browser's observers say once the layout has changed. */
 const resized = () => act(() => watchers.forEach((w) => w.report()));
@@ -151,6 +155,42 @@ let reduced: Query;
 function reduceMotion(on: boolean) {
   reduced.matches = on;
   act(() => reduced.heard.forEach((hear) => hear()));
+}
+
+/**
+ * From here on, counts what watches, listens and waits, for a test to see that nothing is left behind: observers
+ * with something still to watch, listeners for the events a creature hears of, timers not yet run (faked ones).
+ */
+function tally() {
+  const heard = new Map<string, Set<unknown>>();
+  const add = EventTarget.prototype.addEventListener, remove = EventTarget.prototype.removeEventListener;
+  vi.spyOn(EventTarget.prototype, 'addEventListener').mockImplementation(function (this: EventTarget, ...args) {
+    heard.set(args[0], (heard.get(args[0]) ?? new Set()).add(args[1]));
+    return add.apply(this, args);
+  });
+  vi.spyOn(EventTarget.prototype, 'removeEventListener').mockImplementation(function (this: EventTarget, ...args) {
+    heard.get(args[0])?.delete(args[1]);
+    return remove.apply(this, args);
+  });
+  const mutations = new Set<MutationObserver>();
+  const observe = MutationObserver.prototype.observe, disconnect = MutationObserver.prototype.disconnect;
+  vi.spyOn(MutationObserver.prototype, 'observe').mockImplementation(function (this: MutationObserver, ...args) {
+    mutations.add(this);
+    return observe.apply(this, args);
+  });
+  vi.spyOn(MutationObserver.prototype, 'disconnect').mockImplementation(function (this: MutationObserver) {
+    mutations.delete(this);
+    return disconnect.call(this);
+  });
+  return () => ({
+    sizes: [...watchers].filter((w) => w.busy).length,
+    stale: [...watchers].some((w) => w.stale),
+    mutations: mutations.size,
+    visibility: heard.get('visibilitychange')?.size ?? 0,
+    scroll: heard.get('scroll')?.size ?? 0,
+    motion: reduced.heard.size,
+    timers: vi.isFakeTimers() ? vi.getTimerCount() : 0,
+  });
 }
 
 const painted = new WeakMap<HTMLCanvasElement, { data: Uint8ClampedArray; width: number; height: number }>();
@@ -310,6 +350,28 @@ async function born(ids = ['A', 'B', 'C']) {
   vi.useFakeTimers();
 }
 
+/**
+ * What lib/card-reorder.ts does to the list for a drag of `card`: it marks the list, folds the slot the card left
+ * until it is shut, and after the drop (the mark gone, the cards in the order `dropped`, or as they were for null)
+ * lets the slot spring open again over a few frames. `held` runs while the card is in the hand.
+ */
+async function drag(card: HTMLElement, dropped: string[] | null, held: () => void = () => {}) {
+  const id = card.dataset.courseId!, full = tall(card);
+  const slot = (open: number) => {
+    rail.heights.set(id, full * open);
+    resized();
+    wait(16);
+  };
+  list().dataset.dragging = '';
+  await noticed();
+  [0.6, 0.2, 0].forEach(slot);
+  held();
+  delete list().dataset.dragging;
+  if (dropped) show(dropped);
+  await noticed();
+  [0.1, 0.4, 0.8, 1].forEach(slot);
+}
+
 describe('SkinCritter', () => {
   it('renders nothing without a skin or without cards, and never throws when cards unmount mid-leg', async () => {
     canAnimate();
@@ -349,6 +411,66 @@ describe('SkinCritter', () => {
     expect(move.playState).toBe('idle');
     wait(60_000);
     root = createRoot(container);
+  });
+
+  /** Leaves the creature waiting on two timers: for the list to come to rest, and to turn up where it can be seen. */
+  async function busyWaiting(show: () => void) {
+    show(); // a course is put in front of the others: its card moves
+    await noticed();
+    rail.scroll = 900; // and the rail is scrolled past all of them
+    act(() => { container.querySelector('.rail__scroll')!.dispatchEvent(new Event('scroll')); });
+  }
+
+  it('when the rail goes, nothing of the creature is left watching, listening or waiting', async () => {
+    canAnimate();
+    const left = tally();
+    await born();
+    expect(left()).toMatchObject({ sizes: 2, stale: false, mutations: 1, scroll: 1, motion: 1, timers: 0 });
+    await busyWaiting(() => show(['Z', 'A', 'B', 'C']));
+    expect(left().timers).toBe(2);
+    act(() => root.unmount());
+    expect(left()).toEqual({ sizes: 0, stale: false, mutations: 0, visibility: 0, scroll: 0, motion: 0, timers: 0 });
+    expect(played.every((a) => a.playState === 'idle')).toBe(true);
+    root = createRoot(container);
+  });
+
+  it('when the skin changes, the creature goes with all it had started and the new skin\'s is born', async () => {
+    canAnimate();
+    const left = tally();
+    const store = createPrefsStore({ initial: { skin: 'winter' }, send: async () => true });
+    try {
+      show(['A', 'B', 'C'], store);
+      await until(out);
+      vi.useFakeTimers();
+      const snowman = { body: body()!, alive: left() };
+      expect(snowman.alive).toMatchObject({ sizes: 2, mutations: 1, visibility: 2, scroll: 1, motion: 1 });
+      await busyWaiting(() => show(['Z', 'A', 'B', 'C'], store));
+      expect(left().timers).toBe(2);
+
+      act(() => store.set({ skin: 'spring' }));
+      expect(snowman.body.isConnected).toBe(false);
+      expect(played.every((a) => a.playState === 'idle')).toBe(true);
+      // What is left is the new layer waiting for its picture (it watches its size, and the page for a lost chunk)
+      // and the store's save: no observer, listener or timer of the snowman's.
+      expect(left()).toEqual({ sizes: 1, stale: false, mutations: 0, visibility: 2, scroll: 0, motion: 0, timers: 1 });
+      wait(60_000);
+      expect(played.every((a) => a.playState === 'idle')).toBe(true);
+
+      vi.useRealTimers();
+      rail.scroll = 0;
+      await until(out);
+      const picture = body()!.querySelector('canvas')!;
+      expect(body()).not.toBe(snowman.body);
+      expect([picture.width, picture.height, picture.style.width, picture.style.height]).toEqual([13, 11, '26px', '22px']);
+      expect(painted.get(picture)).toEqual({ data: spring.critter.px.rgba(), width: 13, height: 11 });
+      expect(path()!.target).toBe(body());
+      const bunny: Body = { w: 26, h: 22, faces: -1 }, start = frames(path()!)[0];
+      expect(cardsOf(list()).some((card) => freeAt(start.x, start.y, bunny, seenAs(card)))).toBe(true);
+      const { timers: _then, ...then } = snowman.alive;
+      expect(left()).toMatchObject(then); // one creature's worth again, not two
+    } finally {
+      store.dispose();
+    }
   });
 
   it('is aria-hidden and takes no pointer events', async () => {
@@ -655,34 +777,56 @@ describe('SkinCritter', () => {
     expect(played).toEqual([]);
   });
 
-  it('is hidden while cards are being reordered, and back on its card afterwards', async () => {
+  /** Which card is dragged, and the order the cards are dropped in (null: as they were). */
+  type Drag = (own: string, ids: string[]) => { card: string; dropped: string[] | null };
+  const last = (id: string, ids: string[]) => [...ids.filter((other) => other !== id), id];
+  const drags: [string, Drag][] = [
+    ['its own card, dropped in another place', (own, ids) => ({ card: own, dropped: last(own, ids) })],
+    ['its own card, put back where it was', (own) => ({ card: own, dropped: null })],
+    ['another card, dropped past its own', (own, ids) => {
+      const other = ids.find((id) => id !== own)!;
+      return { card: other, dropped: last(other, ids) };
+    }],
+  ];
+  it.each(drags)('is out of the picture while a card is dragged, and then back at its place on its own card: %s', async (_what, plan) => {
     canAnimate();
     await born();
-    expect(declared(".rail__cards[data-dragging] > .skincritter")).toMatch(/visibility:\s*hidden/);
+    expect(declared('.rail__cards[data-dragging] > .skincritter')).toMatch(/visibility:\s*hidden/);
     const move = path()!;
-    const steps = frames(move);
-    const at = stopAt(move, steps.length - 1); // resting at the end of its leg
+    const at = stopAt(move, frames(move).length - 1); // resting at the end of its leg
     const on = cardUnder(at)!;
     const dx = at.x - boxOf(on).x, dy = at.y - boxOf(on).y;
+    const { card, dropped } = plan(on.dataset.courseId!, cardsOf(list()).map((c) => c.dataset.courseId!));
 
-    list().dataset.dragging = ''; // card-reorder.ts lifts a card
-    await noticed();
-    expect(move.playState).toBe('idle');
-    expect(out()).toBe(false);
-    wait(60_000);
-    expect(path()).toBeUndefined(); // nothing plays, and nothing is measured, for as long as the drag lasts
-
-    // the drop: its card is now first in the list
-    const ids = cardsOf(list()).map((c) => c.dataset.courseId!);
-    const id = on.dataset.courseId!;
-    show([id, ...ids.filter((other) => other !== id)]);
-    delete list().dataset.dragging;
-    await noticed();
-    expect(out()).toBe(false); // not until the list has come to rest
+    await drag(cardEl(card), dropped, () => {
+      expect(move.playState).toBe('idle');
+      expect(out()).toBe(false);
+      wait(60_000);
+      expect(path()).toBeUndefined(); // nothing plays, and nothing is looked at, for as long as the card is in the hand
+    });
+    expect(out()).toBe(false); // nor before the list has come to rest
     wait(200);
     expect(out()).toBe(true);
-    expect(frames(path()!)[0]).toMatchObject({ x: dx, y: dy }); // where it was on its card, which is now the first
-    expect(cardUnder(frames(path()!)[0])).toBe(on);
+    const start = frames(path()!)[0];
+    expect(cardUnder(start)).toBe(on);
+    expect(start).toMatchObject({ x: boxOf(on).x + dx, y: boxOf(on).y + dy }); // where it was on its card, wherever that is now
+  });
+
+  it('still, it is back at its place on its own card after that card has been dragged', async () => {
+    canAnimate();
+    reduced.matches = true;
+    await born();
+    const spot = where();
+    const on = cardUnder(spot)!;
+    const dx = spot.x - boxOf(on).x, dy = spot.y - boxOf(on).y;
+    const id = on.dataset.courseId!;
+    await drag(on, last(id, cardsOf(list()).map((c) => c.dataset.courseId!)), () => expect(out()).toBe(false));
+    expect(out()).toBe(false);
+    wait(200);
+    expect(out()).toBe(true);
+    expect(cardUnder(where())).toBe(on);
+    expect(where()).toEqual({ ...spot, x: boxOf(on).x + dx, y: boxOf(on).y + dy });
+    expect(played).toEqual([]);
   });
 
   it('turns up on a card in view once its own has been out of sight for 3 s', async () => {
@@ -1021,7 +1165,8 @@ describe('the plan is edited while it is on its way', () => {
         show(dice() < 0.5 ? kept : kept.reverse());
         await noticed();
       } else if (roll < 0.5) {
-        for (const id of all) rail.heights.set(id, dice() < 0.5 ? TALL : 60 + Math.floor(dice() * 300));
+        // some open their sections, some close them, and now and then one is folded away to nothing, as a dragged card is
+        for (const id of all) rail.heights.set(id, dice() < 0.5 ? TALL : dice() < 0.2 ? 0 : 60 + Math.floor(dice() * 300));
         resized();
       } else if (roll < 0.6) {
         if ('dragging' in list().dataset) delete list().dataset.dragging;

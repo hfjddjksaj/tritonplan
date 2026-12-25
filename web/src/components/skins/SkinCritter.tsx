@@ -4,7 +4,7 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { loadArt } from '../../lib/skins/art';
 import type { SkinId } from '../../lib/skins/calendar';
-import { freeAt, nextLeg, spawn, type Body, type Box, type Card, type Frame, type Leg, type Spot } from '../../lib/skins/critter';
+import { STEP, freeAt, nextLeg, spawn, type Body, type Box, type Card, type Frame, type Leg, type Spot } from '../../lib/skins/critter';
 import { ART_SCALE, LAYER_OPACITY } from '../../lib/skins/look';
 import { SkinBoundary } from './SkinBoundary';
 import { Pic, SETTLE_MS, useLoaded, useSettledSize } from './SkinLayer';
@@ -12,8 +12,6 @@ import { useSkin } from './SkinProvider';
 
 /** How long it may be out of sight before it turns up on a card that is in view. */
 const AWAY_MS = 3000;
-/** The bob of a walk: every `ms` is a step, and for the second half of one the picture is `up` px higher. */
-const STEP = { ms: 440, up: 2 };
 /** What a card shows besides its words: controls, pills and icons. */
 const SOLID = 'button, a, input, select, textarea, svg, .tag';
 /** Standing on no card: critter.ts answers that with a fresh start. */
@@ -208,14 +206,18 @@ function roam({ list, layer, mover, picture }: Stage, body: Body, fail: (error: 
   /** Its card is still in the list, and still under all of it. */
   const holds = ({ el, dx, dy }: Home) =>
     el.parentNode === list && dx >= 0 && dy >= 0 && dx + body.w <= el.offsetWidth && dy + body.h <= el.offsetHeight;
-  /** It stands on its card wherever that now lies. With no card under all of it, it is gone until it is born again. */
-  function ride() {
+  /**
+   * It stands on its card wherever that now lies, and says whether it does. While its card is not under all of it,
+   * it is out of the picture but keeps its place there: a card that is dragged folds away to nothing and opens
+   * again. Whether the place is still one is step's to say, once things are quiet.
+   */
+  function ride(): boolean {
     if (!home || !holds(home)) {
-      home = null;
       mover.hidden = true;
-      return;
+      return false;
     }
     mover.style.transform = pose(standing(home));
+    return true;
   }
   /** Something has changed under it: it stops, stays with its card, and looks again once things have been quiet. */
   function stop(hide = false) {
@@ -236,7 +238,8 @@ function roam({ list, layer, mover, picture }: Stage, body: Body, fail: (error: 
     if (run || asleep()) return;
     seen = measure();
     const cards = seen.map((s) => s.card);
-    if (home && home.el.parentNode !== list) home = null;
+    // Things are quiet: a card that is gone, or is not under all of it now, is no place of its any more.
+    if (home && !holds(home)) home = null;
     const card = home?.el;
     const host = seen.find((s) => s.el === card);
     const from: Spot | null = home && { card: host?.card.id ?? '', ...standing(home) };
@@ -247,8 +250,7 @@ function roam({ list, layer, mover, picture }: Stage, body: Body, fail: (error: 
         const spot = spawn(cards, body, Math.random);
         home = spot && homeOn(seen.find((s) => s.card.id === spot.card), spot);
       }
-      ride();
-      if (home) mover.hidden = false;
+      mover.hidden = !ride();
       return;
     }
     if (from && !inSight(from)) {
