@@ -18,6 +18,7 @@ import { createUser } from '../auth/users';
 import { openDb } from '../db/db';
 import { testDeps } from '../test-helpers';
 import { galleryFiles } from './files';
+import { sweep } from './pipeline';
 import { getFile, setState, type GalleryState } from './store';
 import { uploadStatus } from './upload-routes';
 
@@ -82,18 +83,21 @@ function setup(over: Partial<Deps> = {}) {
       method: 'DELETE',
       headers: { Origin: ORIGIN, 'Content-Type': 'application/json', Cookie: who.cookie },
     });
-  /** Uploads a file and puts it straight into `state`, as the pipeline would later. */
-  const stored = async (state: GalleryState, body: Buffer, fields: object = {}) => {
-    const id = await created({ bytes: body.length, ...fields });
-    expect((await put(id, body)).status).toBe(200);
+  const files = galleryFiles(filesDir);
+  /** Uploads a file and puts it straight into `state` with a page, as the pipeline would later. */
+  const stored = async (state: GalleryState, body: Buffer, fields: object = {}, who = me) => {
+    const id = await created({ bytes: body.length, ...fields }, who);
+    expect((await put(id, body, who)).status).toBe(200);
     expect(setState(deps.db, id, ['converting'], state, { pages: 1 }, clock.t)).toBe(true);
+    mkdirSync(files.pagesDir(id), { recursive: true });
+    writeFileSync(files.page(id, 1), 'a page');
     return id;
   };
   const row = (id: string) => getFile(deps.db, id);
   const onDisk = (id: string) => (existsSync(join(filesDir, id)) ? readdirSync(join(filesDir, id)) : []);
   const queued = () => (existsSync(join(queueDir, 'in')) ? readdirSync(join(queueDir, 'in')) : []);
   const print = (id: string) => (deps.db.prepare('SELECT sha256 FROM gallery_prints WHERE file_id = ?').get(id) as { sha256: string } | undefined)?.sha256;
-  return { deps, app, clock, signIn, me, create, created, put, remove, stored, row, onDisk, queued, print, files: galleryFiles(filesDir), queueDir };
+  return { deps, app, clock, signIn, me, create, created, put, remove, stored, row, onDisk, queued, print, files, queueDir };
 }
 
 const answer = async (res: Response | Promise<Response>) => [(await res).status, await (await res).json()];
@@ -397,6 +401,22 @@ describe('sending the file', () => {
     expect((await res).status).toBe(400);
   });
 
+  test('is not cut off by the hourly sweep, however long after its announcement it comes', async () => {
+    const { deps, clock, created, put, row, onDisk } = setup();
+    const id = await created();
+    clock.t = new Date(start.getTime() + 3 * HOUR);
+    const sending = byHand();
+    const res = put(id, sending.body);
+    sending.push(fileOf('pdf', 4000));
+    await vi.waitFor(() => expect(onDisk(id)).toEqual(['original.pdf.part']));
+    await sweep(deps);
+    expect(row(id)!.state).toBe('uploading');
+    sending.push(Buffer.alloc(1000));
+    sending.end();
+    expect(await answer(res)).toEqual([200, { status: 'working' }]);
+    expect(onDisk(id)).toEqual(['original.pdf']);
+  });
+
   test('one file is received once: 409 while it arrives and after', async () => {
     const { created, put, row } = setup();
     const id = await created();
@@ -566,7 +586,7 @@ describe('a file whose bytes are already here', () => {
     expect(onDisk(id)).toEqual([]);
     expect(print(id)).toBe(print(shown));
     expect(queued()).toEqual(queuedBefore);
-    expect(onDisk(shown)).toEqual(['original.pdf']);
+    expect(onDisk(shown)).toEqual(['original.pdf', 'pages']);
   });
 
   test.each<[string, GalleryState, object]>([
@@ -599,6 +619,17 @@ describe('a file whose bytes are already here', () => {
     expect((await put(id, file)).status).toBe(200);
     expect(row(id)!.state).toBe(expected);
     expect(row(shown)!.instructors).toHaveLength(expected === 'merged' ? 2 : 1);
+  });
+
+  test('in the same place, but its pages are gone: a file of its own, which goes the whole way', async () => {
+    const { created, put, stored, row, queued, files } = setup();
+    const file = fileOf('pdf');
+    const lost = await stored('shown', file);
+    rmSync(files.pagesDir(lost), { recursive: true });
+    const id = await created();
+    expect(await answer(put(id, file))).toEqual([200, { status: 'working' }]);
+    expect(row(id)).toMatchObject({ state: 'converting', merged_into: null });
+    expect(queued()).toContain(`${id}.pdf`);
   });
 
   test('taken down anywhere: refused, even when it is also shown in this place', async () => {
@@ -897,9 +928,7 @@ describe('what became of the uploads', () => {
   test('a merged upload reads like a shown one, also once the file it went into is hidden', async () => {
     const s = setup();
     const other = s.signIn('other@ucsd.edu');
-    const theirs = await s.created({}, other);
-    expect((await s.put(theirs, fileOf('pdf'), other)).status).toBe(200);
-    setState(s.deps.db, theirs, ['converting'], 'shown', { pages: 1 }, s.clock.t);
+    const theirs = await s.stored('shown', fileOf('pdf'), {}, other);
     const merged = await s.created();
     await s.put(merged, fileOf('pdf'));
     expect(s.row(merged)!.state).toBe('merged');

@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, rmSync, statfsSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync, statfsSync, statSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -30,6 +30,7 @@ export function galleryFiles(filesDir: string) {
     return join(dir(id), `original.${ext}`);
   };
   const pagesDir = (id: string) => join(dir(id), 'pages');
+  const page = (id: string, n: number) => join(pagesDir(id), `p-${String(n).padStart(4, '0')}.jpg`);
   const sheetsDir = (id: string) => join(dir(id), 'sheets');
   /** Everything but the pages is only needed until a file is shown. */
   const leftovers = (id: string, what: 'all' | 'all but pages'): string[] => {
@@ -40,10 +41,22 @@ export function galleryFiles(filesDir: string) {
   return {
     original,
     pagesDir,
-    page: (id: string, n: number) => join(pagesDir(id), `p-${String(n).padStart(4, '0')}.jpg`),
+    page,
     sheetsDir,
     sheet: (id: string, n: number) => join(sheetsDir(id), `s-${String(n).padStart(3, '0')}.jpg`),
     text: (id: string) => join(dir(id), 'text.txt'),
+    /**
+     * Whether the pages of a file that had some are gone. Not while the gallery's whole directory is missing or closed:
+     * on a disk that is mounted late, everything is still there.
+     */
+    hasLostPages(id: string): boolean {
+      const first = page(id, 1);
+      try {
+        return !statSync(first, { throwIfNoEntry: false }) && statSync(filesDir).isDirectory();
+      } catch {
+        return false;
+      }
+    },
     drop(id: string, what: 'all' | 'all but pages'): void {
       for (const path of leftovers(id, what)) rmSync(path, { recursive: true, force: true });
     },

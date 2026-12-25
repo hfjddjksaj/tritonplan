@@ -21,19 +21,22 @@ export interface Running {
   stop(done?: () => void): void;
 }
 
-/** Makes the gallery's directories, and says what is wrong when they cannot be used. */
-function galleryTrouble({ filesDir, queueDir }: Config['gallery']): string | undefined {
+/** Makes the gallery's directories, and says what is wrong when they cannot be used, or that its own was not there. */
+function prepareGallery({ filesDir, queueDir }: Config['gallery']): { trouble?: string; isNew?: boolean } {
   const { R_OK, W_OK, X_OK } = constants;
   // Only the directories in the queue are for the server to write in. The queue itself belongs to root in production.
+  let isNew = false;
   for (const [name, dir, use] of [['TP_GALLERY_DIR', filesDir, R_OK | W_OK | X_OK], ['TP_GALLERY_QUEUE', queueDir, R_OK | X_OK]] as const) {
-    if (!dir) return `${name} is not set`;
+    if (!dir) return { trouble: `${name} is not set` };
     try {
-      mkdirSync(dir, { recursive: true });
+      const made = mkdirSync(dir, { recursive: true });
       accessSync(dir, use);
+      if (made && dir === filesDir) isNew = true;
     } catch (e) {
-      return `the directory ${name} names cannot be used: ${(e as NodeJS.ErrnoException).code}`;
+      return { trouble: `the directory ${name} names cannot be used: ${(e as NodeJS.ErrnoException).code}` };
     }
   }
+  return { isNew };
 }
 
 /**
@@ -57,7 +60,7 @@ export function start(extra?: (deps: Deps) => Mount | undefined): Running {
   }
 
   // The planner needs none of it, so whatever is wrong there must not keep it from starting.
-  const trouble = config.gallery.enabled && galleryTrouble(config.gallery);
+  const { trouble, isNew } = config.gallery.enabled ? prepareGallery(config.gallery) : {};
   if (trouble) {
     console.error(`Gallery: off, as ${trouble}`);
     config.gallery.enabled = false;
@@ -68,7 +71,7 @@ export function start(extra?: (deps: Deps) => Mount | undefined): Running {
   const app = createApp(deps, extra?.(deps));
   const stopRmp = config.rmpRefresh ? startRmpRefresh(deps) : () => {};
   const stopSweep = startSharedSweep(deps);
-  const stopGallery = startGallery(deps);
+  const stopGallery = startGallery(deps, isNew);
   // A client that hangs up ends its connection but not the work begun for it, so the shutdown waits for these too.
   const answering = new Set<Promise<Response>>();
   const answer = (...request: Parameters<typeof app.fetch>) => {

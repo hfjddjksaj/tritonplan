@@ -163,14 +163,14 @@ export function ownerRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
         setState(db, id, [state], 'hidden', { reason: state === 'held' ? (reason ?? 'unsure') : null }, now);
         return [];
       case 'restore':
-        return publish(db, id, now, 'owner');
+        return publish(deps, id, now, 'owner');
       case 'approve':
-        return advance(db, id, now, 'owner');
+        return advance(deps, id, now, 'owner');
       case 'move':
         writePlacement(db, id, placement!, now);
-        if (state === 'shown') return publish(db, id, now, 'owner');
+        if (state === 'shown') return publish(deps, id, now, 'owner');
         // As after its uploader's answer: like a hidden file, it is held, and to show it takes the owner's approval.
-        return state === 'asking' ? advance(db, id, now) : [];
+        return state === 'asking' ? advance(deps, id, now) : [];
       case 'block':
         return end(id, 'blocked', null, now);
       case 'refuse_ban':

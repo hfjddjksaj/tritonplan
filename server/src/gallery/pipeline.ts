@@ -1,7 +1,7 @@
 // Carries every uploaded file on until it is shown, merged into a near-copy, held for the owner or turned away. Where
 // a file stands is its state in the database: a stop or a crash at any point leaves one the next tick goes on from.
 
-import { existsSync, statSync } from 'node:fs';
+import { accessSync, constants, existsSync, statSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setImmediate as nextTurn } from 'node:timers/promises';
@@ -9,6 +9,7 @@ import { GALLERY_LIMITS } from '@triton/shared';
 import type { Deps } from '../app';
 import { tx, type Db } from '../db/db';
 import { countToday, timesToday } from './daily';
+import { arrivalsOf } from './arriving';
 import { galleryFiles, isFileId } from './files';
 import { clearOut, importFinished, logFailure } from './import';
 import { sendDigest } from './owner-mail';
@@ -27,7 +28,7 @@ const REVIEWS_PER_DAY = 300;
 /** One pass over everything that can move on. Two at once would do the same work twice. */
 export function tick(deps: Deps, review: Review, stop?: AbortSignal): Promise<void> {
   return untilStopped(stop, async () => {
-    if (isQueueSound(deps)) {
+    if (isQueueSound(deps) && isDiskThere(deps)) {
       await importFinished(deps, stop);
       stop?.throwIfAborted();
       await requeueLost(deps, stop);
@@ -42,7 +43,7 @@ export function tick(deps: Deps, review: Review, stop?: AbortSignal): Promise<vo
       await reviewOrHold(deps, next.id, review, stop);
       stop?.throwIfAborted();
       // A review can take two minutes, and there can be many of them.
-      if (isQueueSound(deps)) await importFinished(deps, stop);
+      if (isQueueSound(deps) && isDiskThere(deps)) await importFinished(deps, stop);
     }
   });
 }
@@ -52,7 +53,7 @@ function advanceAnswered(deps: Deps): void {
   const left = deps.db.prepare("SELECT id FROM gallery_files WHERE state = 'asking' AND confirmed = 1").all() as { id: string }[];
   for (const { id } of left) {
     try {
-      decide(deps, (now) => advance(deps.db, id, now));
+      decide(deps, (now) => advance(deps, id, now));
     } catch (e) {
       logFailure(id, e);
     }
@@ -70,6 +71,23 @@ function isQueueSound(deps: Deps): boolean {
   const { dir, code } = trouble;
   putOff(deps, 'queue', () => console.error(`Gallery: ${dir}/ in the queue cannot be used (${code}), so nothing is taken from the queue or put into it`));
   return false;
+}
+
+/**
+ * Whether the gallery's directory can be used, which holds everything but the queue. While it cannot, as on a disk that
+ * is mounted late, no file may be taken for lost.
+ */
+function isDiskThere(deps: Deps): boolean {
+  if (!mayTry(deps, 'disk')) return false;
+  try {
+    accessSync(deps.config.gallery.filesDir, constants.R_OK | constants.W_OK | constants.X_OK);
+    deps.freeBytes();
+    return true;
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code ?? 'unknown error';
+    putOff(deps, 'disk', () => console.error(`Gallery: its directory cannot be used (${code}), so nothing is taken in and no file is given up`));
+    return false;
+  }
 }
 
 /** Rejects like `work`, except once it was told to stop: the database can be closed by then, and nothing is wrong. */
@@ -118,7 +136,7 @@ async function reviewOrHold(deps: Deps, id: string, review: Review, stop?: Abort
   try {
     const result = await reviewFile(deps, id, review, stop);
     stop?.throwIfAborted();
-    if (result.pass) decide(deps, (at) => advance(db, id, at));
+    if (result.pass) decide(deps, (at) => advance(deps, id, at));
     else hold(result.reason);
   } catch (e) {
     stop?.throwIfAborted();
@@ -164,11 +182,12 @@ const PUBLISHABLE: GalleryState[] = [...UNDECIDED, 'hidden', 'shown'];
  * Takes a file on that has passed its review: to the question its document raises, else into the gallery. A question
  * whose uploader is gone is for the owner to decide, and so is every held file. For use inside `decide`, like `publish`.
  */
-export function advance(db: Db, id: string, now: Date, by?: 'owner'): Leftovers {
+export function advance(deps: Deps, id: string, now: Date, by?: 'owner'): Leftovers {
+  const { db } = deps;
   const file = getFile(db, id);
   if (!file || !UNDECIDED.includes(file.state) || (file.state === 'held' && by !== 'owner')) return [];
   const open = file.question && !file.confirmed;
-  if (!open || (by === 'owner' && !file.uploader_id)) return place(db, file, now, by);
+  if (!open || (by === 'owner' && !file.uploader_id)) return place(deps, file, now, by);
   const [to, reason] = file.uploader_id ? (['asking', null] as const) : (['held', 'unsure'] as const);
   if (file.state !== to) setState(db, id, [file.state], to, { reason }, now);
   return [];
@@ -178,10 +197,11 @@ export function advance(db: Db, id: string, now: Date, by?: 'owner'): Leftovers 
  * Shows a file, unless it is a near-copy of one that was taken away or refused, or of a better one. Also for one
  * restored or moved. One that was hidden before it was ever shown goes back to wait for the owner's approval.
  */
-export function publish(db: Db, id: string, now: Date, by?: 'owner'): Leftovers {
+export function publish(deps: Deps, id: string, now: Date, by?: 'owner'): Leftovers {
+  const { db } = deps;
   const file = getFile(db, id);
   if (!file || !PUBLISHABLE.includes(file.state)) return [];
-  if (file.state !== 'hidden' || wasShown(file)) return place(db, file, now, by);
+  if (file.state !== 'hidden' || wasShown(file)) return place(deps, file, now, by);
   setState(db, id, ['hidden'], 'held', {}, now);
   return [];
 }
@@ -197,8 +217,10 @@ export function decide({ db, config, now }: Deps, decision: (now: Date) => Lefto
   }
 }
 
-function place(db: Db, file: FileRow, now: Date, by?: 'owner'): Leftovers {
+function place({ db, config }: Deps, file: FileRow, now: Date, by?: 'owner'): Leftovers {
   const { id, state } = file;
+  const files = galleryFiles(config.gallery.filesDir);
+  if (files.hasLostPages(id)) return giveUp(db, id, now);
   const mine = storedPrint(db, id)!;
   const twins = twinsOf(db, file, mine);
   /** Files are only deleted when the state has changed. */
@@ -220,9 +242,9 @@ function place(db: Db, file: FileRow, now: Date, by?: 'owner'): Leftovers {
 
   const shown = twins.filter((twin) => twin.state === 'shown');
   const fresh = { id, words: mine.words, modifiedAt: file.doc_modified_at };
-  const all = [...shown, fresh];
-  const best = all.reduce((a, b) => (betterOf(a, b) === 'fresh' ? b : a));
-  const merged = all
+  // One without its pages, as after a lost disk, gives way to any that has them.
+  const best = [...shown.filter((twin) => !files.hasLostPages(twin.id)), fresh].reduce((a, b) => (betterOf(a, b) === 'fresh' ? b : a));
+  const merged = [...shown, fresh]
     .filter((one) => one !== best)
     .flatMap((other) => {
       addInstructors(db, best.id, getFile(db, other.id)!.instructors);
@@ -233,6 +255,43 @@ function place(db: Db, file: FileRow, now: Date, by?: 'owner'): Leftovers {
   // The title people know it by.
   const { title } = shown[0] ?? file;
   return [...merged, ...move(best.id, 'shown', { title, merged_into: null, reason: null, question: null }, 'all but pages')];
+}
+
+/**
+ * Ends a file whose pages are gone, and what was merged into it, so that nothing is merged into it any more and whoever
+ * sent it can send it again.
+ */
+function giveUp(db: Db, id: string, now: Date): Leftovers {
+  const ended = db
+    .prepare(
+      `UPDATE gallery_files SET state = 'failed', reason = 'broken', question = NULL, updated_at = ?
+       WHERE id = ? OR (state = 'merged' AND merged_into = ?) RETURNING id`,
+    )
+    .all(now.toISOString(), id, id) as { id: string }[];
+  return ended.map((one) => ({ id: one.id, what: 'all' }));
+}
+
+/**
+ * Takes what is listed and cannot be opened out of the listing: after a lost disk, or a backup from before a file was
+ * blocked. A hidden file without pages stays hidden, as that is what keeps the document from coming in again.
+ */
+async function giveUpLost(deps: Deps, stop?: AbortSignal): Promise<void> {
+  if (!isDiskThere(deps)) return;
+  const { db, config } = deps;
+  const files = galleryFiles(config.gallery.filesDir);
+  const shown = db.prepare("SELECT id FROM gallery_files WHERE state = 'shown'").all() as { id: string }[];
+  let lost = 0;
+  for (const { id } of shown) {
+    await nextTurn();
+    stop?.throwIfAborted();
+    if (!files.hasLostPages(id)) continue;
+    decide(deps, (now) => {
+      if (getFile(db, id)?.state !== 'shown') return [];
+      lost++;
+      return giveUp(db, id, now);
+    });
+  }
+  if (lost) console.error(`Gallery: ${lost} file(s) had lost their pages and are no longer listed`);
 }
 
 /** What the owner has decided on files that keeps others like them out, in the order it is asked about. */
@@ -337,7 +396,8 @@ export function sweep(deps: Deps, stop?: AbortSignal): Promise<void> {
   const files = galleryFiles(config.gallery.filesDir);
   const before = (ms: number) => new Date(now().getTime() - ms).toISOString();
   return untilStopped(stop, async () => {
-    if (freeBytes() < GALLERY_LIMITS.minConvertingBytes) console.error('Gallery: the disk is nearly full, so nothing more is converted');
+    const isThere = isDiskThere(deps);
+    if (isThere && freeBytes() < GALLERY_LIMITS.minConvertingBytes) console.error('Gallery: the disk is nearly full, so nothing more is converted');
     // Questions whose uploaders have left since. The owner has a month from now.
     db.prepare("UPDATE gallery_files SET state = 'held', reason = 'unsure', updated_at = ? WHERE state = 'asking' AND uploader_id IS NULL").run(before(0));
     // Explicit files wait for the owner, who may have to report them.
@@ -348,6 +408,7 @@ export function sweep(deps: Deps, stop?: AbortSignal): Promise<void> {
     // Asked again: others get their turn while files are deleted, and one can be answered or approved meanwhile.
     const forget = db.prepare(`DELETE FROM gallery_files WHERE id = ? AND ${isOver}`);
     for (const { id } of over) {
+      if (arrivalsOf(db).has(id)) continue; // announced long ago, and on its way at last
       try {
         // The row first, so that nobody can decide on a file that is being deleted. Files without a row, which a crash in
         // between leaves, are deleted below.
@@ -360,7 +421,8 @@ export function sweep(deps: Deps, stop?: AbortSignal): Promise<void> {
     }
     // A visitor may have typed an address into one, and the file it is about can stay for ever.
     db.prepare('DELETE FROM gallery_reports WHERE closed_at <= ?').run(before(30 * DAY));
-    for (const entry of await readdir(config.gallery.filesDir, { withFileTypes: true })) {
+    await giveUpLost(deps, stop);
+    for (const entry of isThere ? await readdir(config.gallery.filesDir, { withFileTypes: true }) : []) {
       stop?.throwIfAborted();
       const id = entry.name;
       if (!isFileId(id) || !entry.isDirectory()) continue; // not ours
@@ -381,8 +443,12 @@ export function sweep(deps: Deps, stop?: AbortSignal): Promise<void> {
   });
 }
 
-/** Starts the timers. Returns stop, which does not wait for what is under way: that ends by itself and leaves no trace. */
-export function startGallery(deps: Deps): () => void {
+/**
+ * Starts the timers, and looks for files that have lost their pages, unless `isNew`: a gallery whose directory was only
+ * made now may be waiting for its disk. Returns stop, which does not wait for what is under way: that ends by itself
+ * and leaves no trace.
+ */
+export function startGallery(deps: Deps, isNew = false): () => void {
   const { enabled, anthropicKey } = deps.config.gallery;
   if (!enabled) return () => {};
   const review = claudeReview(anthropicKey);
@@ -403,6 +469,10 @@ export function startGallery(deps: Deps): () => void {
     timer.unref();
     return timer;
   };
+  if (!isNew) void untilStopped(stop.signal, () => giveUpLost(deps, stop.signal)).catch((e: unknown) => logFailure('start', e));
+  else if (deps.db.prepare("SELECT 1 FROM gallery_files WHERE state = 'shown'").get()) {
+    console.error('Gallery: the directory TP_GALLERY_DIR names was missing and has been made. If its disk is not back in an hour, files without pages leave the listing');
+  }
   const timers = [
     every(TICK_MS, 'tick', () => tick(deps, review, stop.signal)),
     every(HOUR, 'sweep', () => sweep(deps, stop.signal)),

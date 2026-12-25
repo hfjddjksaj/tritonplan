@@ -14,10 +14,11 @@ import {
   type GalleryPlacement, type UploadStatus,
 } from '@triton/shared';
 import type { Deps } from '../app';
-import { tx, type Db } from '../db/db';
+import { tx } from '../db/db';
 import { requireUser, type AppEnv } from '../http/guard';
 import type { RateLimiter } from '../http/rate-limit';
 import { identityHashes, isBanned } from './access';
+import { arrivalsOf } from './arriving';
 import { extensionOf, galleryFiles, isFileId } from './files';
 import { logFailure } from './import';
 import { knownCourses } from './known-courses';
@@ -144,7 +145,8 @@ async function receive(
 }
 
 /** Decides where a file that has arrived goes: refused, merged into its twin, or on to the converter. Null when it was given up meanwhile. */
-function settle(db: Db, file: FileRow, sha256: string, now: Date): GalleryState | null {
+function settle({ db, config }: Deps, file: FileRow, sha256: string, now: Date): GalleryState | null {
+  const files = galleryFiles(config.gallery.filesDir);
   return tx(db, () => {
     const same = db
       .prepare(
@@ -160,7 +162,7 @@ function settle(db: Db, file: FileRow, sha256: string, now: Date): GalleryState 
     const twin = shown.find(
       (other) =>
         other.course === file.course && other.quarter === file.quarter && other.kind === file.kind &&
-        other.instructors.some((i) => keys.has(i.key)),
+        other.instructors.some((i) => keys.has(i.key)) && !files.hasLostPages(other.id),
     );
     const state = blocked ? 'refused' : twin && !waits ? 'merged' : 'converting';
     const set = state === 'refused' ? { reason: 'taken_down' } : state === 'merged' ? { merged_into: twin!.id } : {};
@@ -178,8 +180,7 @@ export function uploadRoutes(deps: Deps, limiter: RateLimiter, ucsdOnly: Middlew
   const files = galleryFiles(config.gallery.filesDir);
   const auth = requireUser(deps, limiter);
 
-  // The files arriving or being queued now. In memory is enough: a restart ends their connections too.
-  const arriving = new Map<string, { body: Readable; bytes: number; userId: string }>();
+  const arriving = arrivalsOf(db);
 
   /**
    * Whether the disk can take one more file besides those on their way. Each needs its size twice, for the original
@@ -263,7 +264,7 @@ export function uploadRoutes(deps: Deps, limiter: RateLimiter, ucsdOnly: Middlew
     if (!parsed.data.newCourse && !(await knownCourses(deps)).has(placement.course)) return c.json({ error: 'unknown_course' }, 409);
     // Asked again in the writing: another answer can have arrived while this one was read.
     if (!setPlacement(db, file.id, placement, deps.now(), 'asking')) return notAsking();
-    decide(deps, (now) => advance(db, file.id, now));
+    decide(deps, (now) => advance(deps, file.id, now));
     return c.json({ status: uploadStatus(getFile(db, file.id)!.state) });
   });
 
@@ -291,7 +292,7 @@ export function uploadRoutes(deps: Deps, limiter: RateLimiter, ucsdOnly: Middlew
       await rename(part, original);
       // Asked again, half an hour may have passed. Nothing waits between this and the record.
       if (isBanned(db, sender)) return c.json({ error: 'uploads_off' }, 403);
-      const state = settle(db, file, got.sha256, deps.now());
+      const state = settle(deps, file, got.sha256, deps.now());
       if (!state) return c.json({ error: 'not_found' }, 404);
       kept = state === 'converting';
       if (kept) {

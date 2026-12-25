@@ -3,6 +3,7 @@ import { appendFileSync, chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync
 import { open } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
+import { Readable } from 'node:stream';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { GALLERY_LIMITS, type GalleryPlacement } from '@triton/shared';
 import { afterEach, beforeEach, describe, expect, test, vi, type MockInstance } from 'vitest';
@@ -12,6 +13,7 @@ import { createUser } from '../auth/users';
 import { openDb } from '../db/db';
 import { galleryDigestMail } from '../mail/templates';
 import { testDeps } from '../test-helpers';
+import { arrivalsOf } from './arriving';
 import { galleryFiles } from './files';
 import { knownCourses } from './known-courses';
 import * as pipeline from './pipeline';
@@ -61,8 +63,8 @@ const words = (from: number, to: number) => Array.from({ length: to - from }, (_
 /** Names its instructor, and neither a course nor a quarter, so there is nothing to ask. */
 const TEXT = `Professor Doe ${words(0, 398)}`;
 /** Each a decision of its own. */
-const advance = (deps: Deps, id: string, by?: 'owner') => decide(deps, (now) => pipeline.advance(deps.db, id, now, by));
-const publish = (deps: Deps, id: string, by?: 'owner') => decide(deps, (now) => pipeline.publish(deps.db, id, now, by));
+const advance = (deps: Deps, id: string, by?: 'owner') => decide(deps, (now) => pipeline.advance(deps, id, now, by));
+const publish = (deps: Deps, id: string, by?: 'owner') => decide(deps, (now) => pipeline.publish(deps, id, now, by));
 const pass = () => vi.fn<Review>(async () => ({ pass: true }));
 
 interface Conversion {
@@ -538,7 +540,7 @@ describe('room on the disk', () => {
   });
 
   test('it is looked at before each result', async () => {
-    let free = FLOOR;
+    let free = FLOOR + 1; // asked for once before them
     const { deps, arrive, converted, outcome } = setup({ freeBytes: () => free-- });
     const [first, second] = [arrive(), arrive({ quarter: 'WI25' })];
     for (const id of [first, second]) converted(id);
@@ -1094,6 +1096,109 @@ describe('near-copies of what was taken away', () => {
   });
 });
 
+describe('files whose pages are gone, as after a lost disk', () => {
+  const nearly = { text: TEXT.replace(' w200 ', ' tuesday ') };
+  const shorter = { text: TEXT.replace(/ w3[5-9]\d/g, '') };
+  const lose = (filesDir: string, ...ids: string[]) => ids.forEach((id) => rmSync(join(filesDir, id), { recursive: true }));
+
+  test('leave the listing with the sweep, together with what was merged into them, and what has its pages stays', async () => {
+    const { deps, filesDir, add, row, outcome, onDisk } = setup();
+    const merged = await add();
+    const lost = await add({ text: `${TEXT} ${words(1000, 1060)}` });
+    const kept = await add({}, { quarter: 'SP25' });
+    expect(row(merged)!.merged_into).toBe(lost);
+    lose(filesDir, lost);
+    await sweep(deps);
+    expect([merged, lost, kept].map(outcome)).toEqual([['failed', 'broken'], ['failed', 'broken'], ['shown', null]]);
+    expect(onDisk(kept)).toEqual(['pages']);
+    expect(listCourses(deps.db)).toEqual([{ course: 'MATH 20D', syllabi: 1, slides: 0, quarters: ['SP25'] }]);
+    expect(error.mock.calls).toEqual([[expect.stringMatching(/^Gallery: 1 .*pages/)]]);
+    await sweep(deps);
+    expect(error).toHaveBeenCalledTimes(1);
+  });
+
+  test('do so when the server starts', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const { deps, filesDir, add, outcome } = setup();
+    const id = await add();
+    lose(filesDir, id);
+    const stop = startGallery(deps);
+    await vi.waitFor(() => expect(outcome(id)).toEqual(['failed', 'broken']));
+    stop();
+  });
+
+  test('when nothing else is left in the gallery either, which is what a lost disk is', async () => {
+    const { deps, filesDir, add, outcome } = setup();
+    const ids = [await add(), await add({}, { quarter: 'SP25' })];
+    lose(filesDir, ...ids);
+    await sweep(deps);
+    expect(ids.map(outcome)).toEqual([['failed', 'broken'], ['failed', 'broken']]);
+  });
+
+  test('but nothing changes while the whole directory is missing, as on a disk that is mounted late; one line says so', async () => {
+    const { deps, clock, filesDir, add, to, arrive, outcome } = setup();
+    const ids = [await add(), await add({}, { quarter: 'SP25' })];
+    const waiting = arrive({ quarter: 'FA25' });
+    to(ids[1]!, 'hidden');
+    renameSync(filesDir, join(dir, 'away'));
+    clock.t = new Date(clock.t.getTime() + 3 * MINUTE);
+    for (let n = 0; n < 5; n++) {
+      await sweep(deps);
+      await tick(deps, pass());
+      clock.t = new Date(clock.t.getTime() + 5 * MINUTE);
+    }
+    expect([...ids, waiting].map(outcome)).toEqual([['shown', null], ['hidden', null], ['converting', null]]);
+    expect(error.mock.calls).toEqual([[expect.stringMatching(/directory.*ENOENT/)]]);
+    renameSync(join(dir, 'away'), filesDir);
+    await sweep(deps);
+    expect(outcome(ids[0]!)).toEqual(['shown', null]);
+  });
+
+  posixOnly('nor while it is closed to the server (POSIX modes)', async () => {
+    const { deps, filesDir, add, outcome } = setup();
+    const id = await add();
+    chmodSync(filesDir, 0);
+    try {
+      await sweep(deps);
+    } finally {
+      chmodSync(filesDir, 0o700);
+    }
+    expect(outcome(id)).toEqual(['shown', null]);
+    expect(error).toHaveBeenCalledTimes(1);
+  });
+
+  test.each<[string, Conversion]>([
+    ['the same document', {}],
+    ['one with another date', nearly],
+    ['a shorter one', shorter],
+  ])('%s sent again takes their place, with the title and the names people know', async (_what, conversion) => {
+    const { deps, filesDir, add, row, onDisk } = setup();
+    const slides = { kind: 'slides' as const };
+    const lost = await add({ modifiedAt: '2026-01-10T00:00:00.000Z' }, { ...slides, title: 'Lecture 1', instructors: ['Jane Doe', 'Amy Adams'] }, 'same');
+    lose(filesDir, lost);
+    const again = await add(conversion, { ...slides, title: 'x' }, 'same');
+    expect(row(again)).toMatchObject({ state: 'shown', title: 'Lecture 1' });
+    expect(row(again)!.instructors.map((i) => i.name)).toEqual(['Jane Doe', 'Amy Adams']);
+    expect(row(lost)).toMatchObject({ state: 'merged', merged_into: again });
+    expect(onDisk(again)).toEqual(['pages']);
+    expect(listCourses(deps.db)).toMatchObject([{ slides: 1 }]);
+  });
+
+  test('a hidden one stays hidden, or the document could come in again; restored or approved without its pages it has failed', async () => {
+    const { deps, filesDir, add, to, outcome } = setup();
+    const [hidden, held] = [await add(), await add({ text: `Doe ${words(5000, 5400)}` }, { quarter: 'SP25' })];
+    to(hidden, 'hidden');
+    to(held, 'held', 'unsure');
+    lose(filesDir, hidden, held);
+    await sweep(deps);
+    expect(outcome(hidden)).toEqual(['hidden', null]);
+    expect(outcome(await add(nearly))).toEqual(['held', 'like_hidden']);
+    publish(deps, hidden, 'owner');
+    advance(deps, held, 'owner');
+    expect([hidden, held].map(outcome)).toEqual([['failed', 'broken'], ['failed', 'broken']]);
+  });
+});
+
 describe('after a restart', () => {
   const later = (clock: { t: Date }, ms: number) => void (clock.t = new Date(clock.t.getTime() + ms));
 
@@ -1268,6 +1373,40 @@ describe('when something goes wrong', () => {
     expect([outcome(id), onDisk(id)]).toEqual([['shown', null], ['pages']]);
   });
 
+  test('free space that cannot be asked for stops the imports, with one line an hour, and not the reviews', async () => {
+    let broken = false;
+    const { deps, clock, arrive, converted, outcome } = setup({
+      freeBytes: () => {
+        if (broken) throw Object.assign(new Error('SECRET'), { code: 'EIO' });
+        return 40e9;
+      },
+    });
+    const [imported, finished, lost] = [arrive(), arrive({ quarter: 'SP25' }), arrive({ quarter: 'FA25' })];
+    converted(imported);
+    let reviews = 0;
+    await tick(deps, async () => {
+      if (!reviews++) broken = true;
+      return { pass: true };
+    });
+    deps.db.prepare("UPDATE gallery_files SET state = 'checking' WHERE id = ?").run(imported);
+    for (const [name, content] of [['text.txt', TEXT], ['sheets/s-001.jpg', jpeg('sheet')]] as const) {
+      mkdirSync(join(dir, 'files', imported, 'sheets'), { recursive: true });
+      writeFileSync(join(dir, 'files', imported, name), content);
+    }
+    converted(finished);
+    const review = pass();
+    for (let n = 0; n < 10; n++) {
+      await tick(deps, review);
+      clock.t = new Date(clock.t.getTime() + 5 * MINUTE);
+    }
+    expect(review).toHaveBeenCalledTimes(1);
+    expect([imported, finished, lost].map((id) => outcome(id)[0])).toEqual(['shown', 'converting', 'converting']);
+    expect(error.mock.calls).toEqual([[expect.stringMatching(/^Gallery: .*EIO/)]]);
+    broken = false;
+    await tick(deps, review);
+    expect(outcome(finished)).toEqual(['shown', null]);
+  });
+
   test('one whose review throws waits for the owner, so that it is not paid for again and again', async () => {
     const { deps, arrive, converted, outcome } = setup();
     const [bad, good] = [arrive({ quarter: 'WI25' }), arrive()];
@@ -1378,6 +1517,19 @@ describe('the sweep', () => {
     at(clock, 1000);
     await sweep(deps);
     expect(left()).toEqual(['open']);
+  });
+
+  test('an upload that is arriving now is never forgotten, however long ago it was announced', async () => {
+    const { deps, clock, arrive, to, row, onDisk } = setup();
+    const id = arrive();
+    to(id, 'uploading');
+    arrivalsOf(deps.db).set(id, { body: Readable.from([]), bytes: 1, userId: 'u' });
+    at(clock, 5 * HOUR);
+    await sweep(deps);
+    expect([row(id)?.state, onDisk(id)]).toEqual(['uploading', ['original.pdf']]);
+    arrivalsOf(deps.db).delete(id);
+    await sweep(deps);
+    expect([row(id), onDisk(id)]).toEqual([null, null]);
   });
 
   test('an upload announced two hours ago that never came is forgotten', async () => {

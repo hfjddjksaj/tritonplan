@@ -10,7 +10,7 @@ import type { Deps, Mount } from './app';
 import { createSession } from './auth/sessions';
 import { createUser } from './auth/users';
 import { openDb } from './db/db';
-import { getFile } from './gallery/store';
+import { getFile, insertFile, setState } from './gallery/store';
 import { start } from './start';
 
 let log: ReturnType<typeof vi.spyOn>;
@@ -174,6 +174,34 @@ describe('a gallery whose directories cannot be used', () => {
     } finally {
       chmodSync(join(dir, name), 0o700);
     }
+  });
+
+  test('one that was missing altogether is made, and what was shown stays so for now: its disk may only be late', async () => {
+    const path = join(dir, 'test.db');
+    vi.stubEnv('TP_DB_PATH', path);
+    const db = openDb(path);
+    const { id: uploaderId } = createUser(db, { email: 'me@ucsd.edu', verified: true }, new Date());
+    const id = insertFile(db, { course: 'MATH 20D', quarter: 'WI26', kind: 'syllabus', instructors: ['Jane Doe'], title: null, ext: 'pdf', bytes: 1, uploaderId }, new Date());
+    setState(db, id, ['uploading'], 'shown', { pages: 1 }, new Date());
+    db.close();
+    const stateAfterStart = async () => {
+      let state: string | undefined;
+      const running = start((deps) => {
+        state = getFile(deps.db, id)!.state;
+        return (app) => void app.get('/api/hooks/state', (c) => c.text(getFile(deps.db, id)!.state));
+      });
+      const base = await listening(running);
+      for (let n = 0; n < 5; n++) {
+        await sleep(20);
+        state = await (await fetch(`${base}/api/hooks/state`)).text();
+      }
+      await stopped(running);
+      return state;
+    };
+    expect(await stateAfterStart()).toBe('shown');
+    expect(error.mock.calls).toEqual([[expect.stringMatching(/^Gallery: .*TP_GALLERY_DIR.*missing/)]]);
+    // It is there now, and nothing in it: the pages are gone.
+    expect(await stateAfterStart()).toBe('failed');
   });
 
   test.skipIf(process.platform === 'win32')('a queue that belongs to somebody else and can be read is enough: root owns it on the server (POSIX modes)', async () => {

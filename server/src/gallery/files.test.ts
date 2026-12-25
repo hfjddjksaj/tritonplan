@@ -66,6 +66,20 @@ describe('galleryFiles', () => {
     await expect(files.dropInTurns('..', what)).rejects.toThrow();
   });
 
+  test('a file has lost its pages when the first one is gone, and nobody can tell while the whole gallery is', () => {
+    const files = galleryFiles(join(dir, 'gallery'));
+    expect(files.hasLostPages(ID)).toBe(false);
+    write(files.page(ID, 1));
+    expect(files.hasLostPages(ID)).toBe(false);
+    rmSync(files.page(ID, 1));
+    expect(files.hasLostPages(ID)).toBe(true);
+    rmSync(join(dir, 'gallery', ID), { recursive: true });
+    expect(files.hasLostPages(ID)).toBe(true);
+    rmSync(join(dir, 'gallery'), { recursive: true });
+    writeFileSync(join(dir, 'gallery'), 'in the way');
+    expect(files.hasLostPages(ID)).toBe(false);
+  });
+
   test('dropping what is not there is quiet', () => {
     const files = galleryFiles(dir);
     expect(() => files.drop(ID, 'all but pages')).not.toThrow();
