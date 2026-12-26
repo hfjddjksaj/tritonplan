@@ -7,7 +7,7 @@ import type { UserPrefs } from '@triton/shared';
 import { fetchMe, NO_ANSWER, type Account, type Me } from '../../lib/cloud/api';
 import { fetchPrefs } from '../../lib/cloud/get';
 import { accountLook, guestLook, type Look } from '../../lib/cloud/look';
-import { ask, forgetAccount, type Failed } from '../../lib/gallery/answers';
+import { ask, forgetAccount, renew, type Failed } from '../../lib/gallery/answers';
 import { nav } from '../../lib/nav';
 
 interface Rights {
@@ -22,7 +22,10 @@ interface Rights {
 }
 
 export interface Session extends Rights {
-  /** null: signed out. */
+  /**
+   * null: signed out. An open page stays as it is while its reader signs out and in again. For anybody else it is loaded
+   * again, so it need not clear what has been typed into it.
+   */
   me: Me | null;
   /** Reads the rights and the two counts again: after a change of ours that may have moved them. */
   refresh(): Promise<void>;
@@ -53,8 +56,13 @@ const readSettings = (): Promise<Settings> => fetchPrefs().then((prefs) => prefs
 
 interface Found { account: Account; rights: Rights; settings: Settings }
 
-/** All at once; what comes back of the rest is of no use to somebody who is not signed in, or without a gallery. */
-async function whoIsThis(look: boolean): Promise<Found | Failed> {
+const isAnother = (me: Me | null, last: string | null) => me !== null && last !== null && me.email !== last;
+
+/**
+ * All at once; what comes back of the rest is of no use to somebody who is not signed in, or without a gallery. Nor is it
+ * waited for when this is not `last`, who was signed in here before: that is news enough, whatever this one may do.
+ */
+async function whoIsThis(look: boolean, last: string | null): Promise<Found | Failed> {
   const access = ask<Partial<Rights>>('/access');
   const settings = look ? readSettings() : undefined;
   let account: Account;
@@ -66,6 +74,7 @@ async function whoIsThis(look: boolean): Promise<Found | Failed> {
   const nobody: Found = { account: { ...account, me: null }, rights: NO_RIGHTS, settings: undefined };
   if (!account.gallery) return { ...nobody, account };
   if (!account.me) return nobody;
+  if (isAnother(account.me, last)) return { ...nobody, account };
   const r = await access;
   if (r.ok) return { account, rights: { ...NO_RIGHTS, ...r.body }, settings: await settings };
   if (r.status === 401) return nobody; // the session ended between the two answers
@@ -84,6 +93,8 @@ export function useAccount(onClosed: (account: Account) => void) {
   }, []);
   const closed = useRef(onClosed);
   closed.current = onClosed;
+  // Who was the last to be signed in here. Stays when their session ends: so does what they have left open.
+  const last = useRef<string | null>(null);
 
   // One read at a time, in the order asked for, so that no answer lands on top of a newer one.
   const line = useRef<Promise<unknown>>(Promise.resolve());
@@ -100,52 +111,56 @@ export function useAccount(onClosed: (account: Account) => void) {
   }, [show]);
 
   // The whole check: who, what they may do, and with `look` their settings. Whoever asks before it has begun shares it.
-  const next = useRef<{ look: boolean; done: Promise<void> } | null>(null);
-  const check = useCallback((look: boolean): Promise<void> => {
+  // True: it has been answered, and the pages are open for whom it found.
+  const next = useRef<{ look: boolean; done: Promise<boolean> } | null>(null);
+  const check = useCallback((look: boolean): Promise<boolean> => {
     if (next.current) {
       next.current.look ||= look;
       return next.current.done;
     }
-    const mine = { look, done: Promise.resolve() };
+    const mine = { look, done: Promise.resolve(false) };
     next.current = mine;
     mine.done = inTurn(async () => {
       next.current = null;
       const begun = now.current;
       // null: a change is still being saved, so what the server says now may be older than what it is about to have.
       const before = begun.kind === 'open' && !begun.look.prefs.hasPending() ? begun.look.prefs.get() : null;
-      const found = await whoIsThis(mine.look);
-      if (!alive.current) return;
+      const found = await whoIsThis(mine.look, last.current);
+      if (!alive.current) return false;
       const was = now.current;
       if ('ok' in found) {
         if (was.kind !== 'open') show({ kind: 'away', failed: found });
-        return; // what is on screen stays: this says nothing about the account
+        return false; // what is on screen stays: this is no news of another account
       }
       const { account: { me, gallery }, rights } = found;
       if (!gallery) {
         if (was.kind === 'open') nav.assign('/');
         else closed.current(found.account);
-        return;
+        return false;
+      }
+      // What the pages hold, half-filled forms included, is somebody else's, even if their session had ended before.
+      if (isAnother(me, last.current)) {
+        if (was.kind === 'open') was.look.prefs.dispose();
+        show({ kind: 'loading' });
+        nav.reload();
+        return false;
       }
       if (was.kind === 'open' && was.me?.email === me?.email) {
         // A setting changed here while the answer was on its way is newer than the answer.
         if (found.settings && was.look.prefs.get() === before) was.look.prefs.adopt(found.settings);
         showRights(was, rights, me);
-        return;
+        return true;
       }
-      if (was.kind === 'open' && was.me && me) {
-        // Another tab signed in as someone else: what the pages hold, half-filled forms included, is not theirs.
-        was.look.prefs.dispose();
-        show({ kind: 'loading' });
-        nav.reload();
-        return;
-      }
+      // The first look, or a sign-in or the end of a session under the open pages, which stay.
       const settings = me && !mine.look ? await readSettings() : found.settings;
-      if (!alive.current) return;
+      if (!alive.current) return false;
       if (was.kind === 'open') {
         was.look.prefs.dispose();
         forgetAccount();
       }
+      if (me) last.current = me.email;
       show({ kind: 'open', me, rights, look: me ? accountLook(me.email, settings) : guestLook() });
+      return true;
     });
     return mine.done;
   }, [inTurn, show, showRights]);
@@ -162,12 +177,12 @@ export function useAccount(onClosed: (account: Account) => void) {
     if (over) await check(false);
   }, [check, inTurn, showRights]);
 
-  const expired = useCallback(() => check(false), [check]);
+  const expired = useCallback(async () => { await check(false); }, [check]);
 
   /** After a sign-in in this page. `address`: where to load the page again when the server does not say who it is. */
   const signedIn = useCallback(async (address: string) => {
     await check(true);
-    if (alive.current && !(now.current.kind === 'open' && now.current.me)) nav.assign(address);
+    if (alive.current && now.current.kind === 'open' && !now.current.me) nav.assign(address);
   }, [check]);
 
   const retry = useCallback(() => {
@@ -180,7 +195,9 @@ export function useAccount(onClosed: (account: Account) => void) {
     void check(true);
     // Another tab may have signed in or out meanwhile, confirmed a UCSD account, or changed the look.
     const onVisible = () => {
-      if (document.visibilityState === 'visible' && now.current.kind !== 'loading') void check(true);
+      if (document.visibilityState !== 'visible' || now.current.kind === 'loading') return;
+      // The account first: what is asked for after it is asked for whom it found.
+      void check(true).then((open) => { if (open) renew(); });
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => {

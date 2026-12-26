@@ -5,6 +5,10 @@
 .gal-top .brand__sub {
   color: var(--text-muted);
 }
+/* White digits this small are too faint on the planner's red. */
+.gal-top .topbar .tab__badge {
+  background: var(--conflict-ink);
+}
 
 /* ------------------------------------------------ a page */
 .gal-main {

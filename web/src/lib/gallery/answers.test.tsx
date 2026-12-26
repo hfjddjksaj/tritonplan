@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, StrictMode, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { nav } from '../nav';
-import { ask, forget, forgetAccount, resetAnswersForTests, useAnswer } from './answers';
+import { ask, forget, forgetAccount, renew, resetAnswersForTests, useAnswer } from './answers';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -237,8 +237,7 @@ describe('useAnswer', () => {
     // The request goes out once all that happens in one go has happened.
     late();
     await settle();
-    expect(sent.length).toBeLessThanOrEqual(1);
-    sent = [];
+    expect(sent).toEqual([]);
     late();
     await settle();
     expect(sent).toEqual([]);
@@ -288,6 +287,38 @@ describe('useAnswer', () => {
     await pass(1);
     await settle();
     expect(says('/courses')).toBe('- failed 0');
+  });
+});
+
+describe('renew', () => {
+  it('asks once for each answer on screen that is no longer new, and shows the old one until then', async () => {
+    await render(<><User path="/courses" name="a" /><User path="/courses" name="b" /><User path="/uploads" /></>);
+    await sent[0]!.answer(200, { n: 1 });
+    await pass(5_000);
+    await sent[1]!.answer(200, { n: 2 });
+    await pass(55_000);
+    sent = [];
+    act(() => { renew(); renew(); });
+    await settle();
+    expect(paths()).toEqual(['/courses']);
+    expect(says('a')).toBe('1');
+    renew(); // it is on its way
+    await settle();
+    expect(sent).toHaveLength(1);
+    await sent[0]!.answer(200, { n: 3 });
+    expect([says('a'), says('b'), says('/uploads')]).toEqual(['3', '3', '2']);
+  });
+
+  it('asks again for what has failed, and for nothing that is not on screen', async () => {
+    await render(<><User path="/courses" /><User path="/uploads" /></>);
+    await sent[0]!.answer(200, { n: 1 });
+    await sent[1]!.answer(500);
+    await render(<User path="/uploads" />);
+    await pass(60_000);
+    sent = [];
+    renew();
+    await settle();
+    expect(paths()).toEqual(['/uploads']);
   });
 });
 

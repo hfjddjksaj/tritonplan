@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, StrictMode } from 'react';
+import { act, StrictMode, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { UserPrefs } from '@triton/shared';
 import type { Account, Me } from '../../lib/cloud/api';
@@ -24,11 +24,15 @@ let session: Session;
 let skin: SkinState | null;
 let uploads: string;
 let courses: string;
+/** What somebody has typed into a page and not sent. */
+let draft: string;
+let setDraft: (text: string) => void;
 vi.mock('./GalleryTopbar', async (importOriginal) => {
   const mod = await importOriginal<typeof import('./GalleryTopbar')>();
   function Spy() {
     session = useSession();
     skin = useSkin();
+    [draft, setDraft] = useState('');
     const read = (a: { value: { of?: string } | null; failed: { status: number } | null }) => a.value?.of ?? (a.failed ? String(a.failed.status) : '…');
     uploads = read(useAnswer<{ of: string }>('/uploads'));
     courses = read(useAnswer<{ of: string }>('/courses/MATH-20D'));
@@ -134,6 +138,25 @@ async function pageIs(state: DocumentVisibilityState) {
   await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
   await settle();
   spy.mockRestore();
+}
+const type = (name: string, value: string) => act(() => {
+  const input = el<HTMLInputElement>(`input[name="${name}"]`)!;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+});
+async function signIn(me = SAM) {
+  await click('Sign in');
+  type('email', me.email);
+  type('password', 'correct horse');
+  srv.instead['POST /api/auth/login'] = () => { srv.who = me; return json(200, { ok: true }); };
+  await act(async () => el<HTMLButtonElement>('form button[type="submit"]')!.click());
+  await settle();
+}
+/** Only the clock; whatever waits goes on waiting for real. */
+function aMinuteLater() {
+  const then = Date.now() + 60_000;
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(then);
 }
 const accountButton = () => el<HTMLButtonElement>('.acctbtn');
 const dialogs = () => [...document.body.querySelectorAll('[role="dialog"]')];
@@ -320,20 +343,6 @@ describe('the top bar', () => {
 });
 
 describe('signing in', () => {
-  const type = (name: string, value: string) => act(() => {
-    const input = el<HTMLInputElement>(`input[name="${name}"]`)!;
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-  });
-  async function signIn() {
-    await click('Sign in');
-    type('email', SAM.email);
-    type('password', 'correct horse');
-    srv.instead['POST /api/auth/login'] = () => { srv.who = SAM; return json(200, { ok: true }); };
-    await act(async () => el<HTMLButtonElement>('form button[type="submit"]')!.click());
-    await settle();
-  }
-
   it('opens over the page; Google comes back to the present address', async () => {
     await mountAs(null, '/gallery/math-20d/fa26');
     await click('Sign in');
@@ -485,14 +494,6 @@ describe('coming back to the tab', () => {
     expect(readLocalPrefs()).toBeNull();
   });
 
-  it('signed in as somebody else: nothing of the first stays on screen, and the page is loaded again', async () => {
-    await mountAs(SAM);
-    srv.who = ANA;
-    await pageIs('visible');
-    expect(reload).toHaveBeenCalledTimes(1);
-    expect(container.querySelector('.topbar')).toBeNull();
-  });
-
   it('the same account: its details, its rights, its counts and its look are up to date', async () => {
     await mountAs(SAM);
     expect(uploads).toBe(SAM.email);
@@ -551,6 +552,34 @@ describe('coming back to the tab', () => {
     expect(readLocalPrefs()).toEqual({ skin: 'spring' });
   });
 
+  it('answers on screen that have grown old are asked for again, each once; new ones are not', async () => {
+    await mountAs(SAM);
+    const askedNow = () => [asked('/api/gallery/uploads'), asked('/api/gallery/courses/MATH-20D')];
+    expect(askedNow()).toEqual([1, 1]);
+    await pageIs('visible');
+    expect(askedNow()).toEqual([1, 1]);
+    aMinuteLater();
+    await pageIs('hidden');
+    expect(askedNow()).toEqual([1, 1]);
+    srv.instead['GET /api/gallery/uploads'] = () => json(200, { of: 'a later list' });
+    await pageIs('visible');
+    expect(askedNow()).toEqual([2, 2]);
+    expect(uploads).toBe('a later list');
+    await pageIs('visible');
+    expect(askedNow()).toEqual([2, 2]);
+  });
+
+  it('old answers stay as they are while the server cannot say who this is', async () => {
+    await mountAs(SAM);
+    aMinuteLater();
+    srv.down = true;
+    await pageIs('visible');
+    expect(asked('/api/gallery/uploads')).toBe(1);
+    srv.down = false;
+    await pageIs('visible');
+    expect(asked('/api/gallery/uploads')).toBe(2);
+  });
+
   it('a server that does not answer changes nothing', async () => {
     srv.access.questions = 2;
     await mountAs(SAM, '/gallery/MATH-20D/FA26');
@@ -566,6 +595,83 @@ describe('coming back to the tab', () => {
     await pageIs('visible');
     expect(assign.mock.calls).toEqual([['/']]);
     expect(closed).toEqual([]);
+  });
+});
+
+describe('another account', () => {
+  /** What Sam has left open is gone from the screen, and with it from the page: it is loaded again, at the same address. */
+  const loadedAgain = () => {
+    expect(container.querySelector('.topbar')).toBeNull();
+    expect(document.body.textContent).toBe('');
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(assign).not.toHaveBeenCalled();
+  };
+  async function samLeavesADraft() {
+    await mountAs(SAM, '/gallery/MATH-20D/FA26');
+    act(() => setDraft("sam's draft"));
+    expect(draft).toBe("sam's draft");
+  }
+
+  it('straight after the first', async () => {
+    await samLeavesADraft();
+    srv.who = ANA;
+    await pageIs('visible');
+    loadedAgain();
+  });
+
+  it.each<[string, () => Promise<void>]>([
+    ['in another tab', async () => { srv.who = ANA; await pageIs('visible'); }],
+    ['in the dialog', () => signIn(ANA)],
+    ['in another tab, found out by a refused request', async () => { srv.who = ANA; await act(() => session.expired()); }],
+  ])("after the first one's session has ended, %s", async (_, anaSignsIn) => {
+    await samLeavesADraft();
+    srv.who = null;
+    await act(() => session.expired());
+    await pageIs('visible');
+    expect(session.me).toBeNull();
+    expect(reload).not.toHaveBeenCalled();
+    await anaSignsIn();
+    await settle();
+    loadedAgain();
+  });
+
+  it.each<[string, () => Response | Promise<Response>]>([
+    ['429', () => json(429, { error: 'rate_limited', retryAfter: 60 })],
+    ['502', () => json(502, '')],
+    ['no answer', () => { throw new TypeError('x'); }],
+    ['still waiting for one', () => new Promise(() => {})],
+  ])('is noticed also when what they may do cannot be read: %s', async (_, access) => {
+    await samLeavesADraft();
+    srv.who = ANA;
+    srv.instead['GET /api/gallery/access'] = access;
+    await pageIs('visible');
+    loadedAgain();
+  });
+
+  it.each<[string, () => Promise<void>]>([
+    ['in another tab', async () => { srv.who = SAM; await pageIs('visible'); }],
+    ['in the dialog', () => signIn(SAM)],
+  ])('the same person once more, %s, finds the page as they left it', async (_, samSignsIn) => {
+    await samLeavesADraft();
+    const heading = container.querySelector('h1');
+    srv.who = null;
+    await act(() => session.expired());
+    await samSignsIn();
+    expect(session.me).toEqual(SAM);
+    expect(uploads).toBe(SAM.email);
+    expect(draft).toBe("sam's draft");
+    expect(container.querySelector('h1')).toBe(heading);
+    expect(reload).not.toHaveBeenCalled();
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it('what a guest has begun is still there once they have signed in', async () => {
+    await mountAs(null);
+    act(() => setDraft('begun'));
+    await signIn(ANA);
+    expect(session.me).toEqual(ANA);
+    expect(draft).toBe('begun');
+    expect(reload).not.toHaveBeenCalled();
   });
 });
 

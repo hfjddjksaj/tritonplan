@@ -137,6 +137,11 @@ export function forget(prefix = ''): void {
   }
 }
 
+/** For whoever comes back to the page: what is on screen and no longer new is asked for again. */
+export function renew(): void {
+  for (const [path, k] of kept) look(path, k);
+}
+
 /** The same for everybody, so that signing in does not take the course one is looking at off the screen. */
 const isPublic = (path: string) => /^\/courses(\/|$)/.test(path);
 
