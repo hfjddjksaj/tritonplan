@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import type { CourseSummary } from '../../lib/gallery/course-search';
+import { SEARCH_MAX, type CourseSummary } from '../../lib/gallery/course-search';
 import { resetTabForTests } from '../../lib/gallery/tab';
 import { CourseList, OPEN_ALL_UP_TO } from './CourseList';
 
@@ -175,7 +175,19 @@ describe('the search', () => {
     expect(subjects()).toEqual([]);
     expect(container.textContent).toBe("Nothing for CSE 130 yetIf you've taken it, its syllabus would help the next person. Upload for CSE 130");
     expect(container.querySelector('a.btn')!.getAttribute('href')).toBe('/gallery/upload?course=CSE-130');
-    expect(container.querySelector('[role="status"]')!.textContent).toBe('Nothing for CSE 130 yet');
+  });
+
+  it('that there is nothing is read out: the words come into a place that was there before', () => {
+    show(FEW);
+    const place = container.querySelector('[role="status"]')!;
+    expect(place.textContent).toBe('');
+    type('cse130');
+    expect(place.textContent).toBe('Nothing for CSE 130 yet');
+    type('whitfield');
+    expect(place.textContent).toBe('No course matches "whitfield". Search by course code, like MATH 20D.');
+    type('cse');
+    expect(place.textContent).toBe('');
+    expect([...container.querySelectorAll('[role="status"]')]).toEqual([place]);
   });
 
   it('words that are no course: says how to search, and shows them as text', () => {
@@ -217,6 +229,11 @@ describe('the search', () => {
     expect(list.scrollTop).toBe(0);
     expect(vi.mocked(list.scrollIntoView).mock.contexts).toEqual(moved ? [list] : []);
     vi.unstubAllGlobals();
+  });
+
+  it('takes no more than a course could need', () => {
+    show(FEW);
+    expect(field().maxLength).toBe(SEARCH_MAX);
   });
 
   it('has a name', () => {

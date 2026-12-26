@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { SEARCH_MAX } from './course-search';
 import { inTab, keepInTab, resetTabForTests } from './tab';
 
 const KEY = 'triton-planner:gallery-tab:v1';
@@ -35,7 +36,15 @@ it('is found again by a page that is loaded again or come back to, and by no oth
   expect(inTab()).toEqual(NOTHING);
 });
 
-it.each(['{', 'null', '[]', '{"search":7,"left":[]}', '{"search":""}', '{"search":"","left":[["home","x"]]}', '{"search":"","left":[7]}'])(
+const typed = (length: number) => JSON.stringify({ left: [], search: 'm'.repeat(length) });
+
+it('the longest search the field takes is found again', () => {
+  sessionStorage.setItem(KEY, typed(SEARCH_MAX));
+  load('reload');
+  expect(inTab().search).toHaveLength(SEARCH_MAX);
+});
+
+it.each([typed(SEARCH_MAX + 1), '{', 'null', '[]', '{"search":7,"left":[]}', '{"search":""}', '{"search":"","left":[["home","x"]]}', '{"search":"","left":[7]}'])(
   'what is broken counts as nothing: %s',
   (raw) => {
     sessionStorage.setItem(KEY, raw);

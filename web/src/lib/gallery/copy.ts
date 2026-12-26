@@ -11,6 +11,9 @@ export function failedText(failed: Failed): string {
   return failureText(failed);
 }
 
+/** Of a course nobody has added anything for. */
+export const noFilesYet = (course: string) => `Nothing for ${course} yet`;
+
 /** What the tab calls a page, as far as the address tells. null: the gallery's own name. */
 export function pageTitle(route: GalleryRoute): string | null {
   switch (route.page) {

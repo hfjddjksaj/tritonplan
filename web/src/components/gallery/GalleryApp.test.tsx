@@ -1053,7 +1053,7 @@ describe('the front page', () => {
     onAPhone();
     await mountAs(null);
     expect(el('.gal-hello')).toBeNull();
-    expect(el('.gal-nothing')!.textContent).toBe(
+    expect(el('.gal-rail .rail__scroll')!.textContent).toBe(
       "No courses yetSoon this page will show syllabi and lecture slides from past quarters. It's brand new, so the first one could be yours. Upload a syllabus or slides",
     );
   });

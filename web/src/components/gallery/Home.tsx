@@ -1,6 +1,7 @@
 /** The front page, and what is said where there is nothing yet. Words over the scenery stand on a card, never on the picture. */
 import type { ReactNode } from 'react';
 import { GALLERY_NAME } from '../../lib/brand';
+import { noFilesYet } from '../../lib/gallery/copy';
 import { useCourses } from '../../lib/gallery/course-search';
 import { GalleryLink, PageHeading, useTitle } from '../../lib/gallery/nav';
 import { ChevronLeft, Upload } from './icons';
@@ -60,7 +61,7 @@ export function Home(): JSX.Element | null {
 /** The page of a course nobody has added anything for. */
 export function NothingYet({ course }: { course: string }): JSX.Element {
   return (
-    <Card title={`Nothing for ${course} yet`}>
+    <Card title={noFilesYet(course)}>
       <p className="gal-lede">{SHARE_IT}</p>
       <UploadFor course={course} />
     </Card>

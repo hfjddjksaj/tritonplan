@@ -3,8 +3,8 @@
  * phone's first page. Nowhere does it say how much there is of anything.
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { failedText } from '../../lib/gallery/copy';
-import { bySubject, matches, nothingFor, useCourses, type CourseSummary } from '../../lib/gallery/course-search';
+import { failedText, noFilesYet } from '../../lib/gallery/copy';
+import { bySubject, matches, nothingFor, SEARCH_MAX, useCourses, type CourseSummary } from '../../lib/gallery/course-search';
 import { GalleryLink } from '../../lib/gallery/nav';
 import { inTab, keepInTab } from '../../lib/gallery/tab';
 import { readJson, writeJson } from '../../lib/storage';
@@ -38,12 +38,12 @@ export function CourseList({ courses, current, none = <p className="gal-none">No
   const subjects = useMemo(() => bySubject(courses.map((c) => c.course)), [courses]);
   const newest = useMemo(() => new Map(courses.map((c) => [c.course, c.quarters[0] ?? null])), [courses]);
   const searching = typed.trim() !== '';
-  const found = useMemo(
-    () => (searching
-      ? subjects.map(({ code, courses }) => ({ code, courses: courses.filter((c) => matches(c, typed)) })).filter((s) => s.courses.length)
-      : subjects),
-    [subjects, searching, typed],
-  );
+  const found = useMemo(() => {
+    if (!searching) return subjects;
+    const hit = matches(typed);
+    return subjects.map(({ code, courses }) => ({ code, courses: courses.filter(hit) })).filter((s) => s.courses.length);
+  }, [subjects, searching, typed]);
+  const nothing = searching && !found.length ? nothingFor(typed) : null;
 
   const isOpen = (code: string) =>
     searching ? !shut.includes(code) : folds[code] ?? (courses.length <= OPEN_ALL_UP_TO || !!current?.startsWith(`${code} `));
@@ -92,6 +92,7 @@ export function CourseList({ courses, current, none = <p className="gal-none">No
             aria-label="Search courses"
             autoComplete="off"
             spellCheck={false}
+            maxLength={SEARCH_MAX}
             value={typed}
             onChange={(e) => search(e.target.value)}
           />
@@ -115,29 +116,35 @@ export function CourseList({ courses, current, none = <p className="gal-none">No
             </ul>
           </Fold>
         ))}
-        {!found.length && (searching ? <NothingFound typed={typed} /> : none)}
+        {/* Always there: a screen reader reads out what changes in it, not what comes together with it. */}
+        <div role="status">
+          {nothing && ('course' in nothing ? (
+            <p className="gal-nothing">{noFilesYet(nothing.course)}</p>
+          ) : (
+            <p className="gal-none">No course matches "{nothing.words}". Search by course code, like MATH 20D.</p>
+          ))}
+        </div>
+        {nothing && 'course' in nothing && <Share text={SHARE_IT} course={nothing.course} />}
+        {!searching && !found.length && none}
       </div>
     </>
   );
 }
 
-/** Nothing there, and what one could do about it. */
-const Nothing = ({ title, text, course }: { title: string; text: string; course: string | null }) => (
-  <div className="gal-nothing">
-    <p className="gal-nothing__title" role="status">{title}</p>
-    <p className="gal-intro__text">{text}</p>
+/** Under the words that there is nothing: what one could do about it. */
+const Share = ({ text, course }: { text: string; course: string | null }) => (
+  <div className="gal-share">
+    <p>{text}</p>
     <UploadFor course={course} />
   </div>
 );
 
-function NothingFound({ typed }: { typed: string }) {
-  const nothing = nothingFor(typed);
-  return 'course' in nothing ? (
-    <Nothing title={`Nothing for ${nothing.course} yet`} text={SHARE_IT} course={nothing.course} />
-  ) : (
-    <p className="gal-none" role="status">No course matches "{nothing.words}". Search by course code, like MATH 20D.</p>
-  );
-}
+const FirstDay = () => (
+  <>
+    <p className="gal-nothing">No courses yet</p>
+    <Share text={FIRST_DAY} course={null} />
+  </>
+);
 
 /**
  * The list at the left of a page, or a page of its own. While that is a phone's it stays, unseen, behind the course that
@@ -159,7 +166,7 @@ export function CourseRail({ current, place }: {
         <CourseList
           courses={value.courses}
           current={current}
-          none={place === 'page' ? <Nothing title="No courses yet" text={FIRST_DAY} course={null} /> : undefined}
+          none={place === 'page' ? <FirstDay /> : undefined}
         />
       ) : failed && (
         <div className="gal-away">

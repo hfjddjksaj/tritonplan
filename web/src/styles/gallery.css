@@ -151,12 +151,18 @@
 }
 .gal-nothing {
   padding: 26px 10px 0;
-}
-.gal-nothing__title {
   font-size: 16px;
   font-weight: 700;
 }
-.gal-nothing .btn {
+.gal-share {
+  padding: 4px 10px 0;
+}
+.gal-share > p {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+.gal-share .btn {
   margin-top: 16px;
 }
 .gal-away {
@@ -300,7 +306,7 @@
   .gal-none {
     font-size: 14px;
   }
-  .gal-nothing .btn,
+  .gal-share .btn,
   .gal-hello .btn {
     height: 46px;
     font-size: 14.5px;

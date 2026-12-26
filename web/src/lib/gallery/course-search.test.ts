@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bySubject, matches, nothingFor } from './course-search';
+import { bySubject, matches, nothingFor, SEARCH_MAX } from './course-search';
 
 describe('bySubject', () => {
   it('groups from A to Z, and orders numbers as numbers', () => {
@@ -18,11 +18,11 @@ describe('bySubject', () => {
 
 describe('matches', () => {
   it.each(['math20', 'MATH-020', '20', ' math 20d ', 'm', 'Math 20 D', 'ma2', 'MATH 0', '020d', 'math\u00a020d', 'math\u201120d', ''])(
-    'finds MATH 20D by "%s"', (typed) => expect(matches('MATH 20D', typed)).toBe(true),
+    'finds MATH 20D by "%s"', (typed) => expect(matches(typed)('MATH 20D')).toBe(true),
   );
 
   it.each(['th', '0D', '21', '20E', 'mathd', 'math 20d fa26', 'whitfield', '数学', '.*', 'm%'])(
-    'does not find MATH 20D by "%s"', (typed) => expect(matches('MATH 20D', typed)).toBe(false),
+    'does not find MATH 20D by "%s"', (typed) => expect(matches(typed)('MATH 20D')).toBe(false),
   );
 
   it.each([
@@ -34,7 +34,25 @@ describe('matches', () => {
     ['  ', 'CSE 12', true],
     ['2', 'BILD 2', true],
     ['cse 12', 'CSE 12', true],
-  ])('"%s" and %s: %s', (typed, course, found) => expect(matches(course, typed)).toBe(found));
+  ])('"%s" and %s: %s', (typed, course, found) => expect(matches(typed)(course)).toBe(found));
+
+  // Somebody pastes what is no course, and there are many courses to hold it against.
+  const COURSES = Array.from({ length: 1000 }, (_, i) => `MATH ${i + 1}`);
+  it.each([
+    ['20,000 letters', 'A'.repeat(20_000), []],
+    ['20,000 zeros', '0'.repeat(20_000), []],
+    ['20,000 spaces', ' '.repeat(20_000), COURSES], // nothing is typed
+    // A pattern that can share these out in more than one way tries them all before it gives up at the full stop.
+    ['2,000 letters and a full stop', `${'A'.repeat(2000)}.`, []],
+    ['20,000 letters and a full stop', `${'A'.repeat(20_000)}.`, []],
+    ['20,000 zeros and a full stop', `${'0'.repeat(20_000)}.`, []],
+  ])('a long paste costs nothing: %s', (_, typed, found) => expect(COURSES.filter(matches(typed))).toEqual(found));
+
+  it('nor is a course overlooked for anything the field takes', () => {
+    const typed = `MATH ${'0'.repeat(SEARCH_MAX - 8)}20D`;
+    expect(typed).toHaveLength(SEARCH_MAX);
+    expect(matches(typed)('MATH 20D')).toBe(true);
+  });
 });
 
 describe('nothingFor', () => {

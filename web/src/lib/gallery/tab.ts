@@ -2,6 +2,8 @@
  * What the gallery remembers for as long as its tab is open. A page that is loaded again finds it, as phones do with one
  * that has been out of sight for a while, and so does one that Back leads to. A page that is opened anew starts without.
  */
+import { SEARCH_MAX } from './course-search';
+
 const KEY = 'triton-planner:gallery-tab:v1';
 
 interface Tab {
@@ -45,7 +47,7 @@ function isBack(): boolean {
 function read(): Tab | null {
   try {
     const kept = JSON.parse(sessionStorage.getItem(KEY) ?? 'null') as Partial<Tab> | null;
-    const whole = typeof kept?.search === 'string' && Array.isArray(kept.left)
+    const whole = typeof kept?.search === 'string' && kept.search.length <= SEARCH_MAX && Array.isArray(kept.left)
       && kept.left.every((l) => Array.isArray(l) && typeof l[0] === 'string' && typeof l[1] === 'number');
     return whole ? (kept as Tab) : null;
   } catch {
