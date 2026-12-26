@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { lockedForGuest, usePlan } from './hooks/usePlan';
 import { useIsMobile } from './hooks/useIsMobile';
 import { useApptTimes } from './hooks/useApptTimes';
+import { PREFS_NOT_SAVED, usePrefsSaved } from './hooks/usePrefsSaved';
 import { Topbar } from './components/Topbar';
 import { PlanSwitcher } from './components/PlanSwitcher';
 import { ApptCapsule } from './components/ApptCapsule';
@@ -13,7 +14,7 @@ import { ShareMenu } from './components/ShareMenu';
 import { GuestBanner } from './components/GuestBanner';
 import { PlannerBody, type CampusOpen } from './components/PlannerBody';
 import { TermSwitcher } from './components/TermSwitcher';
-import { Check } from './components/icons';
+import { Toast } from './components/Toast';
 import { TooltipLayer } from './components/Tooltip';
 import { AppearanceDialog } from './components/skins/AppearanceDialog';
 import { SkinProvider } from './components/skins/SkinProvider';
@@ -28,7 +29,6 @@ import { installUnloadGuard } from './lib/cloud/engine';
 const noop = () => {};
 
 const OLD_LINK = 'That link is from an older version of TritonPlan and no longer opens.';
-const PREFS_NOT_SAVED = "Couldn't save your appearance settings. Try again.";
 /** Toasts that are not good news: no tick beside them. */
 const UNTICKED = new Set([OLD_LINK, PREFS_NOT_SAVED]);
 
@@ -74,28 +74,10 @@ export default function App({
   // Once per boot: Root remounts App with a new boot on refocus, and the old
   // engine's listeners must not outlive it.
   useEffect(() => installUnloadGuard(boot.engine), [boot.engine]);
-  useEffect(
-    () => boot.prefs.onSaveFailed((lost) => {
-      // An announcement that will show once more is not a setting the student lost.
-      if (Object.keys(lost).some((key) => key !== 'news')) flash(PREFS_NOT_SAVED);
-    }),
-    [boot.prefs, flash],
-  );
-  // The unload guard sends waiting plan edits as the page is hidden, which may be the last it hears; so does this.
-  useEffect(() => {
-    const onHidden = () => { if (document.visibilityState === 'hidden') void boot.prefs.flush(); };
-    document.addEventListener('visibilitychange', onHidden);
-    return () => document.removeEventListener('visibilitychange', onHidden);
-  }, [boot.prefs]);
+  usePrefsSaved(boot.prefs, useCallback(() => flash(PREFS_NOT_SAVED), [flash]));
   const flushAll = useCallback(async () => {
     await Promise.all([boot.engine.flush(), boot.prefs.flush()]);
   }, [boot]);
-
-  useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(null), 2600);
-    return () => clearTimeout(t);
-  }, [toast]);
 
   const handleReset = useCallback(() => {
     if (ctl.plan.entries.length === 0) return;
@@ -190,11 +172,7 @@ export default function App({
           />
         )}
 
-        {toast && (
-          <div className="toast" role="status">
-            {!UNTICKED.has(toast) && <Check size={16} className="toast__check" />} {toast}
-          </div>
-        )}
+        <Toast text={toast} ticked={toast !== null && !UNTICKED.has(toast)} onDone={() => setToast(null)} />
 
         {/* One bubble for the whole app — every `tip(...)` in the tree renders here.
             Last, so it portals out from above everything else that mounted. */}

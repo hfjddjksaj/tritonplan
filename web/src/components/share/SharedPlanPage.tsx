@@ -15,8 +15,8 @@ import { loadMyPlans, saveSharedToAccount, type SharedSave } from '../../lib/sha
 import { isArchived } from '../../lib/terms';
 import { AuthCard } from '../auth/AuthCard';
 import { LoginScreen } from '../auth/LoginScreen';
-import { Check } from '../icons';
 import { PlannerBody, type CampusOpen } from '../PlannerBody';
+import { Toast } from '../Toast';
 import { TooltipLayer } from '../Tooltip';
 import { SaveSharedDialog } from './SaveSharedDialog';
 import { ShareGone } from './ShareGone';
@@ -110,12 +110,6 @@ function SharedPlanReady({
     };
   }, []);
 
-  useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(null), 2600);
-    return () => clearTimeout(t);
-  }, [toast]);
-
   const copyLink = useCallback(() => {
     const url = `${window.location.origin}/s/${code}`;
     // Written straight from the click: WebKit refuses a clipboard write that comes after an await.
@@ -205,11 +199,7 @@ function SharedPlanReady({
         <LoginScreen returnTo={`/s/${code}?${SAVE_PARAM}=1`} dialog={{ onClose: () => go({ kind: 'idle' }), delayed: false }} />
       )}
 
-      {toast && (
-        <div className="toast" role="status">
-          <Check size={16} className="toast__check" /> {toast}
-        </div>
-      )}
+      <Toast text={toast} ticked onDone={() => setToast(null)} />
 
       {/* Every tip() on the page renders here; last, so it sits above everything that mounted. */}
       <TooltipLayer />
