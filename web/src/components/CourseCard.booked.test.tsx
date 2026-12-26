@@ -45,16 +45,16 @@ describe('CourseCard booked state', () => {
 
   it('booked replaces Full: green badge, no gray card, selected code not grayed', () => {
     renderCard(true);
-    expect(container.querySelector('.tag--booked')?.textContent).toBe('Enrolled');
-    expect(container.querySelector('.tag--full')).toBeNull();
+    expect(container.querySelector('.pill--ok')?.textContent).toBe('Enrolled');
+    expect(container.querySelector('.pill--danger')).toBeNull();
     expect(container.querySelector('.course-card')!.classList.contains('course-card--full')).toBe(false);
     expect(container.querySelector('.picker__selected--full')).toBeNull(); // collapsed by default
   });
 
   it('not booked + all sections 0 seats keeps today\'s Full treatment', () => {
     renderCard(false);
-    expect(container.querySelector('.tag--full')?.textContent).toBe('Full');
-    expect(container.querySelector('.tag--booked')).toBeNull();
+    expect(container.querySelector('.pill--danger')?.textContent).toBe('Full');
+    expect(container.querySelector('.pill--ok')).toBeNull();
     expect(container.querySelector('.course-card')!.classList.contains('course-card--full')).toBe(true);
     expect(container.querySelector('.picker__selected--full')).not.toBeNull();
   });
@@ -83,7 +83,7 @@ describe('CourseCard booked state', () => {
 
     it('drops the toggle — enrolment is TSS\'s fact, not a preference', () => {
       render(true);
-      expect(container.querySelector('.tag--booked')?.textContent).toBe('Enrolled');
+      expect(container.querySelector('.pill--ok')?.textContent).toBe('Enrolled');
       expect([...container.querySelectorAll('button')].some((b) => b.textContent === 'unmark')).toBe(false);
     });
 
@@ -180,7 +180,7 @@ describe('CourseCard booked state', () => {
     it('stays quiet when the two agree — silence is the normal case', () => {
       render();
       expect(container.querySelector('.tag--alert')).toBeNull();
-      expect(container.querySelector('.tag--booked')?.textContent).toBe('Enrolled');
+      expect(container.querySelector('.pill--ok')?.textContent).toBe('Enrolled');
     });
   });
 });
@@ -213,9 +213,9 @@ describe('CourseCard waitlisted state', () => {
 
   it('takes the badge slot from Full — a place in the queue is the better news', () => {
     render({ waitlisted: true });
-    expect(container.querySelector('.tag--waitlisted')?.textContent).toBe('Waitlisted');
-    expect(container.querySelector('.tag--full')).toBeNull();
-    expect(container.querySelector('.tag--booked')).toBeNull();
+    expect(container.querySelector('.pill--gold')?.textContent).toBe('Waitlisted');
+    expect(container.querySelector('.pill--danger')).toBeNull();
+    expect(container.querySelector('.pill--ok')).toBeNull();
   });
 
   it('does not grey the card out: the student has a place in this course', () => {
@@ -227,8 +227,8 @@ describe('CourseCard waitlisted state', () => {
     // Both at once would be TSS contradicting itself; the enrolment is the one
     // that decides what the student should do next.
     render({ booked: true, waitlisted: true });
-    expect(container.querySelector('.tag--booked')?.textContent).toBe('Enrolled');
-    expect(container.querySelector('.tag--waitlisted')).toBeNull();
+    expect(container.querySelector('.pill--ok')?.textContent).toBe('Enrolled');
+    expect(container.querySelector('.pill--gold')).toBeNull();
   });
 
   it('says THAT the student is queued, and nowhere says where in the queue', () => {
@@ -243,7 +243,7 @@ describe('CourseCard waitlisted state', () => {
     act(() => layer.render(<TooltipLayer />));
     try {
       render({ waitlisted: true });
-      const badge = container.querySelector('.tag--waitlisted')!;
+      const badge = container.querySelector('.pill--gold')!;
       expect(badge.textContent).toBe('Waitlisted');
       expect(badge.getAttribute('aria-label')).toBeNull();
       // jsdom has no PointerEvent, and React delivers onPointerEnter off `pointerover`;
@@ -322,7 +322,7 @@ describe('CourseCard waitlisted state', () => {
     it('stays quiet when the queued package is the one planned', () => {
       renderQueued({ waitlisted: true });
       expect(container.querySelector('.tag--alert')).toBeNull();
-      expect(container.querySelector('.tag--waitlisted')?.textContent).toBe('Waitlisted');
+      expect(container.querySelector('.pill--gold')?.textContent).toBe('Waitlisted');
     });
 
     it('says nothing for a course that is neither booked nor queued', () => {
