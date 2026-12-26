@@ -5,13 +5,15 @@ import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { z } from 'zod';
 import type { GalleryPlacement } from '@triton/shared';
 import type { Deps } from '../app';
+import { tx } from '../db/db';
 import { clientIp, requireUser, type AppEnv } from '../http/guard';
 import type { RateLimiter } from '../http/rate-limit';
 import { galleryReportMail } from '../mail/templates';
 import { identityHashes, isOwner } from './access';
 import { isFileId } from './files';
+import type { Question } from './mismatch';
 import { countWaiting, mailOwner } from './owner-mail';
-import { advance, decide, decidedAlike, publish, shownAlike, type Leftovers } from './pipeline';
+import { advance, blockedAlike, decide, decidedAlike, end, publish, shownAlike, type Leftovers } from './pipeline';
 import { getFile, setState, standingFile, writePlacement, type FileRow, type GalleryState } from './store';
 import { labels, readPlacement, smallBody } from './upload-routes';
 
@@ -51,7 +53,7 @@ export function reportRoutes(deps: Deps, limiter: RateLimiter, publicBudget: Mid
     db.prepare('INSERT INTO gallery_reports (id, file_id, reason, message, contact, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
       randomUUID(), id, reason, message, contact, deps.now().toISOString(),
     );
-    const mail = galleryReportMail({ course, quarter, kind, title, reason, message, contact, link: `${config.origin}/gallery/f/${id}` });
+    const mail = galleryReportMail({ course, quarter, kind, title, reason, message, contact, link: `${config.origin}/gallery/review/reports/${id}` });
     await mailOwner(deps, 'gallery_report_mails', REPORT_MAILS_PER_DAY, mail);
     return c.json({ ok: true });
   });
@@ -64,6 +66,9 @@ const actionBody = z.union([
   z.object({ action: z.enum(['hide', 'restore', 'block', 'remove', 'approve', 'refuse', 'refuse_ban']) }),
 ]);
 type Action = z.infer<typeof actionBody>['action'];
+
+/** As many as the queue lists. By their ids, so that one nobody has read yet is not closed along with them. */
+const closeBody = z.object({ ids: z.array(z.string()).min(1).max(QUEUE_LENGTH) });
 
 /** The states each action is for. A file still arriving or being converted is left to its uploader and the converter. */
 const FITS: Record<Action, GalleryState[]> = {
@@ -99,7 +104,21 @@ export function ownerRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
   r.get('/queue', async (c) => {
     const waiting = countWaiting(db);
     const oldest = db.prepare("SELECT id FROM gallery_files WHERE state = 'held' ORDER BY created_at, rowid LIMIT ?").all(QUEUE_LENGTH) as { id: string }[];
-    const files = oldest.map(({ id }) => listed(getFile(db, id)!));
+    const fromEach = db
+      .prepare("SELECT uploader_id, COUNT(*) AS files FROM gallery_files WHERE state = 'held' AND uploader_id IS NOT NULL GROUP BY uploader_id")
+      .all() as { uploader_id: string; files: number }[];
+    const waitingFrom = new Map(fromEach.map(({ uploader_id, files }) => [uploader_id, files]));
+    const files = oldest.map(({ id }) => {
+      const file = getFile(db, id)!;
+      const { uploader_id, question, confirmed } = file;
+      return {
+        ...listed(file),
+        // How many others wait from the same account. The number alone, as nobody learns whose they are.
+        fromSame: uploader_id ? waitingFrom.get(uploader_id)! - 1 : 0,
+        // While there is somebody to ask, they are asked after an approval, and the owner has nothing to do.
+        ...(!uploader_id && question && !confirmed && { question: JSON.parse(question) as Question }),
+      };
+    });
     const open = db
       .prepare(
         `SELECT r.id, r.file_id, r.reason, r.message, r.contact, r.created_at, f.course, f.quarter, f.kind, f.title, f.state
@@ -117,8 +136,14 @@ export function ownerRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
       file: { course, quarter, kind, title, state },
     }));
     // The reason can be one of the review's alone, and an approval shows even a copy of something hidden or refused.
-    const like = await decidedAlike(db, oldest.map(({ id }) => id));
-    const held = files.map((file) => ({ ...file, like: like.get(file.id) ?? null }));
+    const alike = await decidedAlike(db, oldest.map(({ id }) => id));
+    const held = files.map((file) => {
+      const like = alike.get(file.id);
+      const other = like && getFile(db, like.id); // none if it was removed meanwhile
+      if (!other) return { ...file, like: null };
+      const { course, quarter, kind, title } = other;
+      return { ...file, like: { state: like.state, course, quarter, kind, title } };
+    });
     return c.json({ held, heldTotal: waiting.held, reports, reportsTotal: waiting.reports });
   });
 
@@ -126,24 +151,23 @@ export function ownerRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
   r.get('/files', (c) => {
     const state = listedState.safeParse(c.req.query('state')).data;
     if (!state) return c.json({ error: 'invalid_request' }, 400);
-    const { total } = db.prepare('SELECT COUNT(*) AS total FROM gallery_files WHERE state = ?').get(state) as { total: number };
+    const counted = db.prepare('SELECT state, COUNT(*) AS files FROM gallery_files GROUP BY state').all() as { state: GalleryState; files: number }[];
+    const totals = Object.fromEntries(listedState.options.map((one) => [one, counted.find((row) => row.state === one)?.files ?? 0]));
     const latest = db
-      .prepare('SELECT id FROM gallery_files WHERE state = ? ORDER BY updated_at DESC, rowid DESC LIMIT ?')
+      .prepare('SELECT id FROM gallery_files WHERE state = ? ORDER BY state_at DESC, rowid DESC LIMIT ?')
       .all(state, QUEUE_LENGTH) as { id: string }[];
-    return c.json({ files: latest.map(({ id }) => listed(getFile(db, id)!)), total });
+    const files = latest.map(({ id }) => {
+      const file = getFile(db, id)!;
+      return { ...listed(file), changedOn: file.state_at.slice(0, 10) };
+    });
+    return c.json({ files, totals });
   });
 
-  /**
-   * Ends a file together with what was merged into it, so that no copy comes back and nobody is told that theirs is in
-   * the gallery. The rows stay, and with them the prints.
-   */
-  const end = (id: string, state: 'blocked' | 'refused', reason: string | null, now: Date): Leftovers => {
-    const at = now.toISOString();
-    const ended = db
-      .prepare('UPDATE gallery_files SET state = ?, reason = ?, question = NULL, updated_at = ? WHERE id = ? OR merged_into = ? RETURNING id')
-      .all(state, reason, at, id, id) as { id: string }[];
-    db.prepare('UPDATE gallery_reports SET closed_at = ? WHERE file_id = ? AND closed_at IS NULL').run(at, id);
-    return ended.map((one) => ({ id: one.id, what: 'all' }));
+  /** Ends a file by the owner's decision, which also answers what was reported about it. */
+  const endReported = (id: string, state: 'blocked' | 'refused', reason: string | null, now: Date): Leftovers => {
+    const leftovers = end(db, id, state, reason, now);
+    db.prepare('UPDATE gallery_reports SET closed_at = ? WHERE file_id = ? AND closed_at IS NULL').run(now.toISOString(), id);
+    return leftovers;
   };
 
   /**
@@ -176,10 +200,10 @@ export function ownerRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
         // As after its uploader's answer: like a hidden file, it is held, and to show it takes the owner's approval.
         return state === 'asking' ? advance(deps, id, now) : [];
       case 'block':
-        return end(id, 'blocked', null, now);
+        return endReported(id, 'blocked', null, now);
       case 'refuse_ban':
       case 'refuse':
-        return end(id, 'refused', reason && TOLD.includes(reason) ? reason : null, now);
+        return endReported(id, 'refused', reason && TOLD.includes(reason) ? reason : null, now);
       case 'remove': {
         // A blocked file's copies are blocked too. Left behind, they would go on turning the document away.
         const removed = db.prepare('DELETE FROM gallery_files WHERE id = ? OR merged_into = ? RETURNING id').all(id, id) as { id: string }[];
@@ -187,6 +211,15 @@ export function ownerRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
       }
     }
   };
+
+  /** What the owner is told of files elsewhere, to go through them one by one. Leaves out any no longer in `state`. */
+  const elsewhere = (ids: string[], state: GalleryState) =>
+    ids.flatMap((id) => {
+      const file = getFile(db, id);
+      if (file?.state !== state) return [];
+      const { course, quarter, kind, title, instructors } = file;
+      return { id, course, quarter, kind, title, instructors: instructors.map((i) => i.name) };
+    });
 
   r.post('/files/:id', smallBody, async (c) => {
     const parsed = actionBody.safeParse(await c.req.json().catch(() => null));
@@ -198,7 +231,10 @@ export function ownerRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
     const id = c.req.param('id');
     const found = { state: null as GalleryState | null };
     /** What some actions answer beside the state. */
-    const more: { banned?: boolean; alsoShown?: object[] } = {};
+    const more: { banned?: boolean; alsoShown?: object[]; alsoBlocked?: object[] } = {};
+    // Before the file goes, and its prints with it. Nothing but a removal ends a block, so it still is one below.
+    const isAllowedAgain = data.action === 'remove' && isFileId(id) && getFile(db, id)?.state === 'blocked';
+    const stillBlocked = isAllowedAgain ? await blockedAlike(db, id) : null;
     // Looked up inside, so that what another tab has done meanwhile counts.
     decide(deps, (now) => {
       const file = isFileId(id) ? getFile(db, id) : null;
@@ -211,22 +247,28 @@ export function ownerRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
     if (!FITS[data.action].includes(found.state)) return c.json({ error: 'wrong_state' }, 409);
     // Null once it is removed.
     const state = getFile(db, id)?.state ?? null;
-    if (data.action === 'hide' || data.action === 'block') {
-      more.alsoShown = (await shownAlike(db, id)).flatMap((other) => {
-        const file = getFile(db, other);
-        if (file?.state !== 'shown') return []; // no longer
-        const { course, quarter, kind, title, instructors } = file;
-        return { id: other, course, quarter, kind, title, instructors: instructors.map((i) => i.name) };
-      });
-    }
+    if (data.action === 'hide' || data.action === 'block') more.alsoShown = elsewhere(await shownAlike(db, id), 'shown');
+    if (stillBlocked) more.alsoBlocked = elsewhere(stillBlocked, 'blocked');
     return c.json({ state, ...more });
   });
 
-  r.post('/reports/:id/close', (c) => {
-    const { changes } = db
-      .prepare('UPDATE gallery_reports SET closed_at = COALESCE(closed_at, ?) WHERE id = ?')
-      .run(deps.now().toISOString(), c.req.param('id'));
-    return changes ? c.json({ ok: true }) : notFound(c);
+  // For after an outage. The next tick takes them like any others, within the day's number of reviews.
+  r.post('/recheck', (c) => {
+    const now = deps.now();
+    const count = tx(db, () => {
+      const unchecked = db.prepare("SELECT id FROM gallery_files WHERE state = 'held' AND reason = 'unavailable'").all() as { id: string }[];
+      return unchecked.filter(({ id }) => setState(db, id, ['held'], 'checking', { reason: null }, now)).length;
+    });
+    return c.json({ count });
+  });
+
+  r.post('/reports/close', smallBody, async (c) => {
+    const parsed = closeBody.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
+    const at = deps.now().toISOString();
+    const close = db.prepare('UPDATE gallery_reports SET closed_at = ? WHERE id = ? AND closed_at IS NULL');
+    tx(db, () => parsed.data.ids.forEach((id) => close.run(at, id)));
+    return c.json({ ok: true });
   });
 
   return r;

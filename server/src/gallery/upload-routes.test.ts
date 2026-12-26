@@ -595,6 +595,7 @@ describe('a file whose bytes are already here', () => {
     ['another kind', 'shown', { kind: 'slides', title: 'Week 1' }],
     ['nobody in common', 'shown', { instructors: ['Leo Porter'] }],
     ['a file that is not shown', 'held', {}],
+    ['a file that has failed', 'failed', {}],
   ])('%s: a file of its own', async (_, state, fields) => {
     const { created, put, stored, row } = setup();
     const file = fileOf('pdf');

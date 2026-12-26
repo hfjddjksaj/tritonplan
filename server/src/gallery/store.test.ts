@@ -34,7 +34,7 @@ describe('a file row', () => {
       id, kind: 'slides', course: 'MATH 20D', quarter: 'WI26', title: 'Lecture 1',
       state: 'uploading', reason: null, question: null, confirmed: 0, merged_into: null,
       ext: 'pptx', bytes: 99, pages: null, sizes: null, shown_at: null, doc_modified_at: null, uploader_id: uploaderId,
-      created_at: '2026-01-15T12:00:00.000Z', updated_at: '2026-01-15T12:00:00.000Z',
+      state_at: '2026-01-15T12:00:00.000Z', created_at: '2026-01-15T12:00:00.000Z', updated_at: '2026-01-15T12:00:00.000Z',
       instructors: [{ key: 'zed young', name: 'Zed Young' }, { key: 'jane doe', name: 'Jane Q Doe' }],
     });
     expect(getFile(db, 'nothing')).toBeNull();
@@ -53,6 +53,20 @@ describe('a file row', () => {
     moveTo('hidden', 'shown', 4);
     moveTo('shown', 'merged', 5);
     expect(getFile(db, id)!.shown_at).toBe('2026-02-02T00:00:00.000Z');
+  });
+
+  test('keeps when its state last changed, whatever else is written meanwhile', () => {
+    const { db, add } = setup();
+    const id = add({}, '2026-01-15');
+    const since = () => getFile(db, id)!.state_at.slice(0, 10);
+    setState(db, id, ['shown'], 'hidden', {}, at('2026-01-16'));
+    expect(since()).toBe('2026-01-16');
+    setPlacement(db, id, { course: 'CSE 12', quarter: 'FA25', kind: 'slides', instructors: ['Leo Porter'], title: 'Week 1' }, at('2026-01-17'));
+    setState(db, id, ['hidden'], 'hidden', { title: 'Week 2' }, at('2026-01-18'));
+    expect(getFile(db, id)).toMatchObject({ title: 'Week 2', updated_at: '2026-01-18T12:00:00.000Z' });
+    expect(since()).toBe('2026-01-16');
+    setState(db, id, ['hidden'], 'shown', {}, at('2026-01-19'));
+    expect(since()).toBe('2026-01-19');
   });
 
   test('one person named twice is filed once', () => {

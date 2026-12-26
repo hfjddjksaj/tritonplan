@@ -69,7 +69,7 @@ test('accounts and plans from before the gallery schema survive it', () => {
   }
 });
 
-test('a gallery file from before page sizes comes through, with none and never shown', () => {
+test('a gallery file from before page sizes comes through, with none, never shown, and in its state since it last changed', () => {
   const dir = mkdtempSync(join(tmpdir(), 'tp-db-'));
   let db: Db | undefined;
   try {
@@ -79,12 +79,12 @@ test('a gallery file from before page sizes comes through, with none and never s
     for (const sql of MIGRATIONS.slice(0, 7)) before.exec(sql);
     before.exec('PRAGMA user_version = 7');
     before.exec(`INSERT INTO gallery_files (id, kind, course, quarter, state, ext, bytes, pages, created_at, updated_at)
-      VALUES ('f1', 'syllabus', 'CSE 100', 'WI27', 'shown', 'pdf', 1, 3, 'now', 'now')`);
+      VALUES ('f1', 'syllabus', 'CSE 100', 'WI27', 'shown', 'pdf', 1, 3, 'then', 'now')`);
     const row = { ...before.prepare('SELECT * FROM gallery_files').get() };
     before.close();
 
     db = openDb(path);
-    expect(db.prepare('SELECT * FROM gallery_files').all()).toEqual([{ ...row, sizes: null, shown_at: null }]);
+    expect(db.prepare('SELECT * FROM gallery_files').all()).toEqual([{ ...row, sizes: null, shown_at: null, state_at: 'now' }]);
   } finally {
     db?.close();
     rmSync(dir, { recursive: true, force: true });

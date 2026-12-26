@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,9 +9,11 @@ import { sha256Hex } from '../auth/tokens';
 import { createUser } from '../auth/users';
 import { openDb, type Db } from '../db/db';
 import { jpegBytes, testDeps } from '../test-helpers';
+import { countToday } from './daily';
 import { galleryFiles } from './files';
 import { sweep, tick } from './pipeline';
-import type { ReviewResult } from './review';
+import type { Review, ReviewResult } from './review';
+import { putOff } from './setbacks';
 import { getFile, insertFile, setState, type GalleryState } from './store';
 
 const ORIGIN = 'https://tritonplan.cn';
@@ -41,6 +44,7 @@ const elsewhere = { course: 'CHEM 114A', quarter: 'SP25', instructors: ['Leo Doe
 const placement = { course: 'math-020e', quarter: 'FA25', kind: 'slides', instructors: ['Porter, Leo'], title: ' Lecture  2 ' };
 
 type Who = { id: string; email: string; cookie: string };
+type Like = { state: string; course: string; quarter: string; kind: string; title: string | null };
 interface Ask {
   who?: Who;
   body?: unknown;
@@ -120,10 +124,16 @@ function setup(over: Partial<Deps> = {}, people?: People) {
     post(`/files/${id}/report`, { ...ask, body: typeof body === 'string' ? body : { reason: 'other', message: 'Please look.', ...body } });
   const queue = async () =>
     (await (await get('/owner/queue', owner)).json()) as {
-      held: { id: string; reason: string | null; like: string | null }[];
+      held: { id: string; reason: string | null; like: Like | null; fromSame: number; question?: object }[];
       heldTotal: number;
       reports: { id: string; fileId: string; message: string }[];
       reportsTotal: number;
+    };
+  /** The files in a state, as the owner reads them. */
+  const filesIn = async (state: string) =>
+    (await (await get(`/owner/files?state=${state}`, owner)).json()) as {
+      files: { id: string; reason: string | null; addedOn: string; changedOn: string }[];
+      totals: Record<string, number>;
     };
   const listed = async () => ((await (await get('/courses')).json()) as { courses: { course: string }[] }).courses.map((c) => c.course);
   const statuses = async (who = me) =>
@@ -132,7 +142,7 @@ function setup(over: Partial<Deps> = {}, people?: People) {
   const print = (id: string) => db.prepare('SELECT sha256, words, shingles FROM gallery_prints WHERE file_id = ?').get(id) as { sha256: string; shingles: Uint8Array | null } | undefined;
   const all = (table: string) => db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all().map((r) => ({ ...r }));
   const banned = () => all('gallery_banned').map((r) => r.who_sha256);
-  return { deps, db, clock, app, signIn, me, reader, owner, get, post, send, upload, row, outcome, to, act, acted, report, queue, listed, statuses, onDisk, print, all, banned };
+  return { deps, db, clock, app, signIn, me, reader, owner, get, post, send, upload, row, outcome, to, act, acted, report, queue, filesIn, listed, statuses, onDisk, print, all, banned };
 }
 
 const answer = async (res: Response | Promise<Response>) => [(await res).status, await (await res).json()];
@@ -244,7 +254,7 @@ describe('a report', () => {
     const { subject, text } = deps.mailer.sent[0]!;
     expect(subject).toBe('A file in the TritonPlan gallery was reported');
     expect(text).toContain('MATH 20D, Winter 2026, slides: Lecture 1\n');
-    expect(text).toContain(`\nhttps://tritonplan.cn/gallery/f/${id}\n`);
+    expect(text).toContain(`\nhttps://tritonplan.cn/gallery/review/reports/${id}\n`);
     expect(text).toContain('\nMessage: Mine. Reason given: none !\n');
     expect(text).toContain('\nContact: a@b.c https://evil.example\n');
     for (const secret of [me.id, me.email]) expect(text).not.toContain(secret);
@@ -350,13 +360,14 @@ describe('a report', () => {
 });
 
 describe('the owner alone', () => {
-  const routes: [string, string, string][] = [
-    ['reads the queue', 'GET', '/owner/queue'],
-    ['lists the files in a state', 'GET', '/owner/files?state=hidden'],
-    ['acts on a file', 'POST', '/owner/files/ID'],
-    ['closes a report', 'POST', '/owner/reports/ID/close'],
+  const routes: [string, string, string, object][] = [
+    ['reads the queue', 'GET', '/owner/queue', {}],
+    ['lists the files in a state', 'GET', '/owner/files?state=hidden', {}],
+    ['acts on a file', 'POST', '/owner/files/ID', { action: 'hide' }],
+    ['has files checked again', 'POST', '/owner/recheck', {}],
+    ['closes reports', 'POST', '/owner/reports/close', { ids: [UNKNOWN] }],
   ];
-  test.each(routes)('%s', async (_what, method, path) => {
+  test.each(routes)('%s', async (_what, method, path, body) => {
     const { db, app, upload, me, reader, owner, signIn, all } = setup();
     const id = await upload(TEXT);
     db.prepare("INSERT INTO gallery_reports (id, file_id, reason, message, created_at) VALUES (?, ?, 'other', 'x', ?)").run(id, id, start.toISOString());
@@ -367,7 +378,7 @@ describe('the owner alone', () => {
         headers: { Origin: ORIGIN, 'Content-Type': 'application/json', ...(who && { Cookie: who.cookie }) },
         ...(method === 'POST' && { body }),
       });
-    const good = JSON.stringify({ action: 'hide' });
+    const good = JSON.stringify(body);
     const unverified = signIn('new@ucsd.edu');
     // The body and the id make no difference, so nothing is learned from the answer.
     for (const to of [id, UNKNOWN, 'nonsense']) {
@@ -383,13 +394,25 @@ describe('the owner alone', () => {
     db.prepare('UPDATE users SET email_verified = 1 WHERE id = ?').run(unverified.id);
     expect((await ask(unverified, id, good)).status).toBe(200);
   });
+
+  test('closes reports at one address, and the one there was before is like any that never was', async () => {
+    const { upload, report, queue, post, me, owner } = setup();
+    await report(await upload(TEXT));
+    const { id } = (await queue()).reports[0]!;
+    for (const who of [undefined, me, owner]) {
+      const [old, never] = await Promise.all([post(`/owner/reports/${id}/close`, { who }), post(`/owner/reports/${id}/shut`, { who })]);
+      expect([old.status, Object.fromEntries(old.headers), await old.text()]).toEqual([never.status, Object.fromEntries(never.headers), await never.text()]);
+      expect(old.status).toBe(who ? 404 : 401);
+    }
+    expect((await queue()).reports).toHaveLength(1);
+  });
 });
 
 test('with the gallery off nothing can be reported or decided', async () => {
   const { deps, upload, report, act, queue, row, post, owner, all } = setup();
   const id = await upload(TEXT);
   deps.config.gallery.enabled = false;
-  for (const res of [report(id), act(id, 'hide'), post(`/owner/reports/${UNKNOWN}/close`, { who: owner })]) expect(await answer(res)).toEqual(NOT_FOUND);
+  for (const res of [report(id), act(id, 'hide'), post('/owner/recheck', { who: owner }), post('/owner/reports/close', { who: owner, body: { ids: [UNKNOWN] } })]) expect(await answer(res)).toEqual(NOT_FOUND);
   expect(await queue()).toEqual({ error: 'not_found' });
   expect([row(id)!.state, all('gallery_reports')]).toEqual(['shown', []]);
 });
@@ -412,8 +435,8 @@ describe('the queue', () => {
     const text = await res.text();
     expect(JSON.parse(text)).toEqual({
       held: [
-        { id: first, course: 'MATH 20D', quarter: 'WI26', kind: 'slides', title: 'Lecture 1', instructors: ['Jane Doe', 'Leo Porter'], pages: 1, reason: 'unsure', like: null, addedOn: '2026-01-15' },
-        { id: second, course: 'CHEM 114A', quarter: 'SP25', kind: 'syllabus', title: null, instructors: ['Leo Doe'], pages: 1, reason: 'explicit', like: null, addedOn: '2026-01-16' },
+        { id: first, course: 'MATH 20D', quarter: 'WI26', kind: 'slides', title: 'Lecture 1', instructors: ['Jane Doe', 'Leo Porter'], pages: 1, reason: 'unsure', like: null, fromSame: 1, addedOn: '2026-01-15' },
+        { id: second, course: 'CHEM 114A', quarter: 'SP25', kind: 'syllabus', title: null, instructors: ['Leo Doe'], pages: 1, reason: 'explicit', like: null, fromSame: 1, addedOn: '2026-01-16' },
       ],
       heldTotal: 2,
       reports: [
@@ -440,13 +463,51 @@ describe('the queue', () => {
     });
     const { held, heldTotal, reports, reportsTotal } = await queue();
     expect(held.map((f) => f.id)).toEqual(ids.slice(0, 200));
+    // Also those that are not listed.
+    expect(held.map((f) => f.fromSame)).toEqual(Array(200).fill(200));
     expect(reports.map((r) => r.id)).toEqual(ids.map((_, n) => `r${n}`).slice(1).reverse());
     expect([heldTotal, reportsTotal]).toEqual([201, 201]);
   });
 
   describe('says what a held file is like, beside the reason it is held for', () => {
     const failing = (reason: 'unsure' | 'explicit' | 'unavailable') => ({ result: { pass: false, reason } as const });
-    const marks = async (queue: ReturnType<typeof setup>['queue']) => (await queue()).held.map((f) => [f.id, f.reason, f.like]);
+    const marks = async (queue: ReturnType<typeof setup>['queue']) => (await queue()).held.map((f) => [f.id, f.reason, f.like?.state ?? null]);
+    const lecture = { course: 'MATH 20D', quarter: 'FA26', kind: 'slides', title: 'Lecture 2' };
+
+    test('and names the file decided on, whatever it is held for', async () => {
+      const { acted, upload, queue, to } = setup();
+      const id = await upload(NEARLY, elsewhere, failing('unsure'));
+      const other = await upload(`Doe ${words(3000, 3400)}`, {}, failing('unsure'));
+      await acted(await upload(TEXT, lecture), 'block');
+      for (const reason of ['unsure', 'unavailable', 'explicit', 'exam', 'like_hidden', 'like_refused', 'like_blocked']) {
+        to(id, 'held', reason);
+        const { held } = await queue();
+        expect(held.map((f) => [f.id, f.reason, f.like]), reason).toEqual([[id, reason, { state: 'blocked', ...lecture }], [other, 'unsure', null]]);
+      }
+    });
+
+    test.each([
+      ['block', 'blocked'],
+      ['hide', 'hidden'],
+      ['refuse', 'refused'],
+    ])('and after "%s" of one that others were merged into names that one, by the labels it has today', async (action, state) => {
+      const { acted, upload, queue, ids, last } = await versions();
+      // Like the first version alone, which came in under other labels.
+      const old = await upload(v1.replace(' w200 ', ' tuesday '), elsewhere, failing('unsure'));
+      await acted(last, 'move', { placement: { ...lecture, instructors: ['Jane Doe'] } });
+      await acted(last, action);
+      expect(ids[0]).not.toBe(last);
+      expect((await queue()).held).toEqual([expect.objectContaining({ id: old, like: { state, ...lecture } })]);
+    });
+
+    test('of several decided on alike, the oldest', async () => {
+      const { acted, upload, queue } = setup();
+      const [first, second] = [await upload(TEXT, { quarter: 'SP25' }), await upload(TEXT, { quarter: 'FA25' })];
+      await upload(NEARLY, elsewhere, failing('unsure'));
+      await acted(second, 'block');
+      await acted(first, 'block');
+      expect((await queue()).held[0]!.like).toMatchObject({ state: 'blocked', quarter: 'SP25' });
+    });
 
     test.each([
       ['refuse', 'refused', 'shown'],
@@ -477,7 +538,7 @@ describe('the queue', () => {
       await acted(blocked, 'block');
       // Refused as a copy of the blocked one, which is no decision of the owner's.
       await upload(TEXT);
-      const like = async () => (await queue()).held.find((f) => f.id === held)!.like;
+      const like = async () => (await queue()).held.find((f) => f.id === held)!.like?.state ?? null;
       const seen = [await like()];
       for (const id of [blocked, hidden, refused]) {
         await acted(id, 'remove');
@@ -534,12 +595,58 @@ describe('the queue', () => {
       };
       add(0, 'refused', large);
       for (let n = 1; n <= 12; n++) add(n, 'held', large);
-      expect((await queue()).held.map((f) => f.like)).toEqual(Array(12).fill('refused'));
+      expect((await queue()).held.map((f) => f.like?.state)).toEqual(Array(12).fill('refused'));
+    });
+  });
+
+  test('says of each file how many more wait from the same account, and nothing else about it', async () => {
+    const { db, signIn, get, upload, me, reader, owner } = setup();
+    const unsure = { pass: false, reason: 'unsure' } as const;
+    const [gone, gone2] = [signIn('gone@ucsd.edu'), signIn('gone2@ucsd.edu')];
+    const senders = [me, reader, gone, me, gone, me, gone2];
+    const ids: string[] = [];
+    for (const [n, who] of senders.entries()) ids.push(await upload(`Doe ${words(n * 1000, n * 1000 + 400)}`, {}, { who, result: unsure }));
+    // Not waiting, so not counted.
+    await upload(`Doe ${words(9000, 9400)}`, {}, { who: me });
+    for (const { id } of [gone, gone2]) db.prepare('DELETE FROM users WHERE id = ?').run(id);
+    const text = await (await get('/owner/queue', owner)).text();
+    const { held } = JSON.parse(text) as { held: { id: string; fromSame: number }[] };
+    expect(held.map((f) => f.id)).toEqual(ids);
+    expect(held.map((f) => f.fromSame)).toEqual([2, 0, 0, 2, 0, 2, 0]);
+    // But for the id and that number, the files of one person read like those of any other.
+    const rest = held.map(({ id: _id, fromSame: _fromSame, ...file }) => file);
+    for (const file of rest) expect(file).toEqual(rest[0]);
+    for (const { id, email } of [me, reader, gone, gone2]) for (const secret of [id, email]) expect(text).not.toContain(secret);
+  });
+
+  describe('says what the document names instead', () => {
+    const unsure = { result: { pass: false, reason: 'unsure' } as const };
+    const text = `Winter 2024 Doe ${words(0, 400)}`;
+
+    test('only once nobody can be asked any more', async () => {
+      const { db, upload, queue, me } = setup();
+      const id = await upload(text, {}, unsure);
+      const agrees = await upload(`Doe ${words(2000, 2400)}`, {}, unsure);
+      // It is asked about after an approval, so there is nothing for the owner to do.
+      for (const file of (await queue()).held) expect(file).not.toHaveProperty('question');
+      db.prepare('DELETE FROM users WHERE id = ?').run(me.id);
+      const [first, second] = (await queue()).held;
+      expect(first).toMatchObject({ id, question: { quarter: { said: 'WI24' } } });
+      expect([second!.id, 'question' in second!]).toEqual([agrees, false]);
+    });
+
+    test('until somebody has said which is right', async () => {
+      const { db, upload, queue, me, acted } = setup();
+      const id = await upload(text, {}, unsure);
+      db.prepare('DELETE FROM users WHERE id = ?').run(me.id);
+      expect((await queue()).held[0]).toHaveProperty('question');
+      await acted(id, 'move', { placement: { ...placement, quarter: 'WI26' } });
+      expect((await queue()).held).toEqual([expect.objectContaining({ id, quarter: 'WI26' })]);
+      expect((await queue()).held[0]).not.toHaveProperty('question');
     });
   });
 
   describe('beside it, the files in one state', () => {
-    type Listed = { files: { id: string }[]; total: number };
 
     test.each([
       ['shown', 'hide', null],
@@ -547,48 +654,95 @@ describe('the queue', () => {
       ['blocked', 'remove', null],
       ['refused', 'remove', 'exam'],
     ] as const)('%s: as the queue shows a held one, the last to change first', async (state, away, reason) => {
-      const { clock, upload, get, owner, me, to, acted } = setup();
+      const { clock, upload, get, filesIn, owner, me, to, acted } = setup();
       const later = (hours: number) => void (clock.t = new Date(clock.t.getTime() + hours * HOUR));
       const first = await upload(TEXT, { kind: 'slides', title: 'Lecture 1', instructors: ['Jane Doe', 'Leo Porter'] });
       later(24);
       const second = await upload(`Doe ${words(3000, 3400)}`, elsewhere);
       const other = await upload(`Doe ${words(5000, 5400)}`, { quarter: 'WI25' }, { result: { pass: false, reason: 'unsure' } });
       later(1);
-      to(second, state, reason);
-      later(1);
+      if (state !== 'shown') to(second, state, reason);
+      later(12);
+      // Through another state, so that it is a change for one that is shown already.
+      to(first, 'checking');
       to(first, state, reason);
       const res = await get(`/owner/files?state=${state}`, owner);
       const text = await res.text();
       expect([res.status, JSON.parse(text)]).toEqual([200, {
         files: [
-          { id: first, course: 'MATH 20D', quarter: 'WI26', kind: 'slides', title: 'Lecture 1', instructors: ['Jane Doe', 'Leo Porter'], pages: 1, reason, addedOn: '2026-01-15' },
-          { id: second, course: 'CHEM 114A', quarter: 'SP25', kind: 'syllabus', title: null, instructors: ['Leo Doe'], pages: 1, reason, addedOn: '2026-01-16' },
+          { id: first, course: 'MATH 20D', quarter: 'WI26', kind: 'slides', title: 'Lecture 1', instructors: ['Jane Doe', 'Leo Porter'], pages: 1, reason, addedOn: '2026-01-15', changedOn: '2026-01-17' },
+          { id: second, course: 'CHEM 114A', quarter: 'SP25', kind: 'syllabus', title: null, instructors: ['Leo Doe'], pages: 1, reason, addedOn: '2026-01-16', changedOn: '2026-01-16' },
         ],
-        total: 2,
+        totals: { shown: 0, hidden: 0, blocked: 0, refused: 0, [state]: 2 },
       }]);
       for (const secret of [me.id, me.email, 'upload', other]) expect(text).not.toContain(secret);
       await acted(first, away);
-      expect(((await (await get(`/owner/files?state=${state}`, owner)).json()) as Listed).files.map((file) => file.id)).toEqual([second]);
+      expect((await filesIn(state)).files.map((file) => file.id)).toEqual([second]);
     });
 
     test('a file hidden while it was held says why it was held, which is how it is found again', async () => {
-      const { acted, upload, get, owner } = setup();
+      const { acted, upload, filesIn } = setup();
       const id = await upload(TEXT, {}, { result: { pass: false, reason: 'explicit' } });
       await acted(id, 'hide');
-      const { files, total } = (await (await get('/owner/files?state=hidden', owner)).json()) as Listed;
-      expect([files, total]).toEqual([[expect.objectContaining({ id, reason: 'explicit' })], 1]);
+      const { files } = await filesIn('hidden');
+      expect(files).toEqual([expect.objectContaining({ id, reason: 'explicit' })]);
       expect(await acted(files[0]!.id, 'restore')).toBe('held');
     });
 
+    test('counts all four states, whichever is asked for', async () => {
+      const { upload, to, filesIn } = setup();
+      const states: GalleryState[] = ['shown', 'hidden', 'hidden', 'blocked', 'blocked', 'blocked', 'refused', 'held', 'asking', 'failed', 'merged'];
+      for (const [n, state] of states.entries()) to(await upload(`Doe ${words(n * 1000, n * 1000 + 400)}`), state);
+      for (const state of ['shown', 'hidden', 'blocked', 'refused']) {
+        expect((await filesIn(state)).totals, state).toEqual({ shown: 1, hidden: 2, blocked: 3, refused: 1 });
+      }
+    });
+
+    test.each([
+      ['hide', 'hidden'],
+      ['block', 'blocked'],
+      ['refuse', 'refused'],
+    ])('after "%s": the day it was added, and the day that was done to it and to what was merged into it', async (action, state) => {
+      const { clock, upload, acted, filesIn } = setup();
+      const on = (day: number) => void (clock.t = new Date(`2026-01-${String(day).padStart(2, '0')}T12:00:00.000Z`));
+      on(9);
+      const old = await upload(TEXT);
+      const id = await upload(`${TEXT} ${words(1000, 1060)}`);
+      on(11);
+      await acted(id, action);
+      const days = { addedOn: '2026-01-09', changedOn: '2026-01-11' };
+      const those = action === 'hide' ? [id] : [id, old];
+      expect((await filesIn(state)).files).toEqual(those.map((one) => expect.objectContaining({ id: one, ...days })));
+    });
+
+    test('new labels are no change of its state: neither the day nor the order moves', async () => {
+      const { clock, upload, acted, filesIn } = setup();
+      const on = (day: number) => void (clock.t = new Date(`2026-01-${day}T12:00:00.000Z`));
+      on(10);
+      const [first, second] = [await upload(TEXT), await upload(`Doe ${words(3000, 3400)}`, elsewhere)];
+      const days = async (state: string) => (await filesIn(state)).files.map((file) => [file.id, file.changedOn]);
+      on(12);
+      await acted(first, 'move', { placement });
+      expect(await days('shown')).toEqual([[second, '2026-01-10'], [first, '2026-01-10']]);
+      await acted(first, 'hide');
+      on(13);
+      await acted(second, 'hide');
+      on(14);
+      await acted(first, 'move', { placement: { ...placement, quarter: 'SP25' } });
+      expect(await days('hidden')).toEqual([[second, '2026-01-13'], [first, '2026-01-12']]);
+      await acted(first, 'restore');
+      expect(await days('shown')).toEqual([[first, '2026-01-14']]);
+    });
+
     test('at most 200, with the number of all', async () => {
-      const { db, me, get, owner } = setup();
+      const { db, me, filesIn } = setup();
       const ids = Array.from({ length: 201 }, (_, n) => {
         const id = insertFile(db, { course: 'CSE 12', quarter: 'WI26', kind: 'syllabus', instructors: ['Jane Doe'], title: null, ext: 'pdf', bytes: 1, uploaderId: me.id }, start);
         setState(db, id, ['uploading'], 'hidden', { pages: 1 }, new Date(start.getTime() + n));
         return id;
       });
-      const { files, total } = (await (await get('/owner/files?state=hidden', owner)).json()) as Listed;
-      expect([files.map((file) => file.id), total]).toEqual([ids.slice(1).reverse(), 201]);
+      const { files, totals } = await filesIn('hidden');
+      expect([files.map((file) => file.id), totals.hidden]).toEqual([ids.slice(1).reverse(), 201]);
     });
 
     test.each(['', '?state=', '?state=held', '?state=uploading', '?state=Hidden', '?state=hidden%20', '?status=hidden'])('%j is 400', async (query) => {
@@ -597,18 +751,90 @@ describe('the queue', () => {
     });
   });
 
-  test('a closed report leaves it, once and for all', async () => {
-    const { clock, upload, report, queue, post, owner, all } = setup();
-    await report(await upload(TEXT));
-    const { id } = (await queue()).reports[0]!;
-    const close = (which: string) => answer(post(`/owner/reports/${which}/close`, { who: owner }));
-    expect(await close(UNKNOWN)).toEqual(NOT_FOUND);
-    expect(await close(id)).toEqual([200, { ok: true }]);
-    const closed = all('gallery_reports');
-    expect((await queue()).reports).toEqual([]);
-    clock.t = new Date(clock.t.getTime() + HOUR);
-    expect(await close(id)).toEqual([200, { ok: true }]);
-    expect(all('gallery_reports')).toEqual(closed);
+  describe('closing reports', () => {
+    const close = (s: ReturnType<typeof setup>, ids: unknown) => answer(s.post('/owner/reports/close', { who: s.owner, body: { ids } }));
+
+    test('closes those that were read, once and for all; one that came in meanwhile stays open', async () => {
+      const s = setup();
+      const file = await s.upload(TEXT);
+      for (const message of ['one', 'two']) await s.report(file, { message });
+      const read = (await s.queue()).reports.map((r) => r.id);
+      await s.report(file, { message: 'three' });
+      expect(await close(s, [...read, UNKNOWN, 'nonsense', read[0]])).toEqual([200, { ok: true }]);
+      const closed = s.all('gallery_reports');
+      expect(closed.map((r) => [r.message, r.closed_at])).toEqual([['one', s.clock.t.toISOString()], ['two', s.clock.t.toISOString()], ['three', null]]);
+      expect((await s.queue()).reports).toMatchObject([{ message: 'three' }]);
+      s.clock.t = new Date(s.clock.t.getTime() + HOUR);
+      expect(await close(s, read)).toEqual([200, { ok: true }]);
+      expect(s.all('gallery_reports')).toEqual(closed);
+    });
+
+    test('takes as many as the queue lists', async () => {
+      const s = setup();
+      const file = await s.upload(TEXT);
+      const add = s.db.prepare("INSERT INTO gallery_reports (id, file_id, reason, message, created_at) VALUES (?, ?, 'other', 'x', ?)");
+      const ids = Array.from({ length: 200 }, () => randomUUID());
+      for (const id of ids) add.run(id, file, start.toISOString());
+      expect(await close(s, [...ids, UNKNOWN])).toEqual([400, { error: 'invalid_request' }]);
+      expect((await s.queue()).reportsTotal).toBe(200);
+      expect(await close(s, ids)).toEqual([200, { ok: true }]);
+      expect((await s.queue()).reportsTotal).toBe(0);
+    });
+
+    test.each([[[]], [undefined], ['x'], [[1]], [[null]]])('of %j is 400', async (ids) => {
+      const s = setup();
+      expect(await close(s, ids)).toEqual([400, { error: 'invalid_request' }]);
+    });
+  });
+});
+
+describe('having files checked again', () => {
+  const failing = (reason: 'unsure' | 'unavailable') => ({ result: { pass: false, reason } as const });
+  const text = (n: number) => `Doe ${words(n * 1000, n * 1000 + 400)}`;
+  /** Three that could not be checked, and one that Claude was not sure about. */
+  async function waiting() {
+    const s = setup();
+    const ids = [await s.upload(text(0), {}, failing('unavailable')), await s.upload(text(1), {}, failing('unavailable'))];
+    const unsure = await s.upload(text(2), {}, failing('unsure'));
+    ids.push(await s.upload(text(3), {}, failing('unavailable')));
+    return { ...s, ids, unsure, recheck: () => answer(s.post('/owner/recheck', { who: s.owner })) };
+  }
+
+  test('puts back all that could not be checked, and the next tick reviews them', async () => {
+    const { deps, ids, unsure, recheck, outcome, row, db } = await waiting();
+    // As after a failure of any kind.
+    for (const what of [...ids, 'queue', 'disk']) putOff(deps, what, () => {});
+    const before = row(unsure);
+    expect(await recheck()).toEqual([200, { count: 3 }]);
+    expect(ids.map(outcome)).toEqual(ids.map(() => ['checking', null]));
+    const review = vi.fn<Review>(async () => ({ pass: true }));
+    await tick(deps, review);
+    expect(review).toHaveBeenCalledTimes(3);
+    expect(ids.map(outcome)).toEqual(ids.map(() => ['shown', null]));
+    expect(row(unsure)).toEqual(before);
+    expect(await recheck()).toEqual([200, { count: 0 }]);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM gallery_files WHERE state = 'checking'").get()).toEqual({ n: 0 });
+  });
+
+  test('does not get past the reviews of a day: they come back as they were', async () => {
+    const { deps, ids, recheck, outcome, clock } = await waiting();
+    for (let n = 0; n < 300; n++) countToday(deps.db, 'gallery_reviews', deps.now());
+    expect(await recheck()).toEqual([200, { count: 3 }]);
+    const review = vi.fn<Review>(async () => ({ pass: true }));
+    await tick(deps, review);
+    expect(review).not.toHaveBeenCalled();
+    expect(ids.map(outcome)).toEqual(ids.map(() => ['held', 'unavailable']));
+    clock.t = new Date(clock.t.getTime() + DAY);
+    expect(await recheck()).toEqual([200, { count: 3 }]);
+    await tick(deps, review);
+    expect(ids.map(outcome)).toEqual(ids.map(() => ['shown', null]));
+  });
+
+  test('leaves one that the owner has hidden meanwhile, although it could not be checked either', async () => {
+    const { ids, recheck, acted, outcome } = await waiting();
+    await acted(ids[0]!, 'hide');
+    expect(await recheck()).toEqual([200, { count: 2 }]);
+    expect(outcome(ids[0]!)).toEqual(['hidden', 'unavailable']);
   });
 });
 
@@ -892,6 +1118,69 @@ describe('what the owner does', () => {
       });
       expect([state, row(id), onDisk(id), await listed()]).toEqual([null, null, null, []]);
       expect(error).not.toHaveBeenCalled();
+    });
+
+    describe('of a blocked file', () => {
+      const also = async (res: Promise<Response> | Response) => ((await (await res).json()) as { alsoBlocked?: { id: string }[] }).alsoBlocked;
+
+      test('names where else the document is still blocked, once for each file, until it can come back', async () => {
+        const { act, acted, upload, outcome, row, me } = setup();
+        const lecture = { kind: 'slides', title: 'Lecture 2' };
+        const fall = await upload(TEXT, { ...lecture, quarter: 'FA26' });
+        const copy = await upload(TEXT, { quarter: 'SP26' });
+        const spring = await upload(`${NEARLY} ${words(1000, 1020)}`, { quarter: 'SP26' });
+        expect(row(copy)).toMatchObject({ state: 'merged', merged_into: spring });
+        const other = await upload(`Doe ${words(3000, 3400)}`, elsewhere);
+        // Another document, although this one is in it.
+        const all = await upload(`${TEXT} ${words(5000, 6000)}`, { ...lecture, title: 'All of them', quarter: 'FA25' });
+        for (const id of [fall, spring, other, all]) await acted(id, 'block');
+
+        const res = await act(fall, 'remove');
+        const text = await res.text();
+        expect([res.status, JSON.parse(text)]).toEqual([200, {
+          state: null,
+          alsoBlocked: [{ id: spring, course: 'MATH 20D', quarter: 'SP26', kind: 'syllabus', title: null, instructors: ['Jane Doe'] }],
+        }]);
+        for (const secret of [me.id, me.email]) expect(text).not.toContain(secret);
+        expect(outcome(await upload(TEXT, { quarter: 'WI25' }))).toEqual(['refused', 'taken_down']);
+        expect(await answer(act(spring, 'remove'))).toEqual([200, { state: null, alsoBlocked: [] }]);
+        // No longer turned away: like any part of a blocked file, it is the owner's to judge.
+        expect(outcome(await upload(TEXT, { quarter: 'WI25' }))).toEqual(['held', 'like_blocked']);
+        expect(await answer(act(all, 'remove'))).toEqual([200, { state: null, alsoBlocked: [] }]);
+        expect(outcome(await upload(TEXT, { quarter: 'WI25' }))).toEqual(['shown', null]);
+      });
+
+      test('also through a version that was merged into either, and by the bytes of a scan', async () => {
+        const { act, acted, ids, last, upload, row } = await versions();
+        // The first version alone, and the last is no copy of it.
+        const first = await upload(v1, { quarter: 'SP25' });
+        const [scan, again] = [await upload('', { quarter: 'FA25' }), await upload('', { quarter: 'WI25' })];
+        for (const id of [last, first, scan, again]) await acted(id, 'block');
+        expect(await also(act(first, 'remove'))).toEqual([expect.objectContaining({ id: last })]);
+        expect(await also(act(scan, 'remove'))).toEqual([expect.objectContaining({ id: again })]);
+        // One that was blocked along with another has a row of its own among the blocked ones.
+        expect(row(ids[2])!.state).toBe('blocked');
+        expect(await also(act(ids[1], 'remove'))).toEqual([]);
+        expect(row(ids[0])!.state).toBe('blocked');
+      });
+
+      test('a copy blocked along with it, removed by itself, names the one it was merged into', async () => {
+        const { act, acted, upload, row } = setup();
+        const copy = await upload(TEXT);
+        const id = await upload(`${NEARLY} ${words(1000, 1020)}`);
+        expect(row(copy)!.merged_into).toBe(id);
+        await acted(id, 'block');
+        expect(await also(act(copy, 'remove'))).toEqual([expect.objectContaining({ id })]);
+      });
+
+      test('no other file says it, and no other action', async () => {
+        const { act, acted, upload } = setup();
+        const [hidden, blocked, shown] = [await upload(TEXT), await upload(TEXT, { quarter: 'SP25' }), await upload(TEXT, { quarter: 'FA25' })];
+        await acted(hidden, 'hide');
+        expect(await also(act(blocked, 'block'))).toBeUndefined();
+        expect(await answer(act(hidden, 'remove'))).toEqual([200, { state: null }]);
+        expect(await answer(act(shown, 'remove'))).toEqual([200, { state: null }]);
+      });
     });
 
     test('of a blocked file lifts the ban on every version of it', async () => {
@@ -1186,6 +1475,7 @@ describe('a backup restored as server/deploy/README.md says', () => {
     expect(s.outcome(old.refused)).toEqual(['shown', null]);
     await sweep(s.deps);
     expect([old.hidden, old.blocked].map(s.outcome)).toEqual([['hidden', null], ['hidden', null]]);
+    for (const id of [old.hidden, old.blocked]) expect(s.row(id)!.state_at).toBe(s.row(id)!.updated_at);
     // Those whose pages went with the decision leave the listing by themselves.
     expect([old.refused, old.removed].map(s.outcome)).toEqual([['failed', 'broken'], ['failed', 'broken']]);
     for (const n of [0, 1]) expect(s.outcome(await s.upload(doc(n), { quarter: 'SP22' }))).toEqual(['held', 'like_hidden']);

@@ -24,6 +24,8 @@ export interface FileRow {
   sizes: string | null;
   /** When it first got into the gallery; `setState` writes it, once. Not sent to anybody. */
   shown_at: string | null;
+  /** When its state last changed. `updated_at` moves with new labels too. */
+  state_at: string;
   doc_modified_at: string | null;
   uploader_id: string | null;
   created_at: string;
@@ -61,9 +63,9 @@ export function insertFile(db: Db, f: GalleryPlacement & { ext: string; bytes: n
   const at = now.toISOString();
   tx(db, () => {
     db.prepare(
-      `INSERT INTO gallery_files (id, kind, course, quarter, title, state, ext, bytes, uploader_id, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, 'uploading', ?, ?, ?, ?, ?)`,
-    ).run(id, f.kind, f.course, f.quarter, f.title, f.ext, f.bytes, f.uploaderId, at, at);
+      `INSERT INTO gallery_files (id, kind, course, quarter, title, state, ext, bytes, uploader_id, created_at, updated_at, state_at)
+       VALUES (?, ?, ?, ?, ?, 'uploading', ?, ?, ?, ?, ?, ?)`,
+    ).run(id, f.kind, f.course, f.quarter, f.title, f.ext, f.bytes, f.uploaderId, at, at, at);
     writeInstructors(db, id, f.instructors);
   });
   return id;
@@ -106,6 +108,13 @@ export const JOIN_TAKEN_AWAY =
   "LEFT JOIN gallery_files m ON f.state = 'merged' AND m.id = f.merged_into AND m.state IN ('blocked', 'hidden')";
 
 /**
+ * SQL: finds for a file `f` the one that stands for it, as `s`: the one it was merged into, else itself. A file taken
+ * down or refused takes along what was merged into it, and those still know which one it was.
+ */
+export const JOIN_STANDING =
+  'JOIN gallery_files s ON s.id = COALESCE((SELECT id FROM gallery_files WHERE id = f.merged_into), f.id)';
+
+/**
  * SQL: leaves out a file `f` that was refused as a copy of a blocked one. It counts only through that one, which the
  * owner may remove. Any other file that is `refused` was refused by the owner.
  */
@@ -114,7 +123,10 @@ export const NO_BLOCKED_COPY = "f.reason IS NOT 'taken_down'";
 // Column names go into the SQL text, so they come from this list and never from the object handed in.
 const SETTABLE = ['title', 'reason', 'question', 'merged_into', 'pages', 'sizes', 'doc_modified_at'] as const;
 
-/** Moves a file on only if it is still in one of `from`, so two workers cannot both act on it. */
+/**
+ * Moves a file on only if it is still in one of `from`, so two workers cannot both act on it. Nothing else writes a
+ * state, so `shown_at` and `state_at` can be relied on.
+ */
 export function setState(
   db: Db,
   id: string,
@@ -125,14 +137,13 @@ export function setState(
 ): boolean {
   const columns = SETTABLE.filter((column) => set[column] !== undefined);
   const at = now.toISOString();
-  // Here, so that no caller can forget it.
   const first = to === 'shown' ? [at] : [];
   const res = db
     .prepare(
-      `UPDATE gallery_files SET state = ?, updated_at = ?${first.length ? ', shown_at = COALESCE(shown_at, ?)' : ''}${columns.map((c) => `, ${c} = ?`).join('')}
+      `UPDATE gallery_files SET state = ?, updated_at = ?, state_at = CASE state WHEN ? THEN state_at ELSE ? END${first.length ? ', shown_at = COALESCE(shown_at, ?)' : ''}${columns.map((c) => `, ${c} = ?`).join('')}
        WHERE id = ? AND state IN (${from.map(() => '?').join(', ')})`,
     )
-    .run(to, at, ...first, ...columns.map((c) => set[c]!), id, ...from);
+    .run(to, at, to, at, ...first, ...columns.map((c) => set[c]!), id, ...from);
   return res.changes > 0;
 }
 

@@ -17,7 +17,9 @@ import { betterOf, holdsMost, holdsMostOf, sameCopy, sameDocument, type Print } 
 import { enqueue, queueTrouble } from './queue';
 import { claudeReview, PAGES_PER_SHEET, SHEET_BYTES_LIMIT, type Review, type ReviewResult } from './review';
 import { mayTry, putOff } from './setbacks';
-import { addInstructors, getFile, JOIN_TAKEN_AWAY, NO_BLOCKED_COPY, setState, wasShown, type FileRow, type GalleryState } from './store';
+import {
+  addInstructors, getFile, JOIN_STANDING, JOIN_TAKEN_AWAY, NO_BLOCKED_COPY, setState, wasShown, type FileRow, type GalleryState,
+} from './store';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -261,14 +263,16 @@ function place({ db, config }: Deps, file: FileRow, now: Date, by?: 'owner'): Le
  * Ends a file whose pages are gone, and what was merged into it, so that nothing is merged into it any more and whoever
  * sent it can send it again.
  */
-function giveUp(db: Db, id: string, now: Date): Leftovers {
-  const ended = db
-    .prepare(
-      `UPDATE gallery_files SET state = 'failed', reason = 'broken', question = NULL, updated_at = ?
-       WHERE id = ? OR (state = 'merged' AND merged_into = ?) RETURNING id`,
-    )
-    .all(now.toISOString(), id, id) as { id: string }[];
-  return ended.map((one) => ({ id: one.id, what: 'all' }));
+const giveUp = (db: Db, id: string, now: Date): Leftovers => end(db, id, 'failed', 'broken', now);
+
+/**
+ * Ends a file together with what was merged into it, so that no copy comes back and nobody is told that theirs is in
+ * the gallery. The rows stay, and with them the prints. For use inside `decide`.
+ */
+export function end(db: Db, id: string, state: 'blocked' | 'refused' | 'failed', reason: string | null, now: Date): Leftovers {
+  const those = db.prepare('SELECT id, state FROM gallery_files WHERE id = ? OR merged_into = ?').all(id, id) as Pick<FileRow, 'id' | 'state'>[];
+  for (const one of those) setState(db, one.id, [one.state], state, { reason, question: null }, now);
+  return those.map((one) => ({ id: one.id, what: 'all' }));
 }
 
 /**
@@ -348,16 +352,20 @@ const isLike = (file: StoredPrint, other: StoredPrint, state: GalleryState) =>
 const PRINT_BYTES = 20_000_000;
 
 /**
- * Which decision each of these files would meet if it were published by itself now. For the owner, whose approval goes
- * past all of them but a copy of something blocked. Prints are loaded once, those decided on once for each PRINT_BYTES
- * of the others, and other requests get their turn in between.
+ * Which decision each of these files would meet if it were published by itself now, and on which file: the oldest it is
+ * like, or the one that was merged into. For the owner, whose approval goes past all of them but a copy of something
+ * blocked. Prints are loaded once, those decided on once for each PRINT_BYTES of the others, and other requests get
+ * their turn in between.
  */
-export async function decidedAlike(db: Db, ids: string[]): Promise<Map<string, Decided>> {
+export async function decidedAlike(db: Db, ids: string[]): Promise<Map<string, { state: Decided; id: string }>> {
   const decided = db
-    .prepare(`SELECT f.id, COALESCE(m.state, f.state) AS state FROM gallery_files f ${JOIN_TAKEN_AWAY} WHERE ${IS_DECIDED}`)
-    .all() as { id: string; state: Decided }[];
+    .prepare(
+      `SELECT f.id, s.id AS standing, COALESCE(m.state, f.state) AS state FROM gallery_files f ${JOIN_TAKEN_AWAY} ${JOIN_STANDING}
+       WHERE ${IS_DECIDED} ORDER BY f.created_at, f.rowid`,
+    )
+    .all() as { id: string; standing: string; state: Decided }[];
   decided.sort((a, b) => DECIDED.indexOf(a.state) - DECIDED.indexOf(b.state));
-  const found = new Map<string, Decided>();
+  const found = new Map<string, { state: Decided; id: string }>();
   for (let next = 0; next < ids.length; ) {
     const asked: { id: string; print: StoredPrint }[] = [];
     for (let bytes = 0; next < ids.length && bytes < PRINT_BYTES; next++) {
@@ -366,14 +374,14 @@ export async function decidedAlike(db: Db, ids: string[]): Promise<Map<string, D
       bytes += print?.shingles?.byteLength ?? 0;
     }
     const compare = holdsMostOf(asked.map((file) => file.print));
-    for (const { id, state } of decided) {
+    for (const { id, standing, state } of decided) {
       await nextTurn();
       const other = storedPrint(db, id);
       if (!other) continue; // removed meanwhile
       // As isLike says, for all of them together.
       const isLikeIt = compare(other);
       for (const file of asked) {
-        if (!found.has(file.id) && (file.print.sha256 === other.sha256 || isLikeIt(file.print))) found.set(file.id, state);
+        if (!found.has(file.id) && (file.print.sha256 === other.sha256 || isLikeIt(file.print))) found.set(file.id, { state, id: standing });
       }
     }
   }
@@ -385,8 +393,7 @@ export async function decidedAlike(db: Db, ids: string[]): Promise<Map<string, D
  * the owner, who has taken this one away and may not know of the others. Gives others their turn like decidedAlike.
  */
 export async function shownAlike(db: Db, id: string): Promise<string[]> {
-  const versions = db.prepare('SELECT id FROM gallery_files WHERE id = ? OR merged_into = ?').all(id, id) as { id: string }[];
-  const taken = versions.flatMap((version) => storedPrint(db, version.id) ?? []);
+  const taken = versionsOf(db, id);
   const compare = holdsMostOf(taken);
   const shown = db.prepare("SELECT id FROM gallery_files WHERE state = 'shown' ORDER BY course, quarter, created_at, rowid").all() as { id: string }[];
   const found: string[] = [];
@@ -398,6 +405,34 @@ export async function shownAlike(db: Db, id: string): Promise<string[]> {
     if (taken.some((one) => one.sha256 === print.sha256 || isLikeIt(one))) found.push(other);
   }
   return found;
+}
+
+/**
+ * The other blocked files that would still turn this one away, or a version that was merged into it, if it came again:
+ * those it is a copy of. For the owner, before they delete it. Gives others their turn like decidedAlike.
+ */
+export async function blockedAlike(db: Db, id: string): Promise<string[]> {
+  const mine = versionsOf(db, id);
+  const blocked = db
+    .prepare(
+      `SELECT f.id, s.id AS standing FROM gallery_files f ${JOIN_STANDING}
+       WHERE f.state = 'blocked' AND f.id <> ? AND f.merged_into IS NOT ? ORDER BY s.course, s.quarter, s.created_at, s.rowid`,
+    )
+    .all(id, id) as { id: string; standing: string }[];
+  const found = new Set<string>();
+  for (const { id: other, standing } of blocked) {
+    if (found.has(standing)) continue;
+    await nextTurn();
+    const print = storedPrint(db, other);
+    if (print && mine.some((one) => isCopy(one, print))) found.add(standing);
+  }
+  return [...found];
+}
+
+/** The prints of a file and of what was merged into it. */
+function versionsOf(db: Db, id: string): StoredPrint[] {
+  const versions = db.prepare('SELECT id FROM gallery_files WHERE id = ? OR merged_into = ?').all(id, id) as { id: string }[];
+  return versions.flatMap((version) => storedPrint(db, version.id) ?? []);
 }
 
 type PrintRow = Omit<StoredPrint, 'shingles'> & { shingles: Uint8Array | null };
@@ -419,7 +454,8 @@ export function sweep(deps: Deps, stop?: AbortSignal): Promise<void> {
     const isThere = isDiskThere(deps);
     if (isThere && freeBytes() < GALLERY_LIMITS.minConvertingBytes) console.error('Gallery: the disk is nearly full, so nothing more is converted');
     // Questions whose uploaders have left since. The owner has a month from now.
-    db.prepare("UPDATE gallery_files SET state = 'held', reason = 'unsure', updated_at = ? WHERE state = 'asking' AND uploader_id IS NULL").run(before(0));
+    const unanswered = db.prepare("SELECT id FROM gallery_files WHERE state = 'asking' AND uploader_id IS NULL").all() as { id: string }[];
+    for (const { id } of unanswered) setState(db, id, ['asking'], 'held', { reason: 'unsure' }, now());
     // Explicit files wait for the owner, who may have to report them.
     const isOver = `((state = 'uploading' AND created_at <= ?)
       OR (state IN ('asking', 'held', 'failed', 'refused') AND updated_at <= ? AND (state <> 'held' OR reason IS NOT 'explicit')))`;

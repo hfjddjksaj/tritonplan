@@ -242,6 +242,7 @@ down on your own. Hide each of these files:
 id=<id>
 runuser -u tritonplan -- sqlite3 -cmd '.timeout 5000' /srv/tritonplan/data/tritonplan.db \
   "UPDATE gallery_files SET state = 'hidden', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+     state_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
      reason = CASE state WHEN 'shown' THEN NULL ELSE COALESCE(reason, 'unsure') END
    WHERE id = '$id' AND state IN ('shown', 'held', 'asking', 'checking', 'converting'); SELECT changes()"
 ```
@@ -364,11 +365,28 @@ the converter (it does not run, or the disk is under 6 GB free) and when uploads
 are off because the disk is nearly full. The routes are under `/api/gallery/owner`; the review page that uses
 them (`/gallery/review`) belongs to the web side of the gallery.
 
-- `GET /queue`: held files and open reports.
-- `GET /files?state=hidden` (or `blocked`, `refused`, `shown`): the files in that
-  state, the last to change first. The queue does not list them, so this is where
-  you find the id of a file to `restore`. A hidden one with a `reason` was hidden
-  while it was held.
+To anybody but the owner every one of them answers like an address that does not
+exist.
+
+- `GET /queue`: the 200 oldest held files, the 200 newest open reports, and how
+  many there are of each (`heldTotal`, `reportsTotal`). A held file has, beside
+  its labels:
+  - `reason`: why it is held.
+  - `like`: the file you have blocked, hidden or refused that it is like, with that
+    one's `state`, course, quarter, kind and title; else `null`. It says so
+    whatever the reason is: look at it before you approve.
+  - `fromSame`: how many other held files the same account sent. Never whose.
+  - `question`: which quarter, course or instructor the document names instead of
+    the one that was entered. Only when the uploader's account is gone, so that
+    nobody can be asked: `move` it, or approve it as it is.
+- `POST /recheck`: has every file reviewed again that is held as `unavailable`,
+  because Claude could not be asked or the day's 300 reviews were used up.
+  `count` says how many. The 300 a day stay: what is beyond them is held again.
+- `GET /files?state=hidden` (or `blocked`, `refused`, `shown`): the 200 files that
+  came into that state last, the latest first, each with the day it was added
+  (`addedOn`) and the day its state last changed (`changedOn`). `totals` counts all
+  four states. The queue does not list these files, so this is where you find the id
+  of a file to `restore`. A hidden one with a `reason` was hidden while it was held.
 - `POST /files/:id` with `{"action": ...}`:
   - `approve`: show a held file. It can end elsewhere: `asking` when the document
     names another quarter, course or instructor than its uploader, who is asked
@@ -392,9 +410,13 @@ them (`/gallery/review`) belongs to the web side of the gallery.
     listed under another course, quarter or instructor. Their answer names what is
     still shown and like it in `alsoShown`: go through that list before you tell
     anybody that their slides are gone.
-  - `remove`: delete without that. For a file that is wrong or out of date.
+  - `remove`: delete without that. For a file that is wrong or out of date. Of a
+    blocked file it lifts the ban on the document. The answer then names in
+    `alsoBlocked` the other blocked files it is a copy of: while one of them is
+    left, the document is still turned away.
   - `move`, with `placement`: correct course, quarter, kind or instructors.
-- `POST /reports/:id/close`.
+- `POST /reports/close` with `{"ids": [...]}`: closes these reports, 200 at most.
+  One that came in after you read the queue stays open.
 
 A held file nobody decides on is deleted after 30 days, except one held as
 explicit.

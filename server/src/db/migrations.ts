@@ -85,6 +85,9 @@ CREATE TABLE gallery_banned (who_sha256 TEXT PRIMARY KEY, created_at TEXT NOT NU
 `,
   // [[width, height], …], one pair per page, so that the reader can leave room for a page before it has come.
   // shown_at: when a file first got into the gallery, so only a link somebody could have kept leads on after a merge.
+  // state_at: when its state last changed, which updated_at does not say, as new labels move that one too.
   `ALTER TABLE gallery_files ADD COLUMN sizes TEXT;
-ALTER TABLE gallery_files ADD COLUMN shown_at TEXT;`,
+ALTER TABLE gallery_files ADD COLUMN shown_at TEXT;
+ALTER TABLE gallery_files ADD COLUMN state_at TEXT;
+UPDATE gallery_files SET state_at = updated_at;`,
 ];

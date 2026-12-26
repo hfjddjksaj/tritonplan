@@ -97,7 +97,8 @@ async function whileOff() {
     ['GET', '/courses'], ['GET', '/courses/MARI-118'], ['GET', '/access'], ['GET', '/suggest?course=MARI+118'], ['GET', '/suggest/instructors?q=fa'],
     ['GET', '/uploads'], ['POST', '/uploads', {}], ['PUT', `/uploads/${NO_ID}/file`, {}], ['POST', `/uploads/${NO_ID}/answer`, {}], ['DELETE', `/uploads/${NO_ID}`, {}],
     ['GET', `/files/${NO_ID}`], ['GET', `/files/${NO_ID}/pages/1`], ['POST', `/files/${NO_ID}/report`, {}],
-    ['GET', '/owner/queue'], ['GET', '/owner/files?state=hidden'], ['POST', `/owner/files/${NO_ID}`, {}], ['POST', `/owner/reports/${NO_ID}/close`, {}],
+    ['GET', '/owner/queue'], ['GET', '/owner/files?state=hidden'], ['POST', `/owner/files/${NO_ID}`, {}],
+    ['POST', '/owner/recheck', {}], ['POST', '/owner/reports/close', { ids: [NO_ID] }],
   ];
   const { TP_E2E_OWNER: owner } = process.env;
   for (const as of owner ? [undefined, owner] : [undefined]) {
@@ -282,7 +283,7 @@ async function walk() {
     check('a visitor reports it', says(report, 200), seen(report));
     const open = (await queue()).reports.find((one) => one.fileId === syllabus.id);
     check('the owner sees the report, and the file stays', open?.reason === 'wrong' && open.file.state === 'shown', open);
-    check('the owner closes the report', says(await send('POST', `/api/gallery/owner/reports/${open.id}/close`, { as: owner, body: {} }), 200));
+    check('the owner closes the report', says(await send('POST', '/api/gallery/owner/reports/close', { as: owner, body: { ids: [open.id] } }), 200) && !(await queue()).reports.length);
     check('nobody else can act on a file', says(await send('POST', `/api/gallery/owner/files/${syllabus.id}`, { as: ada, body: { action: 'hide' } }), 404, 'not_found'));
 
     const states = async () => [(await mine(ada, syllabus.id)).status, (await mine(ben, copy.id)).status].join();
@@ -292,7 +293,9 @@ async function walk() {
     const again = await upload(ben, 'docx', fixture('syllabus.docx'), SYLLABUS);
     check('a copy of a hidden file waits for the owner', (await outcome(ben, again.id))?.status === 'review');
     const held = (await queue()).held.find((file) => file.id === again.id);
-    check('the owner is told what it is like', held?.like === 'hidden', held);
+    const { course, quarter, kind } = SYLLABUS;
+    check('the owner is told what it is like', JSON.stringify(held?.like) === JSON.stringify({ state: 'hidden', course, quarter, kind, title: null }), held);
+    check('and that nothing else waits from the same person', held.fromSame === 0, held);
     check('the owner refuses it', (await act(again.id, { action: 'refuse' })).json?.state === 'refused' && (await mine(ben, again.id)).status === 'refused');
     check('the owner restores the first', (await act(syllabus.id, { action: 'restore' })).json?.state === 'shown' && (await shelf())?.syllabi[0]?.id === syllabus.id);
     check('both uploaders read "done" again', (await states()) === 'done,done', await states());
@@ -313,24 +316,38 @@ async function walk() {
     const alike = await settled(ada, (await upload(ada, 'docx', fixture('syllabus.docx'), SYLLABUS)).id);
     check('and so is its Word version', alike?.status === 'refused' && alike.reason === 'taken_down', alike);
 
+    // Allowed again, in one place after the other
+    check('the owner blocks the other quarter too', (await act(spring.id, { action: 'block' })).json?.state === 'blocked');
+    const allows = (await act(syllabus.id, { action: 'remove' })).json;
+    check('allowing the first again names the other, once', allows?.state === null && allows.alsoBlocked?.map((file) => file.id).join() === spring.id, allows);
+    const still = await upload(ben, 'pdf', fixture('syllabus.pdf'), SYLLABUS);
+    check('until then the file is still turned away', still.answer === 'refused', still.answer);
+    const last = (await act(spring.id, { action: 'remove' })).json;
+    check('allowing that one leaves none', last?.state === null && last.alsoBlocked?.length === 0, last);
+
     // What only holds most of a blocked file, such as another year's, is for the owner to judge
     const blocked = await upload(ada, 'pdf', notes(20), slides('Notes'));
     check('the owner blocks another file', (await settled(ada, blocked.id))?.status === 'done' && (await act(blocked.id, { action: 'block' })).json?.state === 'blocked');
     const longer = await upload(ben, 'pdf', notes(24), slides('Notes with more'));
     check('the same with more in it waits for the owner', (await outcome(ben, longer.id))?.status === 'review');
     const inQueue = async () => (await queue()).held.find((file) => file.id === longer.id);
-    check('the owner is told that it is like a blocked one', (await inQueue())?.like === 'blocked', await inQueue());
+    const unchecked = (await queue()).held.filter((file) => file.reason === 'unavailable').length;
+    const rechecked = await send('POST', '/api/gallery/owner/recheck', { as: owner, body: {} });
+    check(`what Claude could not be asked about is reviewed again, here ${unchecked}`, says(rechecked, 200) && rechecked.json.count === unchecked, seen(rechecked));
+    check('and this one waits again', (await outcome(ben, longer.id))?.status === 'review');
+    const { like } = (await inQueue()) ?? {};
+    check('the owner is told that it is like a blocked one, and which', like?.state === 'blocked' && like.title === 'Notes', like);
     check('the owner hides it before it was ever shown', (await act(longer.id, { action: 'hide' })).json?.state === 'hidden' && !(await inQueue()));
     check('it opens for the owner alone', says(await page(ben, longer.id, 1), 404) && isPage(await page(owner, longer.id, 1)));
     check('its uploader still reads that it is being reviewed', JSON.stringify([(await mine(ben, longer.id)).status, (await mine(ben, longer.id)).reason]) === '["review",null]', await mine(ben, longer.id));
     const hidden = await send('GET', '/api/gallery/owner/files?state=hidden', { as: owner });
     const found = hidden.json?.files?.find((file) => file.title === 'Notes with more');
-    check('the owner finds it among the hidden files', says(hidden, 200) && found?.id === longer.id && hidden.json.total === hidden.json.files.length, seen(hidden));
+    check('the owner finds it among the hidden files', says(hidden, 200) && found?.id === longer.id && hidden.json.totals.hidden === hidden.json.files.length, seen(hidden));
     check('nobody else can list them', says(await send('GET', '/api/gallery/owner/files?state=hidden', { as: ada }), 404, 'not_found'));
     check('restored, it waits again and is not shown', (await act(found.id, { action: 'restore' })).json?.state === 'held' && Boolean(await inQueue()) && says(await page(ben, longer.id, 1), 404));
     check('the owner lets it in', (await act(longer.id, { action: 'approve' })).json?.state === 'shown' && isPage(await page(ben, longer.id, 1)));
     const inside = await upload(ada, 'pdf', notes(20, undefined, 25), slides('All notes'));
-    check('it waits for the owner also inside a file twice as long', (await outcome(ada, inside.id))?.status === 'review' && (await queue()).held.find((file) => file.id === inside.id)?.like === 'blocked');
+    check('it waits for the owner also inside a file twice as long', (await outcome(ada, inside.id))?.status === 'review' && (await queue()).held.find((file) => file.id === inside.id)?.like?.state === 'blocked');
     const edited = await settled(ben, (await upload(ben, 'pdf', notes(20, (line) => line.replace('d7 ', 'tuesday ')), slides('Notes'))).id);
     check('the blocked one with a word changed is refused, whoever approves it', edited?.status === 'refused' && edited.reason === 'taken_down', edited);
 
