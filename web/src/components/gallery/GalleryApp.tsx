@@ -43,13 +43,13 @@ const ReviewPage = lazy(() => import('./review/ReviewPage'));
  */
 export default function GalleryApp({ onClosed }: { onClosed: (account: Account) => void }): JSX.Element {
   const [desk] = useState(createDesk);
-  const waiting = useWaitingAdds(desk);
+  const { strip, unlessGoing } = useWaitingAdds(desk);
   const toPlanner = (account: Account) => {
     undeferPlanAdds();
     document.title = PRODUCT_NAME;
     onClosed(account);
   };
-  const { visit, retry, ...account } = useAccount(toPlanner, desk.clear);
+  const { visit, retry, ...account } = useAccount((account) => unlessGoing(() => toPlanner(account)), desk.clear);
   // Read before anything is on screen, so that no page is shown at an address with it, nor any link made of one.
   const returned = useRef<Returned | null>(null);
   useEffect(() => { returned.current ??= takeReturned(); }, []);
@@ -68,7 +68,7 @@ export default function GalleryApp({ onClosed }: { onClosed: (account: Account) 
       return (
         <DeskContext.Provider value={desk}>
           <Gallery visit={visit} returned={returned.current!} fill={desk.fill} {...account}>
-            <WaitingAdds {...waiting} onHere={() => toPlanner({ me: visit.me, gallery: true })} />
+            <WaitingAdds {...strip} onHere={() => toPlanner({ me: visit.me, gallery: true })} />
           </Gallery>
         </DeskContext.Provider>
       );

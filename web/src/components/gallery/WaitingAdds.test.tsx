@@ -301,3 +301,21 @@ it('no gallery: the planner of this page load gets what waited, and what comes n
   expect(taken()).toEqual(['MATH-20D', 'CSE-12']);
   await settle();
 });
+
+it('no gallery, but the page is on its way to the planner already: it does not open here too, unless the page stays', async () => {
+  let answer!: (r: Response) => void;
+  srv.instead['GET /access'] = () => new Promise((resolve) => { answer = resolve; });
+  await open();
+  vi.useFakeTimers({ toFake: ['setTimeout'] });
+  await post(add('MATH-20D'));
+  expect(left).toEqual([['/', ['MATH-20D']]]);
+  await act(async () => answer(json(404, { error: 'not_found' })));
+  await settle();
+  expect(closed).toEqual([]);
+  expect(parked()).toEqual(['MATH-20D']); // for the planner it leads to
+  // Somebody has stopped the browser: nothing else would ever come up here.
+  act(() => { vi.advanceTimersByTime(5000); });
+  expect(closed).toEqual([{ me: SAM, gallery: false }]);
+  expect(taken()).toEqual(['MATH-20D']);
+  expect(left).toHaveLength(1);
+});

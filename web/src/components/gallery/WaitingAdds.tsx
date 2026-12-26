@@ -22,26 +22,37 @@ export function useWaitingAdds({ queue, isHalfDone }: Pick<ReturnType<typeof cre
   const [courses, setCourses] = useState(NONE);
   /** The browser would not store one of them: only a planner that opens in this very page is sure to get it. */
   const here = useRef(false);
+  const going = useRef(false);
+  /** What to do if the page has not gone by then: somebody may have stopped the browser. */
+  const stayed = useRef<(() => void) | null>(null);
   useEffect(() => {
-    let going = false;
     deferPlanAdds(({ payload: { course } }, stored) => {
       here.current ||= !stored;
       // Asked now and not again: nobody is led away later, when an upload ends. The browser's "Leave site?" goes by
       // `busy` too, so it never comes up here. Whoever has a dialog open is in the middle of something.
       if (here.current || queue.busy() || isHalfDone() || document.querySelector('[aria-modal]')) {
         setCourses((was) => new Map(was).set(course.id, normalizeCourse(course.courseCode) ?? course.courseCode));
-      } else if (!going) {
-        going = true;
-        setTimeout(() => { going = false; }, GOING_MS); // somebody may have stopped the browser
+      } else if (!going.current) {
+        going.current = true;
+        setTimeout(() => {
+          going.current = false;
+          stayed.current?.();
+          stayed.current = null;
+        }, GOING_MS);
         nav.assign('/');
       }
     });
   }, [queue, isHalfDone]);
-  return { courses, here: here.current, onOpened: () => setCourses(NONE) };
+  /** There is no gallery, so the planner opens in this page; but not while the page is on its way to it. */
+  const unlessGoing = (open: () => void) => {
+    if (going.current) stayed.current = open;
+    else open();
+  };
+  return { strip: { courses, here: here.current, onOpened: () => setCourses(NONE) }, unlessGoing };
 }
 
 /** Under the top bar, where the planner says such things too. `onHere`: the planner is to open in this page. */
-export function WaitingAdds({ courses, here, onOpened, onHere }: ReturnType<typeof useWaitingAdds> & { onHere: () => void }) {
+export function WaitingAdds({ courses, here, onOpened, onHere }: ReturnType<typeof useWaitingAdds>['strip'] & { onHere: () => void }) {
   const opened = () => {
     onOpened();
     document.querySelector('h1')?.focus({ preventScroll: true }); // the link that has the focus is about to go
