@@ -87,6 +87,7 @@ const pick = async (name: string, text: string) => {
 /** A field of the dialog's: the page behind it has a form too. */
 const own = (name: string): HTMLInputElement =>
   [...dialog()!.querySelectorAll('label')].find((l) => l.textContent!.startsWith(name))?.querySelector('input') ?? null!;
+const chips = () => [...dialog()!.querySelectorAll('.gal-who__one')].map((c) => c.textContent);
 const save = () => named('Save') as HTMLButtonElement;
 const problems = () => [...dialog()!.querySelectorAll('.field__error, .msg--error')].map((e) => e.textContent);
 const escape = async () => {
@@ -244,6 +245,82 @@ describe('the questions', () => {
     expect(dialog()).toBeNull();
   });
 
+  const held = () => {
+    let answer!: (r: Response) => void;
+    const reply = new Promise<Response>((r) => { answer = r; });
+    return { reply: () => reply, answer: async (r: Response) => { await act(async () => answer(r)); await settle(); } };
+  };
+  const off = (el: Element | undefined | null) => el!.matches(':disabled');
+
+  it('while the answer is out, says so, and nothing that would be dropped can be pressed', async () => {
+    show(SYLLABUS);
+    const out = held();
+    replies.push(out.reply);
+    await open();
+    await pick('Quarter', 'Fall 2026');
+    await pick('Instructor', 'Change the name');
+    await type(field("Instructor's name"), 'Janet Doe');
+    await click('Save');
+    expect(dialog()!.getAttribute('aria-busy')).toBe('true');
+    expect(save().getAttribute('aria-busy')).toBe('true');
+    expect(off(save())).toBe(false); // it has the focus
+    expect(document.activeElement).toBe(save());
+    expect(radios().every(off)).toBe(true);
+    expect(off(own("Instructor's name"))).toBe(true);
+    expect(off(named('Something else is wrong'))).toBe(true);
+    await out.answer(json(500, { error: 'server' }));
+    expect(dialog()!.hasAttribute('aria-busy')).toBe(false);
+    expect(radios().some(off)).toBe(false);
+    expect(off(named('Something else is wrong'))).toBe(false);
+    expect(document.activeElement).toBe(save());
+  });
+
+  it('sent with Enter from a field of the whole form, the focus goes to Save before the field goes off', async () => {
+    show(SLIDES);
+    const out = held();
+    replies.push(out.reply);
+    await open();
+    await click('Something else is wrong');
+    await act(async () => {
+      own('Course').focus();
+      dialog()!.querySelector('form')!.requestSubmit();
+    });
+    expect(document.activeElement).toBe(save());
+    expect([own('Course'), own('Title'), dialog()!.querySelector('.msel'), named('Remove Ada Brandt')].map(off)).toEqual([true, true, true, true]);
+    expect([named('Back to the questions'), named("Don't add this file")].map(off)).toEqual([true, true]);
+    await out.answer(json(200, { status: 'working' }));
+    expect(dialog()).toBeNull();
+  });
+
+  it('while the file is being deleted, the same', async () => {
+    show(SLIDES);
+    const out = held();
+    srv.instead['DELETE /uploads/q2'] = out.reply;
+    await open();
+    await click('Something else is wrong');
+    await click("Don't add this file");
+    const gone = named("Don't add this file") as HTMLButtonElement;
+    expect(gone.getAttribute('aria-busy')).toBe('true');
+    expect(document.activeElement).toBe(gone);
+    expect([save(), own('Course'), named('Back to the questions')].map(off)).toEqual([true, true, true]);
+    await out.answer(json(500, { error: 'server' }));
+    expect([save(), own('Course')].map(off)).toEqual([false, false]);
+  });
+
+  it('while Yes is out, Change it cannot be pressed', async () => {
+    show(SLIDES);
+    const out = held();
+    replies.push(() => json(409, { error: 'unknown_course' }), out.reply);
+    await open();
+    await pick('Course', 'CSE 999');
+    await click('Save');
+    await click('Yes, save');
+    expect(named('Yes, save')!.getAttribute('aria-busy')).toBe('true');
+    expect(off(named('Change it'))).toBe(true);
+    await out.answer(json(200, { status: 'working' }));
+    expect(dialog()).toBeNull();
+  });
+
   it('answered meanwhile in another tab, asks for the list and closes', async () => {
     show(SYLLABUS);
     replies.push(() => json(409, { error: 'not_asking' }));
@@ -264,16 +341,54 @@ describe('the questions', () => {
     await open();
     await pick('Quarter', 'Fall 2026');
     await pick('Instructor', 'The name is right');
-    srv.who = null;
+    // The account still takes itself to be signed in: the page hides nothing, so only the dialog can close itself.
     await click('Save');
-    await settle();
-    expect(document.body.textContent).not.toContain('Is this right?');
-    expect(document.body.querySelectorAll('[role="dialog"]').length).toBeLessThan(2);
+    expect(dialog()).toBeNull();
+  });
+
+  it('a kind of question this page does not know opens the whole form', async () => {
+    show({ ...SYLLABUS, question: { pages: { said: 3 } } } as unknown as OwnUpload);
+    await open();
+    expect(heading()).toBe('Is this right?');
+    expect(meta()).toBe('Change whatever is wrong, then save.');
+    expect(own('Course').value).toBe('MATH 20C');
+    expect(named('Back to the questions')).toBeUndefined();
+    await click('Save');
+    expect(answers[0]).toMatchObject({ course: 'MATH 20C', quarter: 'WI27' });
+  });
+
+  it('a name changed to one that is listed stands there once', async () => {
+    const errors = vi.spyOn(console, 'error');
+    show(SYLLABUS);
+    await open();
+    await pick('Quarter', 'Winter 2027');
+    await pick('Instructor', 'Change the name');
+    await type(field("Instructor's name"), 'Dana Whitfield');
+    await click('Something else is wrong');
+    expect(chips()).toEqual(['Dana Whitfield']);
+    await click('Save');
+    expect(answers[0]!.instructors).toEqual(['Dana Whitfield']);
+    expect(errors).not.toHaveBeenCalled();
+  });
+
+  it('an empty name gets the focus with its sentence', async () => {
+    show(SYLLABUS);
+    await open();
+    await pick('Quarter', 'Winter 2027');
+    await pick('Instructor', 'Change the name');
+    await click('Save');
+    expect(document.activeElement).toBe(own("Instructor's name"));
   });
 });
 
 describe('something else is wrong', () => {
   const DELETE = 'DELETE /uploads/q2';
+
+  const chosenRows = () => radios().filter((r) => r.checked).map((r) => r.closest('label')!.textContent);
+  const quarterInForm = async (name: string) => {
+    await act(async () => dialog()!.querySelector<HTMLButtonElement>('.msel')!.click());
+    await click(name);
+  };
 
   it('is the whole form with everything filled in, what was chosen kept, and a way back', async () => {
     show(SLIDES);
@@ -283,19 +398,74 @@ describe('something else is wrong', () => {
     await click('Something else is wrong');
     expect(own('Course').value).toBe('CSE 999');
     expect(dialog()!.querySelector('.msel__text')!.textContent).toBe('Winter 2027');
-    expect(dialog()!.querySelector('.gal-who__one')!.textContent).toBe('Ada Brandt');
+    expect(chips()).toEqual(['Ada Brandt']);
     expect(own('Title').value).toBe('Lecture 2: Loops');
-    await type(own('Title'), 'Lecture 3: Loops');
     await click('Back to the questions');
-    expect(radios().filter((r) => r.checked)).toHaveLength(1);
-    // A choice made after that counts, and what was typed elsewhere stays.
+    expect(chosenRows()).toEqual(['CSE 999the document says this']);
+    await click('Something else is wrong');
+    await click('Save');
+    expect(answers).toEqual([{ course: 'CSE 999', quarter: 'WI27', kind: 'slides', instructors: ['Ada Brandt'], title: 'Lecture 2: Loops' }]);
+  });
+
+  it.each([
+    ['Fall 2026', 'FA26'],
+    ['Winter 2027', 'WI27'],
+  ])('a quarter changed there takes the pick with it, and choosing %s again takes the change', async (text, code) => {
+    show(SYLLABUS);
+    await open();
+    await pick('Quarter', 'Fall 2026');
+    await pick('Instructor', 'The name is right');
+    await click('Something else is wrong');
+    await quarterInForm('Spring 2026');
+    await click('Back to the questions');
+    expect(chosenRows()).toEqual(['The name is right']);
+    expect(save().disabled).toBe(true);
+    await pick('Quarter', text);
+    await click('Something else is wrong');
+    expect(dialog()!.querySelector('.msel__text')!.textContent).toBe(text);
+    await click('Save');
+    expect(answers.map((a) => a.quarter)).toEqual([code]);
+  });
+
+  it('the same holds for the course and for the names, and a change taken back gives the pick back', async () => {
+    show({ ...SYLLABUS, question: { ...SYLLABUS.question, course: { said: 'MATH 20D' } } });
+    await open();
+    await pick('Quarter', 'Fall 2026');
+    await pick('Course', 'MATH 20D');
+    await pick('Instructor', 'Change the name');
+    await type(field("Instructor's name"), 'Janet Doe');
+    await click('Something else is wrong');
+    await type(own('Course'), 'MATH 20E');
+    await click('Remove Dana Whitfield');
+    await click('Back to the questions');
+    expect(chosenRows()).toEqual(['Fall 2026the document says this']);
+    expect(own("Instructor's name")).toBeNull();
+    await click('Something else is wrong');
+    await type(own('Course'), 'MATH 20D');
+    await click('Back to the questions');
+    expect(chosenRows()).toEqual(['Fall 2026the document says this', 'MATH 20Dthe document says this']);
+    await pick('Instructor', 'Change the name');
+    expect(own("Instructor's name").value).toBe('Janet Doe');
+    await click('Save');
+    expect(answers[0]).toMatchObject({ course: 'MATH 20D', instructors: ['Janet Doe', 'Dana Whitfield'] });
+  });
+
+  it('once something the questions cannot show is changed, there is no way back to them', async () => {
+    show(SLIDES);
+    await open();
     await pick('Course', 'CSE 12');
     await click('Something else is wrong');
-    expect(own('Course').value).toBe('CSE 12');
-    expect(own('Title').value).toBe('Lecture 3: Loops');
+    await type(own('Title'), 'Lecture 3: Loops');
+    expect(named('Back to the questions')).toBeUndefined();
+    await type(own('Title'), 'Lecture 2: Loops');
+    expect(named('Back to the questions')).toBeDefined();
+    await type(dialog()!.querySelector<HTMLInputElement>('[role="combobox"]')!, 'Grace Hopper');
+    expect(named('Back to the questions')).toBeUndefined();
+    await type(dialog()!.querySelector<HTMLInputElement>('[role="combobox"]')!, '');
+    await quarterInForm('Spring 2026');
+    expect(named('Back to the questions')).toBeUndefined();
     await click('Save');
-    expect(answers).toEqual([{ course: 'CSE 12', quarter: 'WI27', kind: 'slides', instructors: ['Ada Brandt'], title: 'Lecture 3: Loops', newCourse: true }]);
-    expect(dialog()).toBeNull();
+    expect(answers[0]).toMatchObject({ quarter: 'SP26', title: 'Lecture 2: Loops', instructors: ['Ada Brandt'] });
   });
 
   it('a syllabus has no title, and each field says what is missing in it', async () => {
@@ -435,6 +605,27 @@ describe('when it opens', () => {
     show(SYLLABUS);
     await listAgain();
     expect(document.body.textContent).not.toContain('Is this right?');
+  });
+
+  it('left behind with Back while Save was out, takes the focus nowhere', async () => {
+    show(SYLLABUS);
+    let answer!: (r: Response) => void;
+    replies.push(() => new Promise<Response>((r) => { answer = r; }));
+    await open('/gallery/upload');
+    await pick('Quarter', 'Fall 2026');
+    await pick('Instructor', 'The name is right');
+    await click('Save');
+    await act(async () => {
+      window.history.pushState(null, '', '/gallery');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await settle();
+    (document.activeElement as HTMLElement).blur(); // wherever one is by now
+    const before = lists();
+    await act(async () => answer(json(200, { status: 'working' })));
+    await settle();
+    expect(document.activeElement).toBe(document.body);
+    expect(lists()).toBe(before + 1);
   });
 
   it('not on another page', async () => {

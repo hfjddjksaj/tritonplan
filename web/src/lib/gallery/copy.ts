@@ -65,6 +65,9 @@ export const DAILY_LIMIT = "That's as much as one account can add in a day. Try 
 export const GALLERY_FULL = "The gallery can't take more files right now. Try again later.";
 export const UPLOADS_OFF = 'Uploading is turned off for this account.';
 
+/** Under 'Is CSE 999 right?', before anything goes under that code. */
+export const NEW_COURSE = "We haven't seen this course before. Files go under exactly this code.";
+
 /** Under a field of the form. */
 export const NO_COURSE = 'Enter a course code, like MATH 20D.';
 export const NO_QUARTER = 'Choose a quarter.';

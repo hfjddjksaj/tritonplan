@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent }
 import { flushSync } from 'react-dom';
 import { normalizeCourse, type GalleryKind, type GalleryPlacement } from '@triton/shared';
 import type { Failed } from '../../lib/gallery/answers';
-import { failedText, NO_FILE, pageTitle } from '../../lib/gallery/copy';
+import { failedText, NEW_COURSE, NO_FILE, pageTitle } from '../../lib/gallery/copy';
 import { readTitle } from '../../lib/gallery/file-check';
 import { GalleryLink, go, PageHeading, stepNow, useTitle } from '../../lib/gallery/nav';
 import type { OwnUpload } from '../../lib/gallery/own-uploads';
@@ -137,10 +137,15 @@ function useQuestion(at: string, halfDone: boolean) {
 
   const now = useRef(asked);
   now.current = asked;
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => { here.current = false; };
+  }, []);
   /** It has been answered, or there is nothing left to answer. */
   function done(upload: OwnUpload) {
     void own.refresh(true);
-    if (now.current?.upload !== upload) return; // closed while the answer was on its way
+    if (!here.current || now.current?.upload !== upload) return; // left, or closed, while the answer was on its way
     flushSync(() => setAsked(null));
     // The button the focus would go back to is about to go.
     (document.querySelector<HTMLElement>('.gal-ups') ?? document.querySelector<HTMLElement>('h1'))!.focus({ preventScroll: true });
@@ -337,7 +342,7 @@ function Form({ phone, onSent }: { phone: boolean; onSent: () => void }) {
         <Dialog
           label={`Is ${doubt.course} right?`}
           title={`Is ${doubt.course} right?`}
-          meta="We haven't seen this course before. Files go under exactly this code."
+          meta={NEW_COURSE}
           onClose={() => setDoubt(null)}
         >
           <div className="mappop__actions">

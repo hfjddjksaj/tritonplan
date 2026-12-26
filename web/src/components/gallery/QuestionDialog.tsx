@@ -2,13 +2,13 @@
  * Where a document says something else than its labels, its sender is asked: all of it in one dialog, a choice of two
  * for each. When something else is wrong too, the whole form. What the server will not take leaves all of it as it is.
  */
-import { useRef, useState, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { cleanInstructor, instructorKey, quarterLabel, type GalleryPlacement } from '@triton/shared';
 import { apiDelete, apiPost, type ApiResult } from '../../lib/cloud/api';
 import type { Failed } from '../../lib/gallery/answers';
 import {
-  failedText, NO_COURSE, NO_NAME, NO_QUARTER, NO_TITLE, TITLE_TOO_LONG, UPLOADS_OFF,
+  failedText, NEW_COURSE, NO_COURSE, NO_NAME, NO_QUARTER, NO_TITLE, TITLE_TOO_LONG, UPLOADS_OFF,
 } from '../../lib/gallery/copy';
 import { readTitle } from '../../lib/gallery/file-check';
 import type { OwnUpload } from '../../lib/gallery/own-uploads';
@@ -33,7 +33,8 @@ const isOver = ({ status, error }: Failed) => status === 404 || error === 'not_a
 
 /** Which of the two they chose for a part; `name`: what to do about the instructor who is not in the document. */
 interface Picks { quarter?: 'mine' | 'said'; course?: 'mine' | 'said'; name?: 'right' | 'change' }
-type Edits = Partial<PlacementDraft & { title: string }>;
+/** What an answer is made of, as it stands in the whole form. */
+type Parts = PlacementDraft & { title: string };
 
 export function QuestionDialog({ upload, onDone, onClose }: {
   upload: OwnUpload;
@@ -51,31 +52,55 @@ export function QuestionDialog({ upload, onDone, onClose }: {
   const [picks, setPicks] = useState<Picks>({});
   /** The name in place of the one that was not found. */
   const [name, setName] = useState('');
-  /** What has been changed in the whole form. */
-  const [edits, setEdits] = useState<Edits>({});
+  /** What has been changed in the whole form: only the parts that differ from what was entered or chosen. */
+  const [edits, setEdits] = useState<Partial<Parts>>({});
   /** Pressed with something missing in this view. From then on that is said, until nothing is. */
   const [tried, setTried] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** The answer whose course nobody has had. */
   const [doubt, setDoubt] = useState<GalleryPlacement | null>(null);
+  /** Whose request is out. The ref is for a second press that comes before this is on screen. */
+  const [out, setOut] = useState<'save' | 'delete' | null>(null);
   const busy = useRef(false);
+  const saving = useRef<HTMLButtonElement>(null);
   const form = useRef<HTMLFormElement>(null);
 
-  // What was entered, with what has been chosen in the place of it.
   const chosenName = picks.name === 'change' ? cleanInstructor(name) : null;
-  const draft: PlacementDraft = {
+  // The same array from one time to the next: what the form says about its names lasts as long as they do.
+  const instructors = useMemo(() => {
+    if (!chosenName) return upload.instructors;
+    const all = upload.instructors.map((n) => (instructorKey(n) === instructorKey(instructor!.missing) ? chosenName : n));
+    // The new name may be one that is there already.
+    return all.filter((n, i) => all.findIndex((m) => instructorKey(m) === instructorKey(n)) === i);
+  }, [chosenName]);
+  // What was entered, with what has been chosen in the place of it. Over that, what was changed in the whole form.
+  const base: Parts = {
     course: picks.course === 'said' ? course!.said : upload.course,
     quarter: picks.quarter === 'said' ? quarter!.said : upload.quarter,
-    instructors: chosenName
-      ? upload.instructors.map((n) => (instructorKey(n) === instructorKey(instructor!.missing) ? chosenName : n))
-      : upload.instructors,
+    instructors,
     typing: '',
-    ...edits,
+    title: upload.title ?? '',
   };
-  const title = edits.title ?? upload.title ?? '';
+  const draft: Parts = { ...base, ...edits };
+  const { title } = draft;
 
-  const ready = (!quarter || picks.quarter) && (!course || picks.course) && (!instructor || picks.name);
-  const noName = view === 'two' && picks.name === 'change' && !chosenName;
+  // A choice about a part that has since been changed is not shown: what is shown as chosen is what Save sends.
+  const shown: Picks = {
+    quarter: 'quarter' in edits ? undefined : picks.quarter,
+    course: 'course' in edits ? undefined : picks.course,
+    name: 'instructors' in edits || 'typing' in edits ? undefined : picks.name,
+  };
+  const ready = (!quarter || shown.quarter) && (!course || shown.course) && (!instructor || shown.name);
+  const noName = view === 'two' && shown.name === 'change' && !chosenName;
+  /** A change that the questions have no place for. While there is one there is no way back to them. */
+  const asked = [quarter && 'quarter', course && 'course', ...(instructor ? ['instructors', 'typing'] : [])];
+  const unseen = Object.keys(edits).some((part) => !asked.includes(part));
+
+  function change(to: Partial<Parts>) {
+    setError(null);
+    const all = Object.entries({ ...draft, ...to }) as [keyof Parts, unknown][];
+    setEdits(Object.fromEntries(all.filter(([part, value]) => JSON.stringify(value) !== JSON.stringify(base[part]))));
+  }
 
   /** What is to be sent, or what is missing in it. */
   function read(): GalleryPlacement | { problems: PlacementProblems & { title?: string } } {
@@ -90,18 +115,23 @@ export function QuestionDialog({ upload, onDone, onClose }: {
   const problems = now && 'problems' in now ? now.problems : {};
 
   /** `said`: that the course is right has just been said. */
-  async function send(placement: GalleryPlacement, said = false): Promise<void> {
+  async function send(from: HTMLElement, placement: GalleryPlacement, said = false): Promise<void> {
     // The course it has was confirmed when the file was sent.
     const sure = said || placement.course === upload.course;
-    await call(() => apiPost(`/api/gallery/uploads/${upload.id}/answer`, { ...placement, ...(sure && { newCourse: true }) }), placement);
+    const body = { ...placement, ...(sure && { newCourse: true }) };
+    await call('save', from, () => apiPost(`/api/gallery/uploads/${upload.id}/answer`, body), placement);
   }
 
-  async function call(request: () => Promise<ApiResult>, placement?: GalleryPlacement): Promise<void> {
+  /** `from`: the button that stands for the request while it is out, Save or Yes for `save`. */
+  async function call(what: 'save' | 'delete', from: HTMLElement, request: () => Promise<ApiResult>, placement?: GalleryPlacement): Promise<void> {
     if (busy.current) return;
     busy.current = true;
+    from.focus(); // before whatever had the focus goes off
+    setOut(what);
     setError(null);
     const r = await request();
     busy.current = false;
+    setOut(null);
     if (r.ok || isOver(r)) return onDone();
     if (r.error === 'unknown_course' && placement) return setDoubt(placement);
     if (r.status === 401 || (r.status === 403 && r.error !== 'uploads_off')) {
@@ -116,11 +146,15 @@ export function QuestionDialog({ upload, onDone, onClose }: {
     if (view === 'two') {
       if (!ready) return;
       // Its own field says so.
-      if (noName) return setTried(true);
+      if (noName) return showWrong();
     }
     const answer = read();
-    if (!('problems' in answer)) return void send(answer);
+    if (!('problems' in answer)) return void send(saving.current!, answer);
     if (view === 'two') return setError(Object.values(answer.problems)[0]!);
+    showWrong();
+  }
+
+  function showWrong() {
     flushSync(() => setTried(true));
     form.current!.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
   }
@@ -135,7 +169,8 @@ export function QuestionDialog({ upload, onDone, onClose }: {
   function choose(part: keyof Picks, value: string) {
     setError(null);
     setPicks({ ...picks, [part]: value });
-    const { [part === 'name' ? 'instructors' : part]: _, ...rest } = edits;
+    const rest = { ...edits };
+    for (const key of part === 'name' ? (['instructors', 'typing'] as const) : [part]) delete rest[key];
     setEdits(rest);
   }
 
@@ -148,15 +183,24 @@ export function QuestionDialog({ upload, onDone, onClose }: {
         label={heading}
         className="gal-wide gal-question"
         title={heading}
-        meta="We haven't seen this course before. Files go under exactly this code."
+        meta={NEW_COURSE}
+        busy={out !== null}
         onClose={onClose}
       >
         {error && <Message tone="error">{error}</Message>}
         <div className="mappop__actions">
-          <button type="button" className="btn btn--primary" onClick={() => void send(doubt, true)}>Yes, save</button>
+          <button
+            type="button"
+            className="btn btn--primary"
+            aria-busy={out !== null || undefined}
+            onClick={(e) => void send(e.currentTarget, doubt, true)}
+          >
+            Yes, save
+          </button>
           <button
             type="button"
             className="btn"
+            disabled={out !== null}
             onClick={() => {
               flushSync(() => {
                 setDoubt(null);
@@ -181,16 +225,19 @@ export function QuestionDialog({ upload, onDone, onClose }: {
       meta={view === 'whole'
         ? "Change whatever is wrong, then save."
         : `Your ${upload.course} ${slides ? `slides, ${upload.title}, say` : 'syllabus says'} something different from what you entered.`}
+      busy={out !== null}
       onClose={onClose}
     >
       <form ref={form} noValidate onSubmit={save}>
+        {/* What would be dropped while a request is out cannot be touched until it is back. */}
+        <fieldset disabled={out !== null}>
         {view === 'two' ? (
           <>
             {quarter && (
               <Choices
                 label="Quarter"
                 rows={[['mine', quarterLabel(upload.quarter), 'you entered this'], ['said', quarterLabel(quarter.said), 'the document says this']]}
-                value={picks.quarter ?? null}
+                value={shown.quarter ?? null}
                 onChange={(v) => choose('quarter', v)}
               />
             )}
@@ -198,7 +245,7 @@ export function QuestionDialog({ upload, onDone, onClose }: {
               <Choices
                 label="Course"
                 rows={[['mine', upload.course, 'you entered this'], ['said', course.said, 'the document says this']]}
-                value={picks.course ?? null}
+                value={shown.course ?? null}
                 onChange={(v) => choose('course', v)}
               />
             )}
@@ -207,11 +254,11 @@ export function QuestionDialog({ upload, onDone, onClose }: {
                 label="Instructor"
                 lead={`We couldn't find ${instructor.missing} in the document.`}
                 rows={[['right', 'The name is right'], ['change', 'Change the name']]}
-                value={picks.name ?? null}
+                value={shown.name ?? null}
                 onChange={(v) => choose('name', v)}
               />
             )}
-            {picks.name === 'change' && (
+            {shown.name === 'change' && (
               <div className="fields">
                 <Field
                   label="Instructor's name"
@@ -220,34 +267,31 @@ export function QuestionDialog({ upload, onDone, onClose }: {
                   autoCapitalize="words"
                   spellCheck={false}
                   value={name}
-                  onChange={(e) => {
-                    setName(e.target.value);
-                    const { instructors: _, ...rest } = edits;
-                    setEdits(rest);
-                  }}
+                  onChange={(e) => setName(e.target.value)}
                 />
               </div>
             )}
           </>
         ) : (
           <div className="fields">
-            <PlacementFields
-              draft={draft}
-              problems={problems}
-              now={new Date()}
-              onChange={(d) => {
-                setError(null);
-                setEdits({ ...edits, ...d });
-              }}
-            />
-            {slides && <Field label="Title" error={problems.title} value={title} onChange={(e) => setEdits({ ...edits, title: e.target.value })} />}
+            <PlacementFields draft={draft} problems={problems} now={new Date()} onChange={change} />
+            {slides && <Field label="Title" error={problems.title} value={title} onChange={(e) => change({ title: e.target.value })} />}
           </div>
         )}
+        </fieldset>
         {error && <Message tone="error">{error}</Message>}
         <div className="mappop__actions gal-ask__acts">
-          <button type="submit" className="btn btn--primary" disabled={view === 'two' && !ready}>Save</button>
-          {two && (
-            <button type="button" className="tlink" onClick={() => turn(view === 'two' ? 'whole' : 'two')}>
+          <button
+            ref={saving}
+            type="submit"
+            className="btn btn--primary"
+            aria-busy={out === 'save' || undefined}
+            disabled={(view === 'two' && !ready) || out === 'delete'}
+          >
+            Save
+          </button>
+          {two && (view === 'two' || !unseen) && (
+            <button type="button" className="tlink" disabled={out !== null} onClick={() => turn(view === 'two' ? 'whole' : 'two')}>
               {view === 'two' ? 'Something else is wrong' : 'Back to the questions'}
             </button>
           )}
@@ -255,7 +299,13 @@ export function QuestionDialog({ upload, onDone, onClose }: {
       </form>
       {view === 'whole' && (
         <div className="mappop__foot">
-          <button type="button" className="tlink tlink--danger" onClick={() => void call(() => apiDelete(`/api/gallery/uploads/${upload.id}`, {}))}>
+          <button
+            type="button"
+            className="tlink tlink--danger"
+            aria-busy={out === 'delete' || undefined}
+            disabled={out === 'save'}
+            onClick={(e) => void call('delete', e.currentTarget, () => apiDelete(`/api/gallery/uploads/${upload.id}`, {}))}
+          >
             Don't add this file
           </button>
         </div>

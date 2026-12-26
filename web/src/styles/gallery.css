@@ -1140,6 +1140,18 @@
 .gal-question .msel {
   max-width: none;
   height: 32px;
+  font-weight: 400; /* what stands in it reads like what stands in the fields beside it */
+}
+/* The fields go off together while a request is out, and are seen to. */
+.gal-question fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.gal-question fieldset:disabled,
+.gal-question button[aria-busy] {
+  opacity: 0.6;
 }
 .gal-question .mappop__foot .tlink {
   align-self: flex-start;
