@@ -111,7 +111,8 @@ export function FilePage({ id, phone, from, onPlace, onReport }: {
               )}
             </div>
           )}
-          {file && <Pages file={file} onCurrent={onCurrent} onStopped={onStopped} jump={jump} />}
+          {/* Nothing that may be explicit comes up unasked, not even for the owner, who alone can open it. */}
+          {file && <Pages file={file} withheld={file.reason === 'explicit'} onCurrent={onCurrent} onStopped={onStopped} jump={jump} />}
           {phone && here && (
             <button
               type="button"

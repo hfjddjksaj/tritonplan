@@ -296,6 +296,14 @@ describe('an open file', () => {
     watcher.disconnect();
   });
 
+  it('that may have explicit images asks for none by itself: only its owner is told that it may', async () => {
+    srv.files = [view({ id: DECK, kind: 'slides', title: 'Unit 5', state: 'hidden', reason: 'explicit' })];
+    await open(`/gallery/f/${DECK}`);
+    await backToTheTab();
+    expect(container.querySelectorAll('.gal-paper')).toHaveLength(6);
+    expect(srv.calls.filter((c) => c.includes('/pages/'))).toEqual([]);
+  });
+
   it('is not made to be taken along: no menu on a page, no dragging it', async () => {
     await openFile();
     for (const kind of ['contextmenu', 'dragstart']) {

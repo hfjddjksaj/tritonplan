@@ -23,7 +23,7 @@ const refuse = (e: SyntheticEvent) => e.preventDefault();
 
 export const Pages = memo(function Pages({ file, withheld = false, onCurrent, onStopped, jump }: {
   file: FileView;
-  /** No page is asked for. */
+  /** No page is asked for. Grey shapes say that there are some. */
   withheld?: boolean;
   /** The page one is at, from the moment that all of them have their places. */
   onCurrent?: (n: number) => void;
@@ -176,25 +176,36 @@ export const Pages = memo(function Pages({ file, withheld = false, onCurrent, on
         </div>
       )}
       <div ref={col} className="gal-pages" style={{ gap }} onContextMenu={refuse} onDragStart={refuse}>
-        {boxes.map(({ height }, i) => (
-          <Sheet
-            key={i}
-            n={i + 1}
-            height={height}
-            name={`Page ${i + 1} of ${pages}`}
-            loader={i + 1 >= at.first - AROUND && i + 1 <= at.last + AROUND ? loader : null}
-          />
-        ))}
+        {boxes.map(({ height }, i) => {
+          const near = i + 1 >= at.first - AROUND && i + 1 <= at.last + AROUND;
+          return (
+            <Sheet
+              key={i}
+              n={i + 1}
+              height={height}
+              name={`Page ${i + 1} of ${pages}${withheld ? ', not shown' : ''}`}
+              loader={near ? loader : null}
+              blurred={near && withheld}
+            />
+          );
+        })}
       </div>
     </>
   );
 });
 
 /** The place of a page. `loader`: null while it is far from the view. */
-const Sheet = memo(function Sheet({ n, name, height, loader }: { n: number; name: string; height: number; loader: PageLoader | null }) {
+const Sheet = memo(function Sheet({ n, name, height, loader, blurred }: {
+  n: number;
+  name: string;
+  height: number;
+  loader: PageLoader | null;
+  blurred: boolean;
+}) {
   return (
     <div className="gal-paper" style={{ height }} tabIndex={-1} role="group" aria-label={name}>
       {loader && <Print n={n} name={name} loader={loader} />}
+      {blurred && <div className="gal-blur"><span /><span /><span /><span /></div>}
     </div>
   );
 });

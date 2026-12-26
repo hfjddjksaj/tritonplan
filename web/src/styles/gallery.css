@@ -1026,6 +1026,38 @@
   color: var(--text-muted);
   animation: gal-late 0.2s 0.8s ease backwards;
 }
+/* What a page that is not shown has in its place: shapes, and none of it. */
+.gal-paper > .gal-blur {
+  position: static;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: auto;
+  height: 100%;
+  margin: 0;
+  padding: 26px 24px;
+}
+.gal-blur > span {
+  flex: none;
+  width: 74%;
+  height: 8px;
+  background: color-mix(in srgb, var(--text-faint) 75%, var(--surface));
+  border-radius: 4px;
+  filter: blur(7px);
+}
+.gal-blur > :first-child {
+  width: 58%;
+  height: 14px;
+}
+.gal-blur > :nth-child(2) {
+  width: 82%;
+}
+.gal-blur > :last-child {
+  align-self: center;
+  width: 46%;
+  height: 92px;
+  margin-top: 8px;
+}
 @keyframes gal-late {
   from {
     opacity: 0;
