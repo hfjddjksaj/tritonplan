@@ -11,6 +11,9 @@ export const nav = {
   },
 };
 
+/** The gallery's addresses. Which page each one is, it knows itself. */
+export const GALLERY_PATH = /^\/gallery(\/|$)/;
+
 /**
  * A page the browser restores from its back/forward cache is the old document,
  * frozen: Back after signing out or deleting the account would show that planner

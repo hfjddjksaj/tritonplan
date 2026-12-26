@@ -4,12 +4,13 @@
  * or, where that would interrupt something, says where the course is and stays until they go themselves.
  */
 import { useEffect, useRef, useState } from 'react';
+import { normalizeCourse } from '@triton/shared';
 import { deferPlanAdds } from '../../lib/bridge';
 import { isPlainClick } from '../../lib/gallery/nav';
 import { nav } from '../../lib/nav';
 import type { createDesk } from './session';
 
-/** The codes by the id: another section of a course is no second course. */
+/** The codes by the id, written as in all of the gallery: another section of a course is no second course. */
 type Courses = ReadonlyMap<string, string>;
 const NONE: Courses = new Map();
 
@@ -28,7 +29,7 @@ export function useWaitingAdds({ queue, isHalfDone }: Pick<ReturnType<typeof cre
       // Asked now and not again: nobody is led away later, when an upload ends. The browser's "Leave site?" goes by
       // `busy` too, so it never comes up here. Whoever has a dialog open is in the middle of something.
       if (here.current || queue.busy() || isHalfDone() || document.querySelector('[aria-modal]')) {
-        setCourses((was) => new Map(was).set(course.id, course.courseCode));
+        setCourses((was) => new Map(was).set(course.id, normalizeCourse(course.courseCode) ?? course.courseCode));
       } else if (!going) {
         going = true;
         setTimeout(() => { going = false; }, GOING_MS); // somebody may have stopped the browser

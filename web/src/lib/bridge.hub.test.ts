@@ -380,6 +380,10 @@ describe('deferring for a page that wants to know (the gallery)', () => {
     subscribeBridge(['plan-add'], (d) => ids.push(idOf(d)))();
     return ids;
   };
+  /** The page is loaded there. */
+  const at = (path: string) => window.history.replaceState(null, '', path);
+  beforeEach(() => at('/gallery'));
+  afterEach(() => at('/'));
 
   it('tells of each add of this page load, posted before the call or after it, once it is stored', () => {
     const { heard, hear } = listener();
@@ -403,6 +407,33 @@ describe('deferring for a page that wants to know (the gallery)', () => {
     deferPlanAdds(hear);
     expect(heard).toEqual([['A', true]]);
     expect(deferredIds()).toEqual(['S', 'D', 'A']);
+  });
+
+  it.each(['/gallery', '/gallery/', '/gallery/MATH-20D/FA26'])(
+    'at %s all of them wait for any planner from the start, also while the page is only loading, or never gets further', (path) => {
+      sessionStorage.setItem(PENDING_ADDS_KEY, JSON.stringify([planAdd('S')]));
+      localStorage.setItem(DEFERRED_ADDS_KEY, JSON.stringify([planAdd('D')]));
+      at(path);
+      installBridgeHub();
+      expect(deferredIds()).toEqual(['S', 'D']);
+      post(planAdd('A'));
+      expect(deferredIds()).toEqual(['S', 'D', 'A']);
+      expect(sessionStorage.getItem(PENDING_ADDS_KEY)).toBeNull();
+      // The planner, in another tab.
+      resetBridgeHubForTests();
+      at('/');
+      installBridgeHub();
+      expect(queued()).toEqual(['S', 'D', 'A']);
+      expect(localStorage.getItem(DEFERRED_ADDS_KEY)).toBeNull();
+    });
+
+  it.each(['/', '/galleryx', '/x/gallery'])('at %s, which is the planner, they are this page\'s as ever', (path) => {
+    localStorage.setItem(DEFERRED_ADDS_KEY, JSON.stringify([planAdd('D')]));
+    at(path);
+    installBridgeHub();
+    post(planAdd('A'));
+    expect(localStorage.getItem(DEFERRED_ADDS_KEY)).toBeNull();
+    expect(queued()).toEqual(['D', 'A']);
   });
 
   it('called again (StrictMode), says nothing twice, whatever became of the add', () => {

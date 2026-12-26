@@ -19,7 +19,7 @@ import { VerifyScreen } from './components/auth/VerifyScreen';
 import { SharedPlanPage } from './components/share/SharedPlanPage';
 import { NoSkin } from './components/skins/SkinProvider';
 import { fetchMe, fetchState, UnauthorizedError, type Account, type Me } from './lib/cloud/api';
-import { nav } from './lib/nav';
+import { GALLERY_PATH, nav } from './lib/nav';
 import {
   clearPendingShare,
   makeBoot,
@@ -50,8 +50,6 @@ type Entry =
 
 /** A shared plan's path. Its code is not checked here: a mistyped one gets the server's 404, and with it the expired page. */
 const SHARE_PATH = /^\/s\/([^/]+)\/?$/;
-/** The gallery's addresses. Which page each one is, it knows itself. */
-const GALLERY_PATH = /^\/gallery(\/|$)/;
 
 /** What this page load is for. Pure — StrictMode calls it twice — so the address bar is cleaned in an effect. */
 function readEntry(): Entry {

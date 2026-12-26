@@ -37,9 +37,10 @@ function taken(): string[] {
   subscribeBridge(['plan-add'], (m) => codes.push((m as ReturnType<typeof add>).payload.course.courseCode))();
   return codes;
 }
-/** The page is loaded anew, there or elsewhere. */
-function load() {
+/** A page is loaded there. */
+function load(path = '/gallery') {
   resetBridgeHubForTests();
+  window.history.replaceState(null, '', path);
   installBridgeHub();
 }
 
@@ -118,9 +119,9 @@ describe('a course added at TSS while the gallery is open', () => {
     expect(left).toEqual([['/', ['MATH-20D']]]);
     expect(holdsUp()).toBe(false);
     expect(strip()).toBeNull();
-    load();
+    load('/');
     expect(taken()).toEqual(['MATH-20D']);
-    load();
+    load('/');
     expect(taken()).toEqual([]);
   });
 
@@ -166,7 +167,7 @@ describe('a course added at TSS while the gallery is open', () => {
     expect(left).toEqual([]);
     expect(strip()).toBeNull();
     expect(parked().sort()).toEqual(['CSE-12', 'MATH-20D']);
-    load();
+    load('/');
     expect(taken().sort()).toEqual(['CSE-12', 'MATH-20D']);
   });
 });
@@ -179,11 +180,11 @@ describe('while something would be interrupted', () => {
     await post(add('MATH-20D'));
     expect(parked()).toEqual(['MATH-20D']);
     expect(status.contains(strip())).toBe(true);
-    expect(says()).toBe('MATH-20D is waiting in your planner.');
+    expect(says()).toBe('MATH 20D is waiting in your planner.');
     expect([link().getAttribute('href'), link().target]).toEqual(['/', '_blank']);
     expect(holdsUp()).toBe(true);
     await post(add('MATH-20D')); // another section of it
-    expect(says()).toBe('MATH-20D is waiting in your planner.');
+    expect(says()).toBe('MATH 20D is waiting in your planner.');
     await post(add('CSE-12'));
     expect(says()).toBe('2 courses are waiting in your planner.');
     expect(Put.all[0]!.aborted).toBe(false);
@@ -198,6 +199,12 @@ describe('while something would be interrupted', () => {
     expect(left).toEqual([]);
   });
 
+  it.each([['CSE-008A', 'CSE 8A'], ['MATH-20D', 'MATH 20D'], ['CAT-DOC-1', 'CAT-DOC-1']])('%s is written as the gallery writes it: %s', async (code, written) => {
+    await uploading();
+    await post(add(code));
+    expect(says()).toBe(`${written} is waiting in your planner.`);
+  });
+
   it('once its link was pressed, the line is about what came after', async () => {
     await uploading();
     await post(add('MATH-20D'));
@@ -206,7 +213,7 @@ describe('while something would be interrupted', () => {
     await act(async () => link().dispatchEvent(new MouseEvent('auxclick', { bubbles: true, button: 1 })));
     expect(strip()).toBeNull();
     await post(add('CSE-12'));
-    expect(says()).toBe('CSE-12 is waiting in your planner.');
+    expect(says()).toBe('CSE 12 is waiting in your planner.');
   });
 
   it('a click at TSS after that is a new one, and leads to all of them', async () => {
@@ -222,7 +229,7 @@ describe('while something would be interrupted', () => {
     await type(field('Course'), 'CSE 1');
     await post(add('MATH-20D'));
     expect(left).toEqual([]);
-    expect(says()).toBe('MATH-20D is waiting in your planner.');
+    expect(says()).toBe('MATH 20D is waiting in your planner.');
     expect(field('Course').value).toBe('CSE 1');
     expect(document.activeElement).toBe(field('Course'));
   });
@@ -245,7 +252,7 @@ describe('while something would be interrupted', () => {
     expect(email().value).toBe('sam@');
     await click('Close');
     expect(left).toEqual([]);
-    expect(says()).toBe('MATH-20D is waiting in your planner.');
+    expect(says()).toBe('MATH 20D is waiting in your planner.');
   });
 });
 
@@ -255,12 +262,18 @@ describe('a browser that stores nothing', () => {
     await open();
     await post(add('MATH-20D'));
     expect(left).toEqual([]);
-    expect(says()).toBe('MATH-20D is waiting in your planner.');
+    expect(says()).toBe('MATH 20D is waiting in your planner.');
     vi.mocked(Storage.prototype.setItem).mockRestore();
     await post(add('CSE-12')); // stored, but leaving for it would lose the first
     expect(left).toEqual([]);
     expect(link().target).toBe('');
-    await act(async () => link().click());
+    // A new tab is the browser's, and would not have it: the page stays, and so does the line.
+    const opens = (init?: MouseEventInit) => act(async () => link().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ...init })));
+    window.addEventListener('click', (e) => { expect(e.defaultPrevented).toBe(false); e.preventDefault(); }, { once: true }); // jsdom cannot go anywhere
+    await opens({ ctrlKey: true });
+    expect(closed).toEqual([]);
+    expect(says()).toBe('2 courses are waiting in your planner.');
+    await opens();
     expect(closed).toEqual([{ me: SAM, gallery: true }]);
     expect(document.title).toBe('TritonPlan');
     expect(taken()).toEqual(['CSE-12', 'MATH-20D']);
@@ -272,7 +285,7 @@ describe('a browser that stores nothing', () => {
     await post(add('MATH-20D'));
     await open();
     expect(left).toEqual([]);
-    expect(says()).toBe('MATH-20D is waiting in your planner.');
+    expect(says()).toBe('MATH 20D is waiting in your planner.');
   });
 });
 

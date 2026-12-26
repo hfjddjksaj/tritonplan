@@ -1551,11 +1551,13 @@ describe("Root: the gallery's addresses", () => {
     /** The browser goes there. */
     async function visit(path: string) {
       reload();
+      window.history.replaceState(null, '', path);
       installBridgeHub();
       await mountAndLoad(path);
     }
     const savedCourses = () => Object.values(srv.state.plans).flatMap((p) => (p.data as NamedPlan).plan.entries.map((e) => e.course.courseCode));
     beforeEach(() => {
+      window.history.replaceState(null, '', '/gallery');
       installBridgeHub();
       srv.me = 'in';
       srv.gallery = true;
