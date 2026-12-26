@@ -254,7 +254,13 @@ function Pane({ tab, id, phone, queue, queueFailed, askQueue, onDecided }: {
     if (tab !== 'reports') return null;
     if (queue) return <ReportNotes id={of} queue={queue} onDone={onDecided} />;
     // On a computer the list at the left says it.
-    return phone && queueFailed && <div className="gal-why gal-quiet"><Away failed={queueFailed} again={askQueue} /></div>;
+    return phone && queueFailed && (
+      <div className="gal-why gal-quiet"><Away what="The reports about this file didn't load." failed={queueFailed} again={askQueue} /></div>
+    );
+  };
+  const tryAgain = () => {
+    (failed ? again : ended.again)();
+    if (queueFailed) askQueue();
   };
   const pill = view?.state && view.state !== 'held' && <StatePill state={view.state} />;
   return (
@@ -294,10 +300,11 @@ function Pane({ tab, id, phone, queue, queueFailed, askQueue, onDecided }: {
         <>
           <Card title={problem ? failedText(problem) : allowed ?? FILE_GONE} ready={!problem}>
             {problem
-              ? <button type="button" className="btn" onClick={failed ? again : ended.again}>Try again</button>
+              ? <button type="button" className="btn" onClick={tryAgain}>Try again</button>
               : <GalleryLink to={review(tab)} className="btn">{TABS.find(([to]) => to === tab)![2]}</GalleryLink>}
           </Card>
-          {(reportedStill || !queue) && notes(id)}
+          {/* Where the file could not be had either, that is said already. */}
+          {(reportedStill || (!queue && !problem)) && notes(id)}
         </>
       ) : owned && view && (
         <>

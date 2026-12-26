@@ -71,11 +71,11 @@ export function NothingYet({ course }: { course: string }): JSX.Element {
   );
 }
 
-/** In the place of what could not be had: why, and another try. */
-export function Away({ failed, again }: { failed: Failed; again: () => void }): JSX.Element {
+/** In the place of what could not be had: why, and another try. `what`: a sentence that says what it is, where the place does not. */
+export function Away({ what, failed, again }: { what?: string; failed: Failed; again: () => void }): JSX.Element {
   return (
     <>
-      <Message tone="error">{failedText(failed)}</Message>
+      <Message tone="error">{what && `${what} `}{failedText(failed)}</Message>
       <button type="button" className="btn gal-again" onClick={again}>Try again</button>
     </>
   );

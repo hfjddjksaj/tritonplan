@@ -202,15 +202,41 @@ describe('a reported file that cannot be opened', () => {
   });
 });
 
-it('on a phone a list of reports that cannot be had says so under the file, and is asked for again', async () => {
+it('on a phone, where the list of reports cannot be had, it says over the file that it is they that are missing, and asks for them again', async () => {
   onAPhone();
   srv.instead['GET /owner/queue'] = () => json(502, null);
   await visit(`/gallery/review${open(1)}`);
-  expect([text('.gal-view [role="alert"]'), all('.gal-pages').length]).toEqual(['Something went wrong. Please try again.', 1]);
+  expect([text('.gal-view [role="alert"]'), all('.gal-pages').length]).toEqual([
+    "The reports about this file didn't load. Something went wrong. Please try again.", 1,
+  ]);
   delete srv.instead['GET /owner/queue'];
   await click('Try again');
   await pass(1000);
   expect([text('.gal-view [role="alert"]'), all('.gal-report').length]).toEqual([null, 3]);
+});
+
+it('on a phone, where the file cannot be had either, it is said once, and one press asks for both', async () => {
+  onAPhone();
+  srv.instead['GET /owner/queue'] = () => json(502, null);
+  srv.instead[`GET /files/${fileId(1)}`] = () => json(502, null);
+  await visit(`/gallery/review${open(1)}`);
+  expect([card(), all('.gal-view [role="alert"]').length, all('.gal-view button').length]).toEqual([
+    'Something went wrong. Please try again.', 0, 1,
+  ]);
+  for (const what of Object.keys(srv.instead)) delete srv.instead[what];
+  await click('Try again');
+  await pass(1000);
+  expect([all('.gal-pages').length, all('.gal-report').length]).toEqual([1, 3]);
+});
+
+it('on a phone a file that has gone, whose reports cannot be had, says both', async () => {
+  onAPhone();
+  srv.instead['GET /owner/queue'] = () => json(502, null);
+  srv.files.delete(fileId(1));
+  await visit(`/gallery/review${open(1)}`);
+  expect([card(), text('.gal-view [role="alert"]')]).toEqual([
+    'This file is no longer in the gallery.', "The reports about this file didn't load. Something went wrong. Please try again.",
+  ]);
 });
 
 it('on a phone the state is under the name, before the course', async () => {
