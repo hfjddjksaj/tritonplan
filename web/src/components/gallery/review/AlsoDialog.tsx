@@ -2,13 +2,12 @@
 import { useEffect, useRef, useState } from 'react';
 import type { GalleryKind } from '@triton/shared';
 import { useLock } from '../../../hooks/useLock';
-import { apiPost } from '../../../lib/cloud/api';
 import { fileFrom, fileName, failedText } from '../../../lib/gallery/copy';
-import { CHANGED, stillElsewhere, whatHappened, type Did, type Elsewhere, type OwnerAction } from '../../../lib/gallery/owner';
+import { CHANGED, ownerPost, stillElsewhere, whatHappened, type Did, type Elsewhere, type OwnerAction } from '../../../lib/gallery/owner';
 import { Dialog } from '../../Dialog';
 import { Message } from '../../Field';
 import { useSession } from '../session';
-import { Under18 } from './ConfirmAction';
+import { DIALOG_LOCK_MS, Under18 } from './ConfirmAction';
 
 /** As long as after another file has been opened: under the pointer is now the button of the next one. */
 const ROW_LOCK_MS = 1_000;
@@ -38,7 +37,11 @@ export function AlsoDialog({ action, kind, files, explicit, onChanged, onClose }
   const [left, setLeft] = useState(files);
   const [out, setOut] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const locked = useLock(ROW_LOCK_MS, left.length ? left.map((f) => f.id).join() : null);
+  const these = left.map((f) => f.id).join();
+  const locked = useLock(ROW_LOCK_MS, these);
+  // Closed by the second half of a double click, it would not come again, and nobody would know of the copies.
+  const tooSoon = useLock(DIALOG_LOCK_MS, these);
+  const close = () => { if (!tooSoon) onClose(); };
   const busy = useRef(false);
   const done = useRef<string[]>([]);
   const list = useRef<HTMLUListElement>(null);
@@ -53,7 +56,7 @@ export function AlsoDialog({ action, kind, files, explicit, onChanged, onClose }
     busy.current = true;
     setOut(file.id);
     setError(null);
-    const r = await apiPost(`/api/gallery/owner/files/${file.id}`, { action });
+    const r = await ownerPost(`/files/${file.id}`, { action });
     busy.current = false;
     setOut(null);
     if (!r.ok && (r.status === 401 || r.status === 403)) {
@@ -75,7 +78,7 @@ export function AlsoDialog({ action, kind, files, explicit, onChanged, onClose }
 
   const { fact, question } = stillElsewhere(action, kind, left.length);
   return (
-    <Dialog label={title} className="gal-wide" title={title} meta={`${fact} ${question}`} busy={out !== null} onClose={onClose}>
+    <Dialog label={title} className="gal-wide" title={title} meta={`${fact} ${question}`} busy={out !== null} onClose={close}>
       {explicit && action === 'block' && <Under18 />}
       <ul ref={list} className="gal-list gal-also" tabIndex={-1}>
         {left.map((file) => (
@@ -102,7 +105,7 @@ export function AlsoDialog({ action, kind, files, explicit, onChanged, onClose }
       </ul>
       {error && <Message tone="error">{error}</Message>}
       <div className="mappop__actions">
-        <button type="button" className="btn" disabled={out !== null} onClick={onClose}>Leave them</button>
+        <button type="button" className="btn" disabled={tooSoon || out !== null} onClick={close}>Leave them</button>
       </div>
     </Dialog>
   );

@@ -44,7 +44,7 @@ export function ConfirmAction({ action, explicit, out, error, onAct, onClose }: 
   onClose: () => void;
 }): JSX.Element {
   const { title, text, button } = WORDS[action]!;
-  const locked = useLock(DIALOG_LOCK_MS, action);
+  const locked = useLock(DIALOG_LOCK_MS, `${action} ${explicit}`); // that it may be explicit can come up later
   /** A button that does something to the file. */
   const act = (does: OwnerAction, label: string, look = '') => (
     <button

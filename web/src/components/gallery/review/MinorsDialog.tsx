@@ -18,7 +18,8 @@ export function MinorsDialog({ hidden, busy, error, onHide, onClose }: {
   hidden: boolean;
   busy: boolean;
   error: string | null;
-  onHide: () => void;
+  /** null: there is nothing of it to hide. */
+  onHide: (() => void) | null;
   onClose: () => void;
 }): JSX.Element {
   const locked = useLock(DIALOG_LOCK_MS, 'open');
@@ -36,7 +37,7 @@ export function MinorsDialog({ hidden, busy, error, onHide, onClose }: {
       {hidden && <Message tone="notice">It's hidden. Only you can open it.</Message>}
       {error && <Message tone="error">{error}</Message>}
       <div className="mappop__actions">
-        {!hidden && (
+        {!hidden && onHide && (
           <button
             type="button"
             className="btn btn--primary"

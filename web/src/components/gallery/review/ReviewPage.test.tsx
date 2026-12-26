@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { resetAnswersForTests, useAnswer } from '../../../lib/gallery/answers';
+import type { FileView } from '../../../lib/gallery/file';
 import { CHANGED, type Elsewhere } from '../../../lib/gallery/owner';
+import { go } from '../../../lib/gallery/nav';
 import { resetTabForTests } from '../../../lib/gallery/tab';
 import { resetLocalAppearanceForTests } from '../../../lib/skins/local';
 import { fileId, heldFile, layOut, pass, startReview, type Review } from '../../../test/gallery-review';
@@ -12,6 +14,7 @@ import './ReviewPage'; // it is loaded when somebody comes to it, which takes a 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const USUAL = "Nobody else can see it until you approve it. If you do nothing, it's deleted 30 days after it came in.";
+const UNLISTED = 'Decide about some of the listed files first: this one can be approved once it comes up among them.';
 const UNDER_18 = "If anyone in it could be under 18, don't delete it. Hide it and report it.";
 
 let srv: Review;
@@ -154,6 +157,31 @@ describe('the held files', () => {
     expect(document.body.textContent!.split('Nothing is waiting.')).toHaveLength(2);
   });
 
+  it.each([false, true])('it still says so when one comes back after a minute, until there is another list (on a phone: %s)', async (phone) => {
+    if (phone) onAPhone();
+    srv = startReview([], 0);
+    await visit('/gallery/review');
+    const slow = later(200, { held: [heldFile(5)], heldTotal: 1, reports: [], reportsTotal: 0 });
+    srv.instead['GET /owner/queue'] = slow.come;
+    await pass(61_000);
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    await settle();
+    const says = () => (container.textContent!.match(/Nothing is waiting\./g) ?? []).length;
+    expect(says()).toBe(1);
+    await slow.let();
+    expect([says(), rows().length]).toEqual([0, 1]);
+  });
+
+  it('nothing is left of those listed while more wait: it does not say that nothing does', async () => {
+    srv = startReview([heldFile(1)]);
+    srv.beyond = 1;
+    await visit('/gallery/review');
+    srv.instead['GET /owner/queue'] = later(200, null).come;
+    await more('Hide');
+    expect([at(), rows().length, text('.gal-tabs a')]).toEqual(['', 0, 'Held 1']);
+    expect(container.textContent).not.toContain('Nothing is waiting.');
+  });
+
   it('a list that cannot be had says why, and helps itself', async () => {
     srv.instead['GET /owner/queue'] = () => json(502, null);
     await visit('/gallery/review');
@@ -180,15 +208,28 @@ describe('the held files', () => {
     ]);
   });
 
-  it('one that another tab has decided while it is open: other buttons come, and do nothing for a second either', async () => {
+  it('one that has come since the list did is not taken for one that it has no room for: the list is asked for again', async () => {
     await visit('/gallery/review');
-    srv.end(1, 'shown');
+    const fourth = heldFile(4, { like: { state: 'blocked', course: 'MATH 20D', quarter: 'FA26', kind: 'slides', title: 'Lecture 2' } });
+    srv.held = [...srv.held, fourth];
+    srv.files.set(fileId(4), { ...srv.files.get(fileId(1))!, id: fileId(4), title: 'Lecture 4' });
+    act(() => go({ page: 'review', tab: 'held', id: fileId(4) }));
+    await settle();
+    expect([rows().length, why()!.includes('MATH 20D, Fall 2026, Lecture 2'), why()!.includes(UNLISTED)]).toEqual([4, true, false]);
+  });
+
+  it.each([
+    ['shown', 'In the gallery', ['Take down for good', 'Hide', 'More']],
+    ['hidden', 'Hidden', ['Put back', 'Take down for good', 'More']],
+  ] as const)('one that another tab has decided while it is open, by now %s: other buttons come, and do nothing for a second either', async (state, pill, names) => {
+    await visit('/gallery/review');
+    srv.end(1, state);
     await pass(61_000);
     act(() => { document.dispatchEvent(new Event('visibilitychange')); });
     await settle();
-    expect([text('.gal-bar .pill'), buttons()]).toEqual(['In the gallery', ['Take down for good (off)', 'Hide (off)', 'More (off)']]);
+    expect([text('.gal-bar .pill'), buttons()]).toEqual([pill, names.map((name) => `${name} (off)`)]);
     await pass(1000);
-    expect(buttons()).toEqual(['Take down for good', 'Hide', 'More']);
+    expect(buttons()).toEqual(names);
   });
 
   it('one that is held no longer has its state in front of the buttons that fit it', async () => {
@@ -336,6 +377,36 @@ describe('after a decision', () => {
   });
 });
 
+describe('an answer that broke off on the way', () => {
+  const LOST = "Can't reach the gallery right now.";
+
+  it('is said, and the file is asked for again as before', async () => {
+    await visit('/gallery/review');
+    srv.instead[`POST /owner/files/${fileId(1)}`] = () => new Response('', { status: 200 });
+    await click('Refuse');
+    expect([toast(), at(), buttons()]).toEqual([LOST, open(1), ['Approve', 'Refuse', 'More']]);
+    await pass(61_000);
+    const since = asked();
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    await settle();
+    expect(since()).toContain(`GET /files/${fileId(1)}`);
+  });
+
+  it('of a copy, and of "Check them again"', async () => {
+    srv = startReview([heldFile(1), heldFile(2, { reason: 'unavailable' })]);
+    srv.also = [{ alsoShown: [heldFile(21)] }];
+    srv.instead['POST /owner/recheck'] = srv.instead[`POST /owner/files/${fileId(21)}`] = () => new Response('', { status: 200 });
+    await visit('/gallery/review');
+    await click('Check it again');
+    expect([toast(), rows().length]).toEqual([LOST, 2]);
+    await more('Hide');
+    await pass(1000);
+    await act(async () => { el('.gal-also button')!.click(); });
+    await settle();
+    expect(text('[role="dialog"] [role="alert"]')).toBe(LOST);
+  });
+});
+
 describe('Approve', () => {
   it('looks at the list first, and approves what is as it was', async () => {
     await visit('/gallery/review');
@@ -358,7 +429,13 @@ describe('Approve', () => {
     expect([decisions(), toast(), at()]).toEqual([[], CHANGED, open(1)]);
     expect(why()).toContain(news);
     expect(text('.gal-bar__meta')).toContain(change.course ?? 'CSE 12');
-    // Now it has been seen.
+    // The second half of a double click, or Enter held down: nobody has read it yet.
+    for (const ms of [0, 200, 799]) {
+      await pass(ms);
+      await click('Approve');
+      expect([decisions(), buttons()[0]]).toEqual([[], 'Approve (off)']);
+    }
+    await pass(1);
     await click('Approve');
     expect(decisions()).toEqual(['approve 1']);
   });
@@ -371,6 +448,18 @@ describe('Approve', () => {
     await click('Approve');
     expect(decisions()).toEqual([]);
     expect(why()).toContain('like a file you took down.');
+  });
+
+  it('waits as well when what it is like comes after the file has been open for a while', async () => {
+    srv.change(1, { like: like('blocked') });
+    const slow = later(200, { held: srv.held, heldTotal: 3, reports: [], reportsTotal: 2 });
+    srv.instead['GET /owner/queue'] = slow.come;
+    await visit(`/gallery/review/${fileId(1)}`, 5000);
+    expect(buttons()[0]).toBe('Approve');
+    await slow.let();
+    expect([why()!.includes('Like a file you took down'), buttons()]).toEqual([true, ['Approve (off)', 'Refuse (off)', 'More (off)']]);
+    await pass(1000);
+    expect(buttons()[0]).toBe('Approve');
   });
 
   it('is not sent for a file that waits no longer', async () => {
@@ -403,14 +492,59 @@ describe('Approve', () => {
     expect(rows()).toHaveLength(3);
   });
 
-  it('can be pressed for one that has waited so short that the list ends before it', async () => {
-    srv.beyond = 1;
-    srv.files.set(fileId(9), { ...srv.files.get(fileId(1))!, id: fileId(9), title: 'Lecture 9' });
-    await visit(`/gallery/review/${fileId(9)}`);
-    expect(why()).toBe(`Held: looks like an exam or homework. ${USUAL}`);
-    await click('Approve');
-    expect(decisions()).toEqual(['approve 9']);
-    expect(text('.gal-rail .gal-none')).toBe('1 more comes up once these are done.');
+  describe('one that has waited so short that the list ends before it', () => {
+    beforeEach(() => {
+      srv.beyond = 1;
+      srv.files.set(fileId(9), { ...srv.files.get(fileId(1))!, id: fileId(9), title: 'Lecture 9' });
+    });
+
+    it('cannot be approved, as what it is like is not known: it says what to do, and can be once it is in the list', async () => {
+      await visit(`/gallery/review/${fileId(9)}`);
+      expect(why()).toBe(`Held: looks like an exam or homework. ${USUAL} ${UNLISTED}`);
+      expect(buttons()).toEqual(['Approve (off)', 'Refuse', 'More']);
+      expect(text('.gal-rail .gal-none')).toBe('1 more comes up once these are done.');
+      srv.held = [...srv.held.slice(1), heldFile(9, { like: like('blocked') })];
+      srv.beyond = 0;
+      await pass(61_000);
+      act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+      await settle();
+      expect([why()!.includes('Like a file you took down'), why()!.includes(UNLISTED), buttons()[0]]).toEqual([true, false, 'Approve (off)']);
+      await pass(1000);
+      await click('Approve');
+      expect(decisions()).toEqual(['approve 9']);
+    });
+
+    it('nor where the list could not be had at first: it is asked for, and then said', async () => {
+      srv.instead['GET /owner/queue'] = () => json(502, null);
+      await visit(`/gallery/review/${fileId(9)}`);
+      expect([buttons()[0], why()!.includes(UNLISTED)]).toEqual(['Approve', false]);
+      srv.instead = {};
+      await click('Approve');
+      expect([decisions(), toast(), buttons()[0], why()!.includes(UNLISTED)]).toEqual([[], UNLISTED, 'Approve (off)', true]);
+    });
+
+    it.each<[string, () => Promise<void>, string]>([
+      ['Refuse', () => click('Refuse'), 'refuse 9'],
+      ['Refuse and stop', async () => { await more('Refuse and stop'); await press('Refuse and stop uploads'); }, 'refuse_ban 9'],
+      ['Take down', async () => { await more('Take down'); await press('Take down for good'); }, 'block 9'],
+    ])('%s looks at the file first, and sends nothing once it may be explicit', async (_, press9, sent) => {
+      await visit(`/gallery/review/${fileId(9)}`);
+      const view = srv.files.get(fileId(9))!;
+      srv.files.set(fileId(9), { ...view, reason: 'explicit' });
+      await press9();
+      expect([decisions(), toast(), dialog()]).toEqual([[], CHANGED, null]);
+      expect(why()).toContain('Held: may have explicit images.');
+      expect(why()).toContain('Show pages');
+      srv.files.set(fileId(9), view);
+      await act(async () => { rows()[0]!.click(); });
+      await pass(1000);
+      await travel('back');
+      await pass(1000);
+      const since = asked();
+      await press9();
+      expect(decisions()).toEqual([sent]);
+      expect(since().slice(0, 2)).toEqual([`GET /files/${fileId(9)}`, `POST /owner/files/${fileId(9)}`]);
+    });
   });
 });
 
@@ -454,6 +588,36 @@ describe('what asks first', () => {
   });
 });
 
+describe('what has been decided elsewhere while it was asked about', () => {
+  const inDialog = async () => {
+    await pass(500);
+    await act(async () => { dialog()!.querySelector<HTMLElement>('.btn--danger')!.click(); });
+    await settle();
+  };
+
+  it('a hidden file that another tab has put back among the held ones is not taken down', async () => {
+    const view = srv.files.get(fileId(1))!;
+    srv.files.set(fileId(1), { ...view, state: 'hidden' });
+    await visit(`/gallery/review/files/${fileId(1)}`);
+    await click('Take down for good');
+    srv.files.set(fileId(1), view);
+    await inDialog();
+    expect([decisions(), toast(), buttons()]).toEqual([[], CHANGED, ['Approve (off)', 'Refuse (off)', 'More (off)']]);
+  });
+
+  it('a held file that has come into the gallery is not refused, also when that is on screen behind the question', async () => {
+    await visit('/gallery/review');
+    await more('Refuse and stop');
+    srv.end(1, 'shown');
+    await pass(61_000);
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    await settle();
+    expect(text('.gal-bar .pill')).toBe('In the gallery');
+    await inDialog();
+    expect([decisions(), toast(), dialog()]).toEqual([[], CHANGED, null]);
+  });
+});
+
 describe('under "More"', () => {
   it('says what each one does, and the arrow keys go through them', async () => {
     await visit('/gallery/review');
@@ -472,6 +636,27 @@ describe('under "More"', () => {
     expect(seen).toEqual([0, 1, 3, 3, 2, 0]);
     await key('Escape');
     expect([el('[role="menu"]'), document.activeElement]).toEqual([null, named('More')]);
+  });
+
+  it('its rows wait as the buttons do, when there is news of the file while it is open', async () => {
+    await visit('/gallery/review');
+    await pass(61_000);
+    await click('More');
+    const hide = () => all('[role="menuitem"]').find((r) => r.textContent!.startsWith('Hide'))!;
+    act(() => hide().focus());
+    srv.change(1, { reason: 'personal' });
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    await settle();
+    expect([why()!.includes('personal'), hide().getAttribute('aria-disabled')]).toEqual([true, 'true']);
+    await act(async () => { hide().click(); });
+    await settle();
+    // It stays open, and the focus where it was.
+    expect([decisions(), document.activeElement]).toEqual([[], hide()]);
+    await pass(1000);
+    expect(hide().getAttribute('aria-disabled')).toBeNull();
+    await act(async () => { hide().click(); });
+    await settle();
+    expect(decisions()).toEqual(['hide 1']);
   });
 
   it('Hide for now is done at once', async () => {
@@ -539,6 +724,106 @@ describe('one that may have explicit images', () => {
     expect(pagesOf(2)).toEqual([]);
   });
 
+  describe('opened again after Claude has looked at it once more', () => {
+    beforeEach(() => { srv = startReview([heldFile(1, { reason: 'unavailable' }), heldFile(2), heldFile(3)]); });
+    /** Open, another one, "Check it again". */
+    async function checkAgain() {
+      await visit('/gallery/review');
+      expect(pagesOf(1).length).toBeGreaterThan(0);
+      await act(async () => { rows()[1]!.click(); });
+      await pass(1000);
+      await click('Check it again');
+    }
+    const answer = (more: Partial<FileView>) => ({ ...srv.files.get(fileId(1))!, ...more });
+
+    it.each<[string, string, boolean]>([['explicit', 'explicit', false], ['another reason', 'exam', true]])(
+      'no page is asked for on what was known before; %s', async (_, reason, comes) => {
+        await checkAgain();
+        const before = pagesOf(1).length;
+        const slow = later(200, answer({ reason }));
+        srv.held = [heldFile(1, { reason }), ...srv.held];
+        srv.instead[`GET /files/${fileId(1)}`] = slow.come;
+        await travel('back');
+        await pass(5000);
+        expect([at(), heading(), pagesOf(1).length]).toEqual([open(1), 'Lecture 1', before]);
+        await slow.let();
+        await pass(5000);
+        expect(pagesOf(1).length > before).toBe(comes);
+        expect(all('.gal-blur').length > 0).toBe(!comes);
+      },
+    );
+
+    it('nor while it is being looked at, which it says; and they come by themselves after that', async () => {
+      await checkAgain();
+      const before = pagesOf(1).length;
+      srv.files.set(fileId(1), answer({ state: 'checking', reason: null }));
+      await travel('back');
+      await pass(20_000);
+      expect([text('.gal-bar .pill'), why(), pagesOf(1).length]).toEqual(['Being checked', "Claude is checking it. Its pages come up once that's done.", before]);
+      srv.files.set(fileId(1), answer({ state: 'shown' }));
+      await pass(5000);
+      await pass(200);
+      expect([text('.gal-bar .pill'), why(), pagesOf(1).length > before]).toEqual(['In the gallery', null, true]);
+    });
+
+    it('nor when that cannot be found out: it says so, and can be tried again', async () => {
+      await checkAgain();
+      const before = pagesOf(1).length;
+      srv.instead[`GET /files/${fileId(1)}`] = () => json(502, null);
+      await travel('back');
+      await pass(5000);
+      expect([text('main h1'), pagesOf(1).length]).toEqual(['Something went wrong. Please try again.', before]);
+      srv.instead = {};
+      await click('Try again');
+      await pass(200);
+      expect([heading(), pagesOf(1).length > before]).toEqual(['Lecture 1', true]);
+    });
+  });
+
+  it('is one as well while the list is from before: the file counts, with the way to its pages and what to do', async () => {
+    const old = { held: [heldFile(1), { ...unit5, reason: 'unavailable' }, heldFile(3)], heldTotal: 3, reports: [], reportsTotal: 2 };
+    const slow = later(200, { ...old, held: srv.held });
+    let times = 0;
+    srv.instead['GET /owner/queue'] = () => (times++ ? slow.come() : json(200, old));
+    await visit(`/gallery/review/${fileId(2)}`);
+    const full = ['Held: may have explicit images.', 'Show pages', 'What to do'];
+    expect(full.filter((part) => why()!.includes(part))).toEqual(full);
+    // And it is asked for again.
+    expect(times).toBe(2);
+    await slow.let();
+    expect([text('[aria-current="true"] .gal-item__why'), times]).toEqual(['May have explicit images', 2]);
+  });
+
+  it('approved, while its uploader is asked about it, What to do does not offer to hide it, which cannot be done then', async () => {
+    srv.end(2, 'hidden');
+    srv.files.set(fileId(2), { ...srv.files.get(fileId(2))!, state: 'asking' });
+    await visit(`/gallery/review/files/${fileId(2)}`);
+    await click('What to do');
+    expect(buttons(dialog()!.querySelector('.mappop__actions')!)).toEqual(['Open report.cybertip.org']);
+  });
+
+  it.each(['refused', 'blocked'] as const)('%s, it has no pages to show, and nothing to hide', async (state) => {
+    srv.end(2, 'hidden');
+    srv.files.set(fileId(2), { ...srv.files.get(fileId(2))!, state });
+    await visit(`/gallery/review/files/${fileId(2)}`, 5000);
+    expect([heading(), named('Show pages'), named('What to do'), named('Hide'), pagesOf(2)]).toEqual(['Unit 5', undefined, undefined, undefined, []]);
+  });
+
+  it('Take down of a hidden one that is by now held, and may be explicit: nothing is sent before that has been said', async () => {
+    srv.files.set(fileId(1), { ...srv.files.get(fileId(1))!, state: 'hidden' });
+    await visit(`/gallery/review/files/${fileId(1)}`);
+    srv.change(1, { reason: 'explicit' });
+    await click('Take down for good');
+    expect(text('[role="dialog"] .callout')).toBeNull();
+    await pass(500);
+    await act(async () => { dialog()!.querySelector<HTMLElement>('.btn--danger')!.click(); });
+    await settle();
+    expect([decisions(), toast(), dialog(), text('.gal-bar .pill')]).toEqual([[], CHANGED, null, null]);
+    await pass(1000);
+    await more('Take down');
+    expect(text('[role="dialog"] .callout')).toBe(UNDER_18);
+  });
+
   it('is one as well when only the list has learned of it', async () => {
     const before = { ...srv.files.get(fileId(2))!, reason: 'exam' };
     srv.instead[`GET /files/${fileId(2)}`] = () => json(200, before);
@@ -566,9 +851,27 @@ describe('one that may have explicit images', () => {
     srv.change(1, { reason: 'explicit' });
     await click('Refuse');
     expect([decisions(), toast()]).toEqual([[], CHANGED]);
+    await pass(900);
+    await click('Refuse');
+    expect([dialog(), decisions()]).toEqual([null, []]);
+    await pass(100);
     await click('Refuse');
     expect(text('.mappop__name')).toBe('Refuse and delete it?');
     expect(decisions()).toEqual([]);
+  });
+
+  it('learned of while the question is open: the sentence comes, and the button waits until it can have been read', async () => {
+    await visit('/gallery/review');
+    await more('Take down');
+    await pass(61_000);
+    srv.change(1, { reason: 'explicit' });
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    await settle();
+    expect(text('[role="dialog"] .callout')).toBe(UNDER_18);
+    await click('Take down for good');
+    expect(decisions()).toEqual([]);
+    await press('Take down for good');
+    expect(decisions()).toEqual(['block 1']);
   });
 
   it('hidden, it is blurred as well', async () => {
@@ -668,8 +971,27 @@ describe('the same document elsewhere', () => {
     await more('Hide');
     // The dialog says it, and what is said at the foot would lie over its button on a phone.
     expect([text('.mappop__name'), listed()[0]![2], toast()]).toEqual(['Hidden', 'Hide', null]);
-    await click('Leave them');
+    await press('Leave them');
     expect([decisions(), dialog(), at()]).toEqual([['hide 1'], null, open(2)]);
+  });
+
+  it('the second half of a double click does not close it, wherever it lands', async () => {
+    srv.also = [{ alsoShown: two }];
+    await visit('/gallery/review');
+    await more('Hide');
+    const ways = [
+      () => el('.mappop__backdrop')!.click(),
+      () => named('Leave them')!.click(),
+      () => named('Close')!.click(),
+      () => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })),
+    ];
+    await pass(250);
+    expect((named('Leave them') as HTMLButtonElement).disabled).toBe(true);
+    for (const way of ways) await act(async () => way());
+    expect([dialog() !== null, listed().length, at()]).toEqual([true, 2, open(1)]);
+    await pass(250);
+    await act(async () => ways[0]!());
+    expect([dialog(), at()]).toEqual([null, open(2)]);
   });
 
   it('one that has changed meanwhile goes out of the list with a word, and one that is found by the way joins it', async () => {
@@ -769,6 +1091,7 @@ describe('moving it', () => {
     }]);
     expect([dialog(), toast(), at(), heading(), text('.gal-bar__meta')]).toEqual([null, 'Changed.', open(1), 'Week 1', 'CSE 15L slides, Fall 2026, Theo Lindqvist, 8 pages']);
     expect(why()).toContain("Claude wasn't sure");
+    await pass(1000);
     await click('Approve');
     expect(decisions()).toEqual(['move 1', 'approve 1']);
   });

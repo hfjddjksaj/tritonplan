@@ -4,25 +4,21 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { quarterLabel } from '@triton/shared';
-import { useLock } from '../../../hooks/useLock';
-import { apiPost } from '../../../lib/cloud/api';
 import { forget, useAnswer } from '../../../lib/gallery/answers';
 import { failedText, FILE_GONE, fileName, fileTitle, pageTitle } from '../../../lib/gallery/copy';
 import { useFile, type FileState, type FileView } from '../../../lib/gallery/file';
 import { GalleryLink, go, PageHeading, useTitle } from '../../../lib/gallery/nav';
-import { QUEUE, whyHeld, type HeldFile, type OwnerQueue } from '../../../lib/gallery/owner';
+import { ownerPost, QUEUE, whyHeld, type HeldFile, type OwnerQueue } from '../../../lib/gallery/owner';
 import type { ReviewTab } from '../../../lib/gallery/routes';
 import { pluralize } from '../../../lib/format';
 import { Away, Card } from '../Home';
 import { ChevronLeft, Page, Slide } from '../icons';
 import { Pages } from '../Pages';
 import { useSession } from '../session';
+import { useOwned } from './owned';
 import { OwnerActions } from './OwnerActions';
 import { WhyHeld } from './WhyHeld';
 import '../../../styles/review.css';
-
-/** So long after a file has come up its buttons do nothing: a second click was meant for the one before. */
-const FILE_LOCK_MS = 1_000;
 
 const TABS: [ReviewTab, string][] = [['held', 'Held'], ['reports', 'Reports'], ['files', 'All files']];
 const STILL_TO_COME = { reports: "The list of reports isn't here yet.", files: "The list of all files isn't here yet." };
@@ -58,8 +54,11 @@ export default function ReviewPage({ tab, id, phone }: { tab: ReviewTab; id: str
   }, [refused, refresh, expired]);
 
   // A list from before may begin with one that waits no longer.
-  const known = queue !== null && (current || failed !== null);
-  const first = !phone && tab === 'held' && id === null && known ? held[0]?.id : undefined;
+  const news = queue !== null && (current || failed !== null);
+  const first = !phone && tab === 'held' && id === null && news ? held[0]?.id : undefined;
+  /** There has been a list since the page was opened. What it says stays while it is asked for again. */
+  const [known, setKnown] = useState(news);
+  if (news && !known) setKnown(true);
   useEffect(() => {
     if (first) go(review('held', first), 'replace');
   }, [first]);
@@ -75,7 +74,7 @@ export default function ReviewPage({ tab, id, phone }: { tab: ReviewTab; id: str
     if (id !== null && gone.includes(id)) go(review('held', (left[place.current] ?? left[0])?.id ?? null), 'replace');
   }
 
-  const nothing = tab !== 'held' ? STILL_TO_COME[tab] : known && !held.length ? 'Nothing is waiting.' : null;
+  const nothing = tab !== 'held' ? STILL_TO_COME[tab] : known && !totals.held ? 'Nothing is waiting.' : null;
   return (
     <>
       {!(phone && id !== null) && (
@@ -117,11 +116,10 @@ export default function ReviewPage({ tab, id, phone }: { tab: ReviewTab; id: str
           tab={tab}
           id={id}
           phone={phone}
-          row={listed.find((f) => f.id === id)}
           onDecided={() => { if (tab === 'held') goOn([id]); }}
         />
       ) : !phone && (
-        <main className="gal-main" aria-busy={!known && !failed}>
+        <main className="gal-main" aria-busy={!nothing && !failed}>
           {nothing ? <Nothing text={nothing} /> : !first && <Unopened ready={known} />}
         </main>
       )}
@@ -171,7 +169,7 @@ function Unchecked({ files, onSent }: { files: HeldFile[]; onSent: (ids: string[
   async function send() {
     if (out) return;
     setOut(true);
-    const r = await apiPost('/api/gallery/owner/recheck', {});
+    const r = await ownerPost('/recheck', {});
     setOut(false);
     if (!r.ok) return r.status === 401 || r.status === 403 ? void expired() : say(failedText(r));
     for (const path of ['/owner/', '/files/']) forget(path);
@@ -208,27 +206,16 @@ const about = ({ course, kind, quarter, instructors, pages }: FileView) =>
   [`${course} ${kind}`, quarterLabel(quarter), ...instructors, pages > 0 && `${pages} ${pluralize(pages, 'page')}`].filter(Boolean).join(', ');
 
 /** An open file. Another one is another pane: nothing done with this one, or allowed for it, goes over. */
-function Pane({ tab, id, phone, row, onDecided }: {
+function Pane({ tab, id, phone, onDecided }: {
   tab: ReviewTab;
   id: string;
   phone: boolean;
-  row: HeldFile | undefined;
   /** It waits no longer. */
   onDecided: () => void;
 }) {
-  const { file, gone, failed, again, onStopped } = useFile(id);
-  // What was said of it stays with it once it is out of the list.
-  const [held, setHeld] = useState(row);
-  if (row && row !== held) setHeld(row);
-  // The list knows enough of it to begin with.
-  const view: FileView | null = file ?? (held ? { ...held, pages: held.pages ?? 0, sizes: [], state: 'held' } : null);
-  const isHeld = view?.state === 'held';
-  const explicit = view?.reason === 'explicit' || (isHeld && held?.reason === 'explicit');
-  /** They have chosen to see its pages. */
-  const [shown, setShown] = useState(false);
-  const seen = !explicit || shown;
-  // In another state other buttons are under the pointer.
-  const locked = useLock(FILE_LOCK_MS, file && `${file.id} ${file.state}`);
+  const opened = useFile(id);
+  const { file, gone, failed, again, onStopped } = opened;
+  const owned = useOwned(id, opened);
   const jump = useRef<(n: number) => void>(null);
   const whatToDo = useRef<() => void>(null);
 
@@ -237,12 +224,8 @@ function Pane({ tab, id, phone, row, onDecided }: {
   useEffect(() => {
     if (standing) go(review(tab, standing), 'replace');
   }, [standing, tab]);
-  // The list still has it, so that is from before.
-  const stale = row !== undefined && (gone || (file !== null && file.state !== 'held'));
-  useEffect(() => {
-    if (stale) forget(QUEUE);
-  }, [stale]);
-  useTitle(view && fileTitle(view));
+  const view = owned?.file;
+  useTitle(view ? fileTitle(view) : null);
 
   const none = gone || failed !== null;
   const pill = view?.state && STATES[view.state];
@@ -255,7 +238,7 @@ function Pane({ tab, id, phone, row, onDecided }: {
               <ChevronLeft size={20} />
             </GalleryLink>
           )}
-          {view && !none && (
+          {owned && view && !none && (
             <>
               <div className="gal-bar__what">
                 <PageHeading atOnce className="gal-bar__title">{fileName(view)}</PageHeading>
@@ -263,12 +246,9 @@ function Pane({ tab, id, phone, row, onDecided }: {
               </div>
               {pill && <span className={`pill pill--${pill[1]}`}>{pill[0]}</span>}
               <OwnerActions
-                file={view}
-                held={isHeld ? held : undefined}
-                seen={seen}
-                locked={locked}
+                owned={owned}
                 whatToDo={whatToDo}
-                onDone={(action) => { if (isHeld && action !== 'move') onDecided(); }}
+                onDone={(action) => { if (view.state === 'held' && action !== 'move') onDecided(); }}
               />
             </>
           )}
@@ -280,22 +260,11 @@ function Pane({ tab, id, phone, row, onDecided }: {
             ? <button type="button" className="btn" onClick={again}>Try again</button>
             : <GalleryLink to={review('held')} className="btn">Held files</GalleryLink>}
         </Card>
-      ) : view && (
+      ) : owned && view && (
         <>
-          {(isHeld || explicit) && (
-            <WhyHeld
-              file={view}
-              held={isHeld ? held : undefined}
-              seen={shown}
-              locked={locked}
-              onShow={() => {
-                setShown(true);
-                jump.current?.(1); // the button goes
-              }}
-              onWhatToDo={() => whatToDo.current!()}
-            />
-          )}
-          {file && <Pages file={file} withheld={!seen} jump={jump} onStopped={onStopped} />}
+          {/* The button goes. */}
+          <WhyHeld owned={owned} onShow={() => jump.current?.(1)} onWhatToDo={() => whatToDo.current!()} />
+          {file && <Pages file={view} withheld={owned.withheld} jump={jump} onStopped={onStopped} />}
         </>
       )}
     </main>

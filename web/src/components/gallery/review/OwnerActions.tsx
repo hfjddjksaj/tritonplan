@@ -1,8 +1,7 @@
 /**
  * What the owner can do with a file: its buttons, what is under "⋯", and every dialog that hangs on them. An action is
  * seen through to its end here: it is asked about first where it cannot be taken back, all that it changes is asked for
- * again, what has become of the file is said, and then come its copies elsewhere. Whoever shows this gives it the file's
- * id as its `key`, so that nothing begun with one file is there with the next.
+ * again, what has become of the file is said, and then come its copies elsewhere.
  */
 import {
   useEffect, useId, useImperativeHandle, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type Ref,
@@ -11,13 +10,13 @@ import { createPortal } from 'react-dom';
 import type { GalleryPlacement } from '@triton/shared';
 import { useIsMobile } from '../../../hooks/useIsMobile';
 import { usePopup } from '../../../hooks/usePopup';
-import { apiPost, type ApiResult } from '../../../lib/cloud/api';
+import type { ApiResult } from '../../../lib/cloud/api';
 import { ask, forget, hold } from '../../../lib/gallery/answers';
 import { failedText, fileName, REFUSED } from '../../../lib/gallery/copy';
 import type { FileView } from '../../../lib/gallery/file';
 import {
-  asksFirst, buttonsFor, CHANGED, QUEUE, stillElsewhere, wentAsAsked, whatHappened,
-  type Did, type HeldFile, type OwnerAction, type OwnerQueue,
+  asksFirst, buttonsFor, CHANGED, gist, ownerPost, QUEUE, stillElsewhere, UNLISTED, wentAsAsked, whatHappened,
+  type Did, type OwnerAction, type OwnerQueue,
 } from '../../../lib/gallery/owner';
 import { Dots } from '../icons';
 import { useSession } from '../session';
@@ -25,6 +24,7 @@ import { AlsoDialog, elsewhereOf } from './AlsoDialog';
 import { ConfirmAction } from './ConfirmAction';
 import { MinorsDialog } from './MinorsDialog';
 import { MoveDialog } from './MoveDialog';
+import type { Owned } from './owned';
 import '../../../styles/review.css';
 
 /** `remove` is a button of its own only where the file has been taken down. */
@@ -47,35 +47,29 @@ const ROWS: Partial<Record<OwnerAction, { text: string; note?: string; danger?: 
   remove: { text: 'Remove', note: 'Deleted, but it may be uploaded again', danger: true },
 };
 
+/** What deletes the file, and cannot be taken back. */
+const DELETES: OwnerAction[] = ['refuse', 'refuse_ban', 'block', 'remove'];
+
 type Open = { kind: 'confirm'; action: OwnerAction } | { kind: 'move' } | { kind: 'minors' } | { kind: 'also' };
 /** An action that has been done while there is still something on screen about it. */
 interface Over { action: OwnerAction; did: Did }
 
-/** Whether the list says of a held file what is on screen about it. */
-function isAsShown(now: HeldFile, file: FileView, held: HeldFile | undefined): boolean {
-  const about = (f: HeldFile | FileView) => [f.course, f.quarter, f.kind, f.title, f.instructors];
-  const why = (f: Partial<HeldFile>) => [f.reason ?? null, f.like ?? null, f.question ?? null];
-  return JSON.stringify([about(now), why(now)]) === JSON.stringify([about(file), why(held ?? { reason: file.reason })]);
-}
-
-export function OwnerActions({ file, held, seen, locked = false, whatToDo, onDone }: {
-  file: FileView;
-  /** What the list of held files says of it, which has to be on screen: it is what an approval is compared with. */
-  held?: HeldFile;
-  /** Its pages can be seen. Until then it cannot be approved. */
-  seen: boolean;
-  /** Nothing can be pressed yet. */
-  locked?: boolean;
+interface Props {
+  owned: Owned;
   /** Opens "What to do" about a file that may show somebody under 18. */
   whatToDo?: Ref<() => void>;
   /** It is done, and nothing is open about it any more. Not called once this has gone from the page. */
   onDone: (action: OwnerAction, did: Did) => void;
-}): JSX.Element {
+}
+
+/** Another file has these anew: nothing begun with one is there with the next. */
+export const OwnerActions = (props: Props): JSX.Element => <Actions key={props.owned.file.id} {...props} />;
+
+function Actions({ owned: { file, held, unlisted, explicit, seen, locked }, whatToDo, onDone }: Props) {
   const { say, refresh, expired } = useSession();
   const phone = useIsMobile();
-  const explicit = file.reason === 'explicit' || held?.reason === 'explicit';
-  const it = { state: file.state, reason: explicit ? 'explicit' : file.reason };
-  const { main, more } = buttonsFor(it, phone);
+  const { main, more } = buttonsFor(file, phone);
+  const can = (action: OwnerAction) => main.includes(action) || more.includes(action);
 
   const [open, setOpen] = useState<Open | null>(null);
   const [out, setOut] = useState<OwnerAction | null>(null);
@@ -108,23 +102,32 @@ export function OwnerActions({ file, held, seen, locked = false, whatToDo, onDon
     void refresh();
   }
 
-  /** Whether what is on screen still holds, by the list as it is now, for what cannot be taken back once it is sent. */
-  async function isStillSo(action: OwnerAction): Promise<ApiResult | boolean> {
-    const list = await ask<OwnerQueue>(QUEUE);
-    if (!list.ok) return list.status === 404 ? false : list; // there is none for whoever is the owner no longer
-    const { held: files, heldTotal } = list.body;
-    const row = files.find((f) => f.id === file.id);
-    // It may have come after the last one that the list has room for.
-    if (!row) return !held && heldTotal > files.length;
-    return action === 'approve' ? isAsShown(row, file, held) : row.reason !== 'explicit' || explicit;
+  /**
+   * For what cannot be taken back once it is sent, whether what is on screen still holds. An approval goes by all that the
+   * list says of the file. To delete it, it has to be where it was, and for the same reason: it may have become explicit.
+   */
+  async function news(action: OwnerAction): Promise<ApiResult | 'changed' | 'unlisted' | null> {
+    if (action === 'approve') {
+      const list = await ask<OwnerQueue>(QUEUE);
+      if (!list.ok) return list.status === 404 ? 'changed' : list; // there is none for whoever is the owner no longer
+      const { held: files, heldTotal } = list.body;
+      const row = files.find((f) => f.id === file.id);
+      if (!row) return !held && heldTotal > files.length ? 'unlisted' : 'changed';
+      return gist(row) === gist(file, held) ? null : 'changed';
+    }
+    // Of one that has been taken down there is nothing left to have or to lose.
+    if (!DELETES.includes(action) || file.state === 'blocked') return null;
+    const now = await ask<FileView>(`/files/${file.id}`);
+    if (!now.ok) return now.status === 404 ? 'changed' : now;
+    const { id, state, reason } = now.body;
+    return id === file.id && state === file.state && (reason ?? null) === (file.reason ?? null) ? null : 'changed';
   }
 
-  async function send(action: OwnerAction, placement?: GalleryPlacement): Promise<ApiResult | 'changed'> {
-    if (file.state === 'held' && action !== 'hide' && action !== 'move') {
-      const still = await isStillSo(action);
-      if (still !== true) return still || 'changed';
-    }
-    const r = await apiPost(`/api/gallery/owner/files/${file.id}`, { action, placement });
+  async function send(action: OwnerAction, placement?: GalleryPlacement): Promise<ApiResult | 'changed' | 'unlisted'> {
+    if (!can(action)) return 'changed'; // while a dialog was open about it
+    const other = await news(action);
+    if (other) return other;
+    const r = await ownerPost(`/files/${file.id}`, { action, placement });
     return !r.ok && (r.status === 404 || r.status === 409) ? 'changed' : r;
   }
 
@@ -141,11 +144,11 @@ export function OwnerActions({ file, held, seen, locked = false, whatToDo, onDon
 
     const still = here.current;
     const tell = (text: string, tick = false) => say(still ? text : `${fileName(file)}, ${file.course}: ${text}`, tick);
-    if (r === 'changed') {
+    if (r === 'changed' || r === 'unlisted') {
       show(null);
       askAgain();
       letGo.current();
-      return tell(CHANGED);
+      return tell(r === 'changed' ? CHANGED : UNLISTED);
     }
     if (!r.ok) {
       letGo.current();
@@ -186,7 +189,7 @@ export function OwnerActions({ file, held, seen, locked = false, whatToDo, onDon
 
   function press(action: OwnerAction) {
     if (action === 'move') show({ kind: 'move' });
-    else if (asksFirst(action, it)) show({ kind: 'confirm', action });
+    else if (asksFirst(action, file)) show({ kind: 'confirm', action });
     else void run(action);
   }
 
@@ -199,7 +202,7 @@ export function OwnerActions({ file, held, seen, locked = false, whatToDo, onDon
         className={`btn${phone ? '' : ' btn--sm'}${look}`}
         title={title}
         aria-busy={out === action || undefined}
-        disabled={locked || (out !== null && out !== action) || (action === 'approve' && explicit && !seen)}
+        disabled={locked || (out !== null && out !== action) || (action === 'approve' && (unlisted || !seen))}
         onClick={(e) => {
           e.currentTarget.focus(); // before the others go off
           press(action);
@@ -210,7 +213,13 @@ export function OwnerActions({ file, held, seen, locked = false, whatToDo, onDon
     );
   });
   const menu = more.length > 0 && (
-    <More actions={more} phone={phone} busy={out !== null && more.includes(out)} disabled={locked || (out !== null && !more.includes(out))} onPick={press} />
+    <More
+      actions={more}
+      phone={phone}
+      busy={out !== null && more.includes(out)}
+      disabled={locked || (out !== null && !more.includes(out))}
+      onPick={press}
+    />
   );
 
   function dialog() {
@@ -220,7 +229,15 @@ export function OwnerActions({ file, held, seen, locked = false, whatToDo, onDon
       case 'move':
         return <MoveDialog file={file} busy={out !== null} error={error} onSave={(to) => void run('move', to)} onClose={close} />;
       case 'minors':
-        return <MinorsDialog hidden={over !== null || file.state === 'hidden'} busy={out !== null} error={error} onHide={() => void run('hide')} onClose={close} />;
+        return (
+          <MinorsDialog
+            hidden={over !== null || file.state === 'hidden'}
+            busy={out !== null}
+            error={error}
+            onHide={can('hide') ? () => void run('hide') : null}
+            onClose={close}
+          />
+        );
       case 'also':
         return over && (
           <AlsoDialog action={over.action} kind={file.kind} files={elsewhereOf(over.did)} explicit={explicit} onChanged={askAgain} onClose={close} />
@@ -298,7 +315,9 @@ function More({ actions, phone, busy, disabled, onPick }: {
                   role="menuitem"
                   tabIndex={-1}
                   className={`menu__row${red ? ' menu__row--danger' : ''}`}
+                  aria-disabled={disabled || undefined} // and not `disabled`, which would take the focus from it
                   onClick={() => {
+                    if (disabled) return;
                     close();
                     onPick(action);
                   }}

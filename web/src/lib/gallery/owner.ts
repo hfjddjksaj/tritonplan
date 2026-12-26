@@ -1,5 +1,6 @@
 /** What the gallery's owner decides about a file: which files wait and why, what can be done with one, and what is said of it. */
 import { quarterLabel, type GalleryKind } from '@triton/shared';
+import { apiPost, NO_ANSWER, type ApiResult } from '../cloud/api';
 import { pluralize } from '../format';
 import { fileName } from './copy';
 import type { FileState, FileView } from './file';
@@ -39,6 +40,12 @@ export type OwnerAction = 'approve' | 'restore' | 'refuse' | 'refuse_ban' | 'hid
 
 /** `state`: null once the file is removed. The lists: the same document elsewhere, still in the gallery or still taken down. */
 export interface Did { state: FileState | 'merged' | null; banned?: boolean; alsoShown?: Elsewhere[]; alsoBlocked?: Elsewhere[] }
+
+/** POST /api/gallery/owner + `path`. It is always answered with what has become of it, so a 200 without that broke off on the way. */
+export async function ownerPost(path: string, body: unknown): Promise<ApiResult> {
+  const r = await apiPost(`/api/gallery/owner${path}`, body);
+  return r.ok && r.body === null ? NO_ANSWER : r;
+}
 
 type Decidable = Pick<FileView, 'state' | 'reason'>;
 
@@ -122,6 +129,15 @@ export function whyHeld(file: HeldFile, seen = false): { short: string; lead: st
     long: long.filter(Boolean).join(' '),
   };
 }
+
+/** All that an approval goes by, as one text: where it differs from what was on screen, there is news. */
+export function gist(file: Elsewhere & Partial<HeldFile>, { reason, like, question }: Partial<HeldFile> = file): string {
+  const { course, quarter, kind, title, instructors } = file;
+  return JSON.stringify([course, quarter, kind, title, instructors, reason ?? null, like ?? null, question ?? null]);
+}
+
+/** Of a held file that the list has no room for. Only there it says what the file is like. */
+export const UNLISTED = 'Decide about some of the listed files first: this one can be approved once it comes up among them.';
 
 /** Another tab, or the owner on another device, was quicker; or it has come to be like another file. */
 export const CHANGED = 'This file has changed since you opened it.';

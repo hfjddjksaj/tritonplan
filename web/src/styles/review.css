@@ -74,6 +74,9 @@
 .gal-moremenu .menu__row--danger {
   color: var(--conflict-ink);
 }
+.gal-moremenu .menu__row[aria-disabled] {
+  opacity: 0.5;
+}
 :is(.gal-acts, .gal-foot, .gal-recheck, .mappop__actions, .gal-also) .btn[aria-busy] {
   opacity: 0.6;
 }
