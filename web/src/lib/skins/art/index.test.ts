@@ -8,7 +8,7 @@ describe('the skin art registry', () => {
     expect([...AVAILABLE].sort()).toEqual([
       'april-fools', 'autumn', 'childrens-day', 'christmas', 'double-ninth', 'dragon-boat', 'fathers-day',
       'flower-festival', 'halloween', 'laba', 'lantern-festival', 'little-new-year', 'longtaitou', 'lunar-new-year',
-      'mothers-day', 'new-year', 'qixi', 'spring', 'summer', 'sun-god', 'teachers-day', 'thanksgiving',
+      'mid-autumn', 'mothers-day', 'new-year', 'qixi', 'spring', 'summer', 'sun-god', 'teachers-day', 'thanksgiving',
       'torch-festival', 'winter',
     ]);
   });

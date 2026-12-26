@@ -1,6 +1,9 @@
 // The Flower Festival (huazhao), the birthday of all flowers: an old garden late on a golden afternoon. Red silk is tied to
 // the boughs of a magnolia, for luck; cakes are made of petals, flowers sold from a barrow, butterflies chased with a round
 // fan, a zither played on a mat. Clawd has the lowest bough to see to. Far off, pavilions among trees in blossom.
+// Those the day is told of are there too. Nüyi, who drums and sings and makes a hundred plants grow (Huainanzi), has the
+// long bough. Cui Xuanwei had a company of girls to supper who were flowers, and with them Aunt Wind, who spilt her wine
+// on Pomegranate; he put up a red banner for them, and when the storm came nothing fell in his garden (a Tang tale).
 import { BACKDROP_H } from '../look';
 import { Px, noise2, rng, type Dice } from './px';
 import { T, boxOf, clampI, cut, flipped, hillLine, lay, mist, one, pick, shed, shuffled, smoke, soft, spread } from './kit';
@@ -62,16 +65,18 @@ const BOUGHS: [number, number, Spot[]][] = [
   [2, 1, [[-1, 25], [-9, 37], [-14, 50], [-13, 62], [-17, 70]]], [3, 1, [[-1, 26], [3, 40], [0, 55], [3, 68], [2, 78]]], [2, 1, [[1, 23], [11, 35], [18, 48], [19, 60], [17, 69]]],
   [2, 1, [[1, 15], [10, 21], [19, 24], [27, 24], [33, 28]]], [2, 1, [[-1, 17], [-13, 25], [-23, 28], [-29, 36]]],
   [1, 1, [[-10, 39], [-21, 45], [-26, 53]]], [1, 1, [[-14, 52], [-7, 60], [-7, 68]]], [1, 1, [[2, 44], [10, 54], [11, 64]]], [1, 1, [[1, 58], [-4, 67], [-5, 74]]],
-  [1, 1, [[13, 38], [24, 43], [30, 51]]], [1, 1, [[18, 50], [26, 58], [28, 65]]], [1, 1, [[-17, 27], [-20, 33], [-19, 38]]], [1, 1, [[24, 43], [33, 42], [35, 46]]],
+  [1, 1, [[18, 50], [25, 57], [26, 63]]], [1, 1, [[-17, 27], [-20, 33], [-19, 38]]], [3, 2, [[1, 31], [10, 36], [22, 39], [38, 40], [54, 41], [62, 45]]], // the last is hers
 ];
 /** Where flowers stand: [across, up, which]. */
 const FLOWERS: [number, number, number][] = [
-  [2, 78, 0], [-17, 70, 0], [17, 69, 0], [-7, 67, 1], [11, 63, 0], [28, 65, 1], [-5, 74, 3], [-26, 53, 0], [30, 51, 0], [-31, 44, 3], [-29, 36, 0], [35, 46, 2], [33, 28, 1], [-19, 38, 1],
-  [-13, 57, 2], [19, 55, 2], [-20, 45, 2], [1, 60, 2], [-9, 38, 3], [6, 49, 3], [14, 40, 1], [-23, 28, 3], [10, 22, 3], [23, 56, 3], [-14, 50, 3], [2, 44, 2], [-10, 25, 2], [20, 25, 3], [-6, 33, 3], [7, 30, 3], [-11, 44, 3], [4, 70, 3], [18, 48, 3], [-3, 52, 3],
+  [-7, 67, 1], [26, 62, 1], [-5, 74, 3], [-31, 44, 3], [-29, 36, 0], [30, 28, 2], [-19, 38, 1], [63, 45, 2],
+  [-13, 57, 2], [19, 55, 2], [-20, 45, 2], [1, 60, 2], [-9, 38, 3], [6, 49, 3], [15, 38, 1], [-23, 28, 3], [10, 22, 3], [23, 56, 3], [-14, 50, 3], [2, 44, 2], [-10, 25, 2], [20, 25, 3], [-6, 33, 3], [7, 30, 3], [-11, 44, 3], [4, 70, 3], [18, 48, 3], [-3, 52, 3],
 ];
+/** Those that open when the drum tells them to, one after the other, the top one last. */
+const OPENING: Spot[] = [[17, 69], [-26, 53], [11, 63], [-17, 70], [2, 78]];
 /** Where red silk hangs: [across, up, how long]. The bough on Clawd's side keeps a place free. */
 const SLIPS: [number, number, number][] = [
-  [-25, 45, 12], [-11, 42, 14], [7, 50, 12], [22, 42, 13], [-20, 26, 12], [-8, 32, 10], [31, 42, 11], [-14, 57, 10], [18, 54, 9], [2, 37, 11],
+  [-25, 45, 12], [-11, 42, 14], [7, 50, 12], [19, 37, 11], [-20, 26, 12], [-8, 32, 10], [57, 41, 9], [-14, 57, 10], [18, 54, 9], [2, 37, 11],
   [9, 60, 9],
 ];
 const REACH = 38; // how far it spreads to either side of its foot, flowers and all
@@ -82,6 +87,14 @@ function slip(px: Px, x: number, y: number, long: number, bend: number): void {
     const X = x + Math.round(Math.sin(i / 3.2 + bend) * 1.3 + (bend > 1 ? i / 8 : -i / 8)), end = i === long - 1;
     px.set(X, y + i, i % 6 < 2 ? SILK[2] : SILK[1]).set(X + (end ? 2 : 1), y + i, end ? SILK[1] : SILK[0]);
   }
+}
+/** One flower with the line around it, its stalk in the last row. */
+function bloom(kind: number, tint: Record<string, string>, flip = false): Px {
+  const b = one(BLOOMS[kind], tint), f = new Px(b.w + 2, b.h + 1);
+  lay(f, flip ? flipped(b) : b, 1, 1);
+  return f.outline((c) => (c === BARK[1]
+    ? ''
+    : c === GOLD[3] || c === IVORY[2] || c === WHITE ? '#D3A3B4' : c === ROUGE[3] || c === ROUGE[2] ? ROUGE[1] : c === MAG[4] || c === MAG[3] || c === MAG[2] ? MAG[1] : line(c)));
 }
 /** The magnolia on (cx, top), its low bough on side `d`. The wood and the flowers stand still; the silk does not. */
 function magnolia(px: Px, parts: Part[], r: Dice, cx: number, d: 1 | -1): void {
@@ -106,11 +119,8 @@ function magnolia(px: Px, parts: Part[], r: Dice, cx: number, d: 1 | -1): void {
   lay(px, wood.outline(BARK[0]), 0, 0);
   const hues = shuffled(r, [0, 0, 1, 2, 0, 3, 1, 0, 2, 3, 0, 1]);
   FLOWERS.forEach(([dx, up, kind], i) => {
-    const rows = BLOOMS[kind], b = one(rows, TINTS[hues[i % hues.length]]), f = new Px(b.w + 2, b.h + 1);
-    lay(f, r() < 0.5 ? b : flipped(b), 1, 1); f.outline((c) => (c === BARK[1]
-      ? ''
-      : c === GOLD[3] || c === IVORY[2] || c === WHITE ? '#D3A3B4' : c === ROUGE[3] || c === ROUGE[2] ? ROUGE[1] : c === MAG[4] || c === MAG[3] || c === MAG[2] ? MAG[1] : line(c)));
-    lay(px, f, cx + d * dx - (f.w >> 1), top - up - rows.length);
+    const f = bloom(kind, TINTS[hues[i % hues.length]], r() < 0.5);
+    lay(px, f, cx + d * dx - (f.w >> 1), top - up - f.h + 1);
   });
   [0, 1, 2].forEach((g) => {
     const p = new Px(REACH * 2 + 6, GARDEN_H);
@@ -124,8 +134,8 @@ const PETALS = [[MAG[3], MAG[4]], [MAG[2], MAG[3]], [ROUGE[2], ROUGE[3]], [IVORY
 const petal = (r: Dice): Px => { const [a, b] = pick(r, PETALS); return one(pick(r, [['ab'], ['a', 'b'], ['ab', '.a'], ['.b', 'ab']]), { a, b }); };
 
 /* ------------------------------------------------------- Clawd and its ribbon */
-/** What Clawd needs beside the foot of the tree: steps under the low bough, and room to walk. */
-const STAGE = 62, STEPS = 16;
+/** What Clawd needs beside the foot of the tree: steps under the low bough, and room to walk; she who sits above it has the same. */
+const STAGE = 68, STEPS = 16;
 const BUTTERFLY = [
   [
     'aa...aa', 'abb.bba', 'abbkbba', '.abkba.', '.aakaa.', '..aka..',
@@ -185,6 +195,8 @@ function carrying(p: Pose, k: 0 | 1): Px {
 }
 /** A drawing of Clawd the other way round. */
 const turned = (c: Px): Px => { const o = new Px(c.w, c.h); for (let y = 0; y < c.h; y++) for (let x = 0; x <= MID * 2; x++) o.set(MID * 2 - x, y, c.get(x, y)); return o; };
+/** Moments in Clawd's round, in ms, that the others go by: the wind that takes the ribbon, the ribbon on the ground, the wind that winds Clawd up, that over, the butterfly down and off again, the bow tied. */
+interface Clock { dur: number; gone: number; lies: number; again: number; calm: number; lands: number; off: number; tied: number }
 /**
  * Clawd ties red silk to the bough. The round begins with the bow it has just made, and a bow of its own to go with it. The
  * wind takes the ribbon; Clawd goes after it, and on the way back the wind winds it up in it, with the bow on its head.
@@ -192,7 +204,7 @@ const turned = (c: Px): Px => { const o = new Px(c.w, c.h); for (let y = 0; y < 
  * it again, properly. Three pieces that keep time with each other: crab, ribbon, butterfly. Written for a tree on the
  * left of it; with `d` -1 everything is the other way round.
  */
-function tying(px: Px, sx: number, d: 1 | -1, branch: number, wings: Record<string, string>): Part[] {
+function tying(px: Px, sx: number, d: 1 | -1, branch: number, wings: Record<string, string>): { pieces: Part[]; clock: Clock } {
   const foot = top + 1, BX = sx + 10, LIE = sx + 31, both = { left: 'up', right: 'up' } as const, high = { left: 'out', right: 'out' } as const, side = (x: number) => sx + d * (x - sx);
   /** How high the steps are under x. */
   const level = (x: number) => (x <= sx + 5 ? 12 : x <= sx + 11 ? 8 : x <= sx + 17 ? 4 : 0);
@@ -252,8 +264,10 @@ function tying(px: Px, sx: number, d: 1 | -1, branch: number, wings: Record<stri
   at('take', 380); cloth(s.now(), NONE, LIE, top - 1);
   for (let i = 0; i < 4; i++) at(i % 2 ? 'show1' : 'show0', 190);
   // ---- and round it goes
+  const again = s.now();
   at('gust', 420);
   for (const n of ['w1', 'w1b', 'w1', 'w1b', 'w2', 'w2b', 'w2', 'w2b'] as Name[]) at(n, 105);
+  const calm = s.now();
   at('allLow', 260); at('all', 420); at('allLeft', 330); at('allRight', 330); at('allBlink', 130);
   for (let i = 0; i < 2; i++) { X += i ? 1 : -1; at('allAir', 110, 2); at('allLow', 130); }
   at('all', 520); at('allLow', 420);
@@ -262,16 +276,28 @@ function tying(px: Px, sx: number, d: 1 | -1, branch: number, wings: Record<stri
   const flit = (from: number, a: Spot, b: Spot, n: number, ms: number): number => {
     for (let i = 0; i < n; i++) {
       const k = i / n;
-      fly.push([from + i * ms, Math.round(a[0] + (b[0] - a[0]) * k + Math.sin(i * 1.3) * 2), Math.round(a[1] + (b[1] - a[1]) * k + Math.cos(i * 1.7) * 2.5), [0, 1, 2, 1][i % 4]]);
+      fly.push([
+        from + i * ms, Math.round(a[0] + (b[0] - a[0]) * k + Math.sin(k * Math.PI) * 9 + Math.sin(i * 1.3) * 2),
+        Math.round(a[1] + (b[1] - a[1]) * k + Math.cos(i * 1.7) * 2.5), [0, 1, 2, 1][i % 4],
+      ]);
     }
     return from + n * ms;
   };
-  const comes = s.now() - 1900, lands = flit(comes, [X + 16, top - 44], head, 24, 85);
+  const perch: Spot = [sx + 39, top - 82]; // the great flower she wears
+  const sits = (from: number, to: number) => {
+    for (let t = from, k = 0; t < to; k++) {
+      const blown = (t > gone - 200 && t < lies) || (t > again - 200 && t < calm);
+      fly.push([t, ...perch, blown ? 2 : [0, 1, 2, 1][k % 4]]);
+      t += k % 4 === 3 ? 1500 : 300;
+    }
+  };
+  const comes = s.now() - 1900, lands = flit(comes, perch, head, 24, 85);
+  sits(0, comes);
   at('allRight', Math.max(200, lands - s.now())); at('allLow', 240);
   const off = lands + 6200;
   for (let t = lands, k = 0; t < off; t += k % 5 === 4 ? 900 : 260, k++) fly.push([t, head[0], head[1], [0, 1, 2, 1, 0][k % 5]]);
   at('allLow', 1200); at('allShut', 130); at('allLow', 1000); at('allLowL', 700); at('allShut', 420); at('allLow', 900); at('allShut', 130); at('allLow', off - s.now());
-  const away = flit(off, head, [X - 26, top - 62], 26, 85); fly.push([away, X - 26, top - 62, 3]);
+  const away = flit(off, head, perch, 26, 85);
   at('all', 420); at('allLeft', 1300);
   // ---- unwound, back up, and once more
   for (const n of ['w2b', 'w2', 'w2b', 'w2', 'w1b', 'w1', 'w1b', 'w1'] as Name[]) at(n, 95);
@@ -285,10 +311,286 @@ function tying(px: Px, sx: number, d: 1 | -1, branch: number, wings: Record<stri
   at('pat', 700); at('right', 500);
   wave(tied, s.now());
 
+  sits(away, s.now());
   const crab = s.part(), blank = new Px(23, 17);
   const ribbons = RIBBON.map((rows) => { const p = new Px(23, 17).sprite(rows, RED, 1, 1); return (d > 0 ? p : flipped(p)).outline(line); });
-  fly.push([0, head[0], head[1], 3]);
-  return [act([...ribbons, blank], inOrder(silk), crab.dur), act([...flutter(wings), new Px(9, 8)], inOrder(fly.map(([t, x, y, n]): Beat => [t, side(x) - 4, y, n])), crab.dur), crab];
+  return {
+    pieces: [act([...ribbons, blank], inOrder(silk), crab.dur), act(flutter(wings), inOrder(fly.map(([t, x, y, n]): Beat => [t, side(x) - 4, y, n])), crab.dur), crab],
+    clock: { dur: crab.dur, gone, lies, again, calm, lands, off, tied },
+  };
+}
+
+/* ------------------------------------------------- who the day belongs to */
+/** She who makes the flowers grow is dressed as one: a green bodice, a skirt of petals. H h hair, s S skin, l lashes, m lips. */
+const FLORA: Record<string, string> = {
+  H: '#59405C', h: '#7F6282', s: '#FBE0C9', S: '#EDBFA0', k: '#33293A', l: '#96604A', c: '#F2A99B', m: '#C4545A', p: ROUGE[3], q: ROUGE[2],
+  r: ROUGE[1], R: ROUGE[0], w: '#FFFFFF', W: IVORY[1], g: '#A9BF6C', G: '#7E9A4C', e: '#D3DE9E', y: GOLD[1], Y: GOLD[3], a: APRICOT[1], A: APRICOT[2],
+  v: LILAC[2], V: LILAC[3], o: SILK[1], O: SILK[0], u: GOLD[0], i: '#8E5468',
+};
+/** The line around her; hair has none of its own. */
+const seam = (c: string): string => (c === FLORA.H || c === FLORA.h
+  ? '#463049'
+  : [FLORA.s, FLORA.S, FLORA.k, FLORA.l, FLORA.c, FLORA.m].includes(c)
+    ? '#C08A6A'
+    : c === FLORA.g || c === FLORA.G || c === FLORA.e
+      ? '#667F3C'
+      : c === FLORA.p || c === FLORA.q || c === FLORA.r || c === FLORA.w ? '#A9476F' : c === FLORA.o || c === FLORA.O ? '#7E1B28' : line(c));
+/** Everything of hers is drawn on 62 by 58; she sits at (SEAT, 34), looking left, `at` px from the trunk. */
+const SEAT = 36, HERS = { w: 62, h: 58, at: 50 };
+type Mood = 'watch' | 'blink' | 'raise' | 'tap' | 'glad' | 'hold' | 'cross' | 'laugh' | 'laugh2';
+const MOODS: Mood[] = ['watch', 'blink', 'raise', 'tap', 'glad', 'hold', 'cross', 'laugh', 'laugh2'];
+const PEONY = ['..qqq.qqq..', '.qppqqqppq.', 'qpppRRRpppq', 'qppRryrRppq', '.qpRyYyRpq.', 'qppRryrRppq', 'qpppRRRpppq', '.qppqpqppq.', '..qq.q.qq..'];
+const DAISY = ['.ww.', 'wyyw', 'wyyw', '.ww.'], ROSE = ['.rr.', 'rqqr', 'rqpr', '.rr.'], APRICOTS = ['.aa.', 'aAAa', 'aAAa', '.aa.'];
+/** Her head, 28 by 28, turned a little to the left; the chin is on row 24, the neck comes out at column 12. */
+function face(k: Mood): Px {
+  const p = new Px(28, 28), F = FLORA, on = (draw: (q: Px) => void) => { const q = new Px(28, 28); draw(q); lay(p, q.outline(seam), 0, 0); }, cx = 11,
+    cy = 17.5, L = 6, R = 12; // L, R: her eyes
+  on((q) => { q.ellipse(cx + 2.2, cy - 1.6, 8.6, 8, F.H).rect(cx + 6, cy, 5, 7, F.H).rect(cx + 6, cy + 5, 4, 4, F.H).vline(cx + 8, cy - 2, 9, F.h); }); // the hair at the back
+  on((q) => q.ellipse(cx, cy, 7, 6.6, (x, y) => (x > cx + 4.4 || (y > cy + 4.6 && x > cx) ? F.S : F.s)));
+  for (let x = 3; x < 19; x++) for (let y = 8; y < 24; y++) { // hair at the brow, parted over the mark, and a lock before each ear
+    const t = (x - 9) / 6.4; if (p.get(x, y) && y <= 10.8 + t * t * (t < 0 ? 5 : 3.8) && Math.hypot((x - cx - 1.6) / 8.4, (y - cy + 1.2) / 8.2) < 1) p.set(x, y, F.H);
+  }
+  p.vline(4, 15, 5, F.H).set(5, 14, F.H).vline(17, 15, 6, F.H).vline(18, 15, 8, F.H).set(16, 15, F.H);
+  p.set(9, 12, F.o).set(8, 13, F.o).set(10, 13, F.o).set(9, 14, F.o).set(9, 13, F.Y); // a flower painted on her forehead
+  const shut = k === 'tap' || k === 'laugh' || k === 'laugh2', cross = k === 'cross';
+  for (const x of [L, R]) { const out = x === L ? x - 1 : x + 2, inn = x === L ? x + 1 : x;
+    if (cross) p.set(out, 13, F.H).set(x === L ? x : x + 1, 14, F.H).set(inn, 15, F.H); else p.hline(x, k === 'glad' ? 13 : 14, 2, F.h).set(out, k === 'glad' ? 14 : 15, F.h);
+    if (shut) p.set(x - 1, 18, F.k).hline(x, 17, 2, F.k).set(x + 2, 18, F.k);
+    else if (k === 'blink') p.hline(x === L ? x - 1 : x, 18, 3, F.l);
+    else if (k === 'hold') p.set(out, 16, F.k).hline(x, 17, 2, F.k).set(out, 18, F.k);
+    else p.rect(x, 16, 2, 3, F.k).set(x, k === 'glad' ? 17 : 16, F.w).set(x + 1, 18, F.i);
+  }
+  p.hline(4, 20, 2, F.c).set(5, 19, F.c).hline(14, 20, 3, F.c).hline(14, 19, 2, F.c).set(9, 19, F.S);
+  if (k.startsWith('laugh') || k === 'glad') p.hline(8, 21, 4, F.m)
+    .hline(9, 22, 2, F.m).hline(9, 21, 2, F.w); else if (k === 'hold') p.hline(9, 21, 2, F.m); else if (cross) p.hline(9, 21, 2, F.m).set(8, 22, F.m).set(11, 22, F.m); else p.set(8, 20, F.m).set(11, 20, F.m).hline(9, 21, 2, F.m);
+  on((q) => q.sprite(['gg.', 'Ggg', '.Gg'], F, 11, 4).sprite(['.gg', 'ggG', 'gG.'], F, 22, 10).sprite(PEONY, F, 13, 2)); // her crown
+  on((q) => q.sprite(DAISY, F, 3, 9)); on((q) => q.sprite(ROSE, F, 6, 6)); on((q) => q.sprite(APRICOTS, F, 10, 5));
+  return p;
+}
+const FLORA_BODICE = ['....sss....', '..pwsssw...', '.qpgwswgpq.', 'qppgGwGgppq', 'qppgGgGgppq', '.qpgGgGgpq.', '..yyyyyyy..', '..YyYyYyY..'];
+/** A length of silk along a curve; it turns as it goes and shows its other side. */
+function streamer(p: Px, n: number, turn: number, [a, b, c]: string[], at: (t: number) => Spot): void {
+  for (let i = 0; i <= n; i++) {
+    const t = i / n, [x, y] = at(t), [X, Y] = at(t + 0.02), long = Math.hypot(X - x, Y - y) || 1, nx = (y - Y) / long, ny = (X - x) / long,
+      face = Math.cos(t * 7 - turn), half = (0.4 + 0.9 * Math.abs(face)) * (t > 0.93 ? 0.5 : 1);
+    for (let k = -half; k <= half; k += 0.4) p.set(Math.round(x + nx * k), Math.round(y + ny * k), face < 0 ? b : k > half - 0.8 ? c : a);
+  }
+}
+/** Her hair, her sashes and her skirt: four drawings of the breeze, then two of the wind. */
+function skirts(n: number): Px {
+  const windy = n > 3, ph = ((windy ? n - 4 : n) / (windy ? 2 : 4)) * Math.PI * 2, back = new Px(HERS.w, HERS.h), p = new Px(HERS.w, HERS.h), X = SEAT, up = windy ? 1 : 0;
+  streamer(back, 90, ph, [FLORA.g, FLORA.G, FLORA.e], (t) => (up
+    ? [X + 2 + t * 22, 30 - t * 7 + Math.sin(t * 9 - ph) * 3 * t]
+    : [X + 3 + t * 13, 29 + t * 21 - Math.sin(t * 3) * 6 + Math.sin(t * 6 - ph) * 1.8 * t]));
+  streamer(back, 80, ph + 2, [FLORA.A, FLORA.a, FLORA.w], (t) => (up
+    ? [X + 2 + t * 20, 31 + t * 5 + Math.sin(t * 8 - ph + 1) * 3 * t]
+    : [X + 2 + t * 8, 31 + t * 15 + Math.sin(t * 5 + 1 - ph) * 2 * t]));
+  back.outline(seam); lay(p, back, 0, 0);
+  const own = new Px(HERS.w, HERS.h);
+  for (let i = 0; i < 20; i++) {
+    const t = i / 19, x = X + 4.5 + (up ? t * t * 15 : t * 2 + Math.sin(t * 5 - ph) * 1.5 * t), y = 18 + i * (up ? 0.6 : 0.9), half = 2.8 * (1 - t * 0.8);
+    for (let k = -half; k <= half; k++) own.set(x + k, y, Math.abs(k + 0.6) < 0.6 ? FLORA.h : FLORA.H).set(x + k, y + 1, FLORA.H);
+  } // hair down her back
+  // the skirt: over her knees, over the bough and down, in one sweep; sepals, then two rows of petals
+  const sw = up ? 2.6 : Math.sin(ph) * 1.2, fly = (y: number) => (y > 35 ? ((y - 35) / 11) ** 1.4 * sw : 0);
+  const left = (y: number) => X - 5 - Math.sin((Math.min(1, (y - 27) / 5) * Math.PI) / 2) * 10 - Math.max(0, y - 32) * 0.1 + fly(y),
+    right = (y: number) => X + 4 + Math.sin(Math.min(1, (y - 27) / 7) * 1.8) * 2.4 - (Math.max(0, y - 35) / 11) ** 1.2 * 7 + fly(y) * 1.5;
+  const tip = (u: number, n: number, off: number): [number, number] => { const f = (((u * n + off) % 1) + 1) % 1; return [f, Math.sqrt(Math.max(0, 1 - (2 * f - 1) ** 2))]; };
+  for (let y = 27; y < 50; y++) for (let x = Math.round(left(y)); x <= right(y); x++) {
+    const u = (x - left(y)) / Math.max(1, right(y) - left(y)), slope = (1 - u) * 2, [f1, t1] = tip(u, 3, 0.1), [f2, t2] = tip(u, 3, 0.6),
+      e1 = 34 + slope + t1 * 3.5, e2 = 41.5 + slope + t2 * 3.5, leaf = (x - X + 61) % 5, e0 = 28.5 + [0, 2, 3, 2, 0][leaf];
+    if (y <= e0 && x > X - 9) own.set(x, y, leaf === 2 ? FLORA.e : leaf ? FLORA.g : FLORA.G);
+    else if (y <= e1) own.set(x, y, y > e1 - 1.2 ? FLORA.w : f1 < 0.14 && y > 31 ? FLORA.r : f1 < 0.55 ? FLORA.p : FLORA.q);
+    else if (y <= e2) own.set(x, y, y > e2 - 1.4 ? FLORA.q : y < e1 + 1.4 ? FLORA.p : f2 < 0.14 ? FLORA.q : f2 < 0.6 ? FLORA.w : '#FCE0EB');
+  }
+  for (const dx of [0, 5]) own.sprite(['Ggg.', 'gggg'], FLORA, Math.round(X - 15 + dx + fly(45) + (dx ? -sw : sw) * 0.4), 46 - (dx >> 2)); // her slippers
+  lay(p, own.outline(seam), 0, 0);
+  return p;
+}
+/** The drum on her knees: red, its two skins held by one long cord. */
+const DRUM = ['...YYYYYYY...', '.YYwwwwwwwYY.', 'uYwwwwwwwwwYu', 'uYYYYYYYYYYYu', 'WoooooWooooOW', 'oWoooWoWooOWO', 'ooWoWoooWOWOO', 'oooWoooooWOOO', 'uYYYYYYYYYYYu', '.uuuuuuuuuuu.'];
+const STICK = { up: ['.oo...', 'oOoo..', 'oooo..', '.ooG..', '....G.', '.....G'], down: ['.oo....', 'oOooGG.', 'oooo..G', '.oo....'] };
+/** From the waist up, with her drum; HIGH rows more on top, for the flowers. */
+const HIGH = 4;
+function mood(k: Mood): Px {
+  const p = new Px(HERS.w, HERS.h), low = k === 'laugh2' || k === 'tap' ? 1 : 0, X = SEAT,
+    put = (rows: string[], x: number, y: number) => lay(p, new Px(HERS.w, HERS.h).sprite(rows, FLORA, x, y + HIGH).outline(seam), 0, 0);
+  put(FLORA_BODICE, X - 6, 21); lay(p, face(k), X - 13, HIGH - 3 + low);
+  put(DRUM, X - 22, 24);
+  // her arms: a wide sleeve and a hand each, the far one at the rim of the drum
+  put(['.ss', 'sss', 'sp.', 'pp.', 'pq.'], X - 11, 23);
+  if (k === 'raise' || k === 'glad') { put(STICK.up, X - 19, 10); put(['ss......', 'sss.....', '.spp....', '.wppp...', '.wpppp..', '..wpppp.', '...wpppq', '....wppq'], X - 13, 15); }
+  else if (k === 'tap') { put(STICK.down, X - 18, 22); put(['ss.......', 'sssppp...', '.wwppppq.', '..wwppppq', '....wwppq'], X - 11, 23); }
+  else put(['.ss......', 'sssppp...', '.wwppppq.', '..wwppppq', '....wwppq'], X - 13, 23);
+  if (k === 'tap') for (const [x, y] of [[-22, 21], [-23, 20], [-19, 19], [-19, 18], [-24, 24], [-25, 24]]) p.set(X + x, y + HIGH, GOLD[1]); // it rings
+  return p;
+}
+
+/** Aunt Wind, a guest without manners: a stout lady on a cloud of her own, a sack of wind over her shoulder. */
+const AUNTIE: Record<string, string> = {
+  H: '#837C93', h: '#B3AEC0', s: '#F6D2B6', S: '#E8B798', k: '#4A4052', l: '#8A5644', c: '#F0A594', C: '#E68472', m: '#BE5A60', j: '#A3A9D2',
+  J: '#868CBE', i: '#C9CEE9', w: '#FFFFFF', y: GOLD[1], Y: GOLD[3], b: APRICOT[1], B: APRICOT[0], d: APRICOT[2], v: LILAC[3], V: LILAC[2],
+};
+const hem = (c: string): string => (c === AUNTIE.H || c === AUNTIE.h
+  ? '#696279'
+  : [AUNTIE.s, AUNTIE.S, AUNTIE.k, AUNTIE.l, AUNTIE.c, AUNTIE.C, AUNTIE.m].includes(c)
+    ? '#BE8466'
+    : c === AUNTIE.j || c === AUNTIE.J || c === AUNTIE.i
+      ? '#6E74A8'
+      : c === AUNTIE.b || c === AUNTIE.B || c === AUNTIE.d ? '#B98663' : c === AUNTIE.v || c === AUNTIE.V || c === AUNTIE.w ? '#9C8FC2' : line(c));
+type Gust = 'mend' | 'sly' | 'sly2' | 'draw' | 'full' | 'blow' | 'blow2' | 'laugh' | 'laugh2' | 'red' | 'empty' | 'empty2' | 'sulk' | 'sulk2';
+const GUSTS: Gust[] = ['mend', 'sly', 'sly2', 'draw', 'full', 'blow', 'blow2', 'laugh', 'laugh2', 'red', 'empty', 'empty2', 'sulk', 'sulk2'];
+const BLUSTER = { w: 42, h: 42 }, AUNT = 42; // the room she takes beside the tree
+/** She looks to the right, the way she blows. */
+function auntie(k: Gust): Px {
+  const p = new Px(BLUSTER.w, BLUSTER.h), on = (draw: (q: Px) => void) => { const q = new Px(BLUSTER.w, BLUSTER.h); draw(q); lay(p, q.outline(hem), 0, 0); };
+  const blows = k === 'blow' || k === 'blow2', hot = k === 'red', puffed = k === 'full' || blows || hot, away = k.startsWith('sulk'),
+    spent = away || k.startsWith('empty'), glad = k.startsWith('laugh');
+  const low = k === 'laugh2' || k === 'empty2' ? 1 : 0, X = 21 + (blows ? 2 : k === 'draw' || k === 'full' ? -1 : 0), Y = 14 + low, c = AUNTIE;
+  // the sack behind her: full, less so, flat
+  const full = k === 'full' ? 7.8 : k === 'mend' ? 4 : k === 'blow2' || hot ? 5 : 7, sx = X - 11.5, sy = 22 - full * 0.3;
+  on((q) => {
+    if (!spent) {
+      q.ellipse(sx, sy, full, full * 0.95, (x, y) => (x + y < sx + sy - full * 0.55 ? c.d : x + y > sx + sy + full * 0.7 ? c.B : c.b));
+      for (let i = 0; i < 18; i++) { const a = i / 2.9, t = i / 18; q.set(sx + Math.cos(a) * full * 0.55 * t, sy + Math.sin(a) * full * 0.5 * t, c.w); }
+      q.line(X - 8, 24, X - 4, 25, c.B).vline(X - 7, 23, 3, c.y);
+    }
+    else q.sprite(['.....bb..', '.bbbbbb..', 'bbdbbbBB.', '.BBbbBBBB'], c, 2, 32);
+  });
+  on((q) => {
+    for (const [x, y, n] of [[8, 37, 4], [15, 35, 5], [23, 35.5, 5.5], [31, 36, 4.5], [36, 38, 3.2]] as const) q.disc(x, y, n, (_, Y0) => (Y0 < y - n * 0.2 ? c.w : c.v));
+    for (let x = 5; x < 38; x++) q.set(x, 40, c.V).set(x, 39, x % 9 < 6 ? c.v : c.V);
+    q.hline(17, 38, 4, c.V).hline(28, 38, 4, c.V);
+  }); // what she sits on
+  on((q) => {
+    q.ellipse(X - 0.5, 30, 8.6, 8, (x, y) => (y > 35 ? '' : x < X - 6 ? c.i : x > X + 4 ? c.J : c.j))
+      .hline(X - 9, 29, 17, c.Y).hline(X - 9, 30, 17, c.y).sprite(['w...w', 'iw.wi', '.iwi.'], c, X - 1, 22);
+    for (const [x, y] of [[-5, 33], [1, 34], [5, 32], [-4, 26], [5, 26]]) q.set(X + x, y, c.i);
+  }); // her robe, round as a bell
+  on((q) => { // her head: hair blown out of its knot, cheeks
+    for (const [dx, dy, n] of blows
+      ? [[-6, -3, 6], [-7, 0, 5], [-6, 2, 4]]
+      : spent ? [[-6, 2, 3], [-6, 5, 2]] : [[-6, 0, 3], [-6, 3, 3]]) for (let i = 0; i < n; i++) q.set(X + dx - i, Y + dy + (blows ? 0 : spent ? i : (i * i) / 5 - 1), i % 3 ? c.H : c.h);
+    q.ellipse(X - 0.5, Y - 0.5, 6, 5.5, (x, y) => ((x * 2 + y) % 9 === 0 ? c.h : c.H))
+      .disc(X - 3.5, Y - 7, 2.6, (x, y) => (x + y < X + Y - 13 ? c.h : c.H)).hline(X - 5, Y - 5, 4, c.y).line(X - 6, Y - 9, X, Y - 5, c.y)
+      .set(X + 1, Y - 4, c.m).set(X + 2, Y - 4, c.Y);
+    q.ellipse(X + 1.5, Y + 1.5, 5.4, 4.9, (x) => (x < X - 3 ? c.S : c.s));
+    if (puffed) q.disc(X - 1, Y + 4, 3.5, c.s)
+      .disc(X - 1, Y + 4, 2.2, hot ? c.C : c.c).disc(X + 7.5, Y + 4, 3, c.s).disc(X + 8, Y + 4, 1.9, hot ? c.C : c.c).set(X - 3, Y + 2, c.s)
+      .set(X + 7, Y + 2, c.w).set(X - 2, Y + 2, c.w); });
+  for (const e of [X - 1, X + 4]) { const inn = e < X ? 1 : -1; // eyes and brows, one after the other
+    if (puffed) p.hline(e - 1, Y, 3, c.k).set(e + inn, Y - 1, c.H).set(e, Y - 2, c.H).set(e - inn, Y - 2, c.H);
+    else if (glad) p.set(e - 1, Y + 1, c.k).set(e, Y, c.k).set(e + 1, Y + 1, c.k).hline(e - 1, Y - 2, 3, c.H);
+    else if (away) p.vline(e - 1, Y, 2, c.k).set(e + inn, Y - 1, c.H).set(e, Y - 2, c.H).set(e - inn, Y - 2, c.H);
+    else if (spent) p.hline(e - 1, Y, 3, c.k).hline(e - 1, Y + 1, 3, c.S).hline(e - 1, Y - 2, 3, c.H);
+    else p.vline(e + (k === 'sly2' ? 1 : 0), Y, 2, c.k).hline(e - 1, Y - 2, 3, c.H).set(e + inn, Y - 1, c.H);
+  }
+  if (!puffed) p.hline(X - 3, Y + 3, 2, c.c).hline(X + 4, Y + 3, 2, c.c).set(X + 2, Y + 2, c.S);
+  if (blows || hot) p.rect(X + 3, Y + 3, 2, 3, c.m); else if (k === 'full') p.hline(X + 3, Y + 4, 2, c.m); else if (k === 'draw') p.rect(X + 1, Y + 4, 2, 2, c.m); else if (glad) p.rect(X, Y + 4, 4, 2, c.m).hline(X, Y + 4, 4, c.w);
+  else if (away) p.hline(X + 1, Y + 4, 2, c.m)
+    .set(X, Y + 5, c.m).set(X + 3, Y + 5, c.m); else if (spent) p.rect(X + 1, Y + 4, 2, 3, c.m)
+      .rect(X + 1, Y + 5, 2, 2, c.c).sprite(['.i.', 'iwi', '.i.'], c, X + 8, Y - 3 + low * 2); else p.hline(X + 1, Y + 4, 2, c.m).set(X + 3, Y + 3, c.m);
+  on((q) => { // what her hands do
+    if (blows || hot) q.sprite(['...ss', '.jjss', 'jjjj.', 'jJ...'], c, X + 1, 20); else if (glad) q.sprite(['jjj...', '.jjjss', '...Jss'], c, X - 4, 26 + low); else if (away) q.sprite(['jjj...jjj', 'jjjj.jjjJ', '.jJssjjJ.', '..ssjjJ..'], c, X - 5, 24);
+    else if (spent) q.sprite(['jj', 'jJ', 'jJ', 'ss'], c, X + 6, 26 + low); else q.sprite(['..ss.', '.sss.', '.jjj.', 'jjjJ.', '.jJ..'], c, X - 7, 22);
+  });
+  if (away) p.sprite(k === 'sulk' ? ['.VV..V', 'V.VV.V', '.V.VV.'] : ['V.VV..', '.VV.VV', 'VV.V.V'], c, X + 8, 1); // what she thinks of it
+  return p;
+}
+
+/** A piece that is drawn looking one way and may be seen from the other side of the tree: its left edge is `dx` from the trunk. */
+const mirrored = (cx: number, d: 1 | -1, list: Px[], dx: number): [Px[], number] => [d > 0 ? list : list.map(flipped), d > 0 ? cx + dx : cx - dx - list[0].w + 1];
+/** Drawings of one size without the room that none of them uses, and how much of it was on the left and on top. */
+function trimmed(list: Px[]): [Px[], number, number] {
+  const all = list.map((p) => p.bbox()), x0 = Math.min(...all.map((b) => b.x0)), y0 = Math.min(...all.map((b) => b.y0)),
+    w = Math.max(...all.map((b) => b.x1)) - x0 + 1, h = Math.max(...all.map((b) => b.y1)) - y0 + 1;
+  return [list.map((p) => { const o = new Px(w, h); lay(o, p, -x0, -y0); return o; }), x0, y0];
+}
+/**
+ * She sits on the long bough and drums, and at every stroke another flower of the tree opens. When the wind comes they
+ * shut, and she looks at Aunt Wind as one looks at such a guest; at what the wind does to Clawd she has to laugh.
+ */
+function flora(cx: number, d: 1 | -1, c: Clock): Part[] {
+  const up: [number, Mood][] = [[0, 'watch']], down: Beat[] = [], strokes: number[] = [],
+    say = (t: number, ...list: [Mood, number][]): number => { for (const [m, ms] of list) { up.push([t, m]); t += ms; } return t; };
+  const stroke = (t: number) => { strokes.push(t); say(t - 400, ['raise', 400], ['tap', 280], ['glad', 570]); };
+  say(500, ['laugh', 260], ['laugh2', 220], ['laugh', 260], ['laugh2', 220], ['laugh', 300], ['watch', 1500], ['blink', 140], ['watch', 0]);
+  say(c.gone - 120, ['hold', c.lies - c.gone + 320], ['cross', 1300], ['watch', 900], ['blink', 140], ['watch', 0]);
+  say(c.again - 60, ['hold', c.calm - c.again + 260], ['watch', 500], ['laugh', 240], ['laugh2', 200], ['laugh', 240], ['laugh2', 200], ['laugh', 420], ['watch', 0]);
+  for (let i = 0; i < OPENING.length - 1; i++) stroke(c.lands + 700 + i * 1250);
+  say(strokes[strokes.length - 1] + 850, ['watch', 0]);
+  say(c.off + 1500, ['blink', 140], ['watch', 0]);
+  stroke(c.tied + 160);
+  say(c.tied + 1010, ['watch', 0]);
+  const calm = (t: number) => t < c.gone - 80 || (t >= c.lies && t < c.again - 40) || t >= c.calm;
+  for (let t = 0, k = 0; t < c.dur * 1000 - 60; k++) {
+    down.push([t, 0, 0, calm(t) ? k % 4 : 4 + (k % 2)]);
+    const n = t + (calm(t) ? 760 : 180);
+    t = calm(t) && !calm(n) ? (t < c.gone ? c.gone - 80 : c.again - 40) : n;
+  }
+  const place = (all: Px[], beats: Beat[], more = 0): Part => {
+    const [list, dx, dy] = trimmed(all), [px, x] = mirrored(cx, d, list, HERS.at - SEAT + dx), y = top - 41 - 34 - more + dy;
+    return act(px, inOrder(beats.map(([t, , , n]): Beat => [t, x, y, n])), c.dur);
+  };
+  const opens = OPENING.map(([dx, upTo], i): Part => {
+    const tint = TINTS[[1, 2, 0, 3, 0][i]], spark = new Px(15, 14),
+      list = [3, 2, 1, 0].map((kind) => { const p = new Px(15, 14), f = bloom(kind, tint); lay(p, f, 7 - (f.w >> 1), 14 - f.h); return p; });
+    lay(spark, list[3], 0, 0); for (const [x, y] of [[0, 3], [1, 1], [14, 3], [13, 1], [0, 8], [14, 8]]) spark.set(x, y, GOLD[1]);
+    const t = strokes[i], shut = c.gone + 200 + i * 230, x = cx + d * dx - 7, y = top - upTo - 13, at = ([when, n]: [number, number]): Beat => [when, x, y, n];
+    return act([...list, spark], inOrder(([[0, 3], [shut, 2], [shut + 130, 1], [shut + 280, 0], [t + 40, 1], [t + 90, 2], [t + 150, 4], [t + 620, 3]] as [number, number][]).map(at)), c.dur);
+  });
+  return [...opens, place([0, 1, 2, 3, 4, 5].map(skirts), down), place(MOODS.map(mood), up.map(([t, m]): Beat => [t, 0, 0, MOODS.indexOf(m)]), HIGH)];
+}
+/** Three curls of wind with a petal or two: out of her mouth, down before the tree and under its boughs to where Clawd is. */
+const CURLS = [
+  ['.............', '.............', '......aaa....', '.....a...a...', '.....a.a.a...', '.......a.a...', '.aaaaaaaa....', '..bbbbbb.....', '.............', '.............', '.............'],
+  [
+    '..........aaaa......', '.........a....a.....', '.........a.aa.a..q..', '...........a..a.....', 'aaaaaaaaaaaaaa......', '.bbbbbbbbbbbb.......',
+    '....................', '.p.aaaaaaaaaaaaa....', '...bbbbbbbbbb...a...', '............a...a...', '.............aaa....',
+  ],
+  [
+    '...........aaaa.....', '..........a....a....', '..........a.aa.a....', '............a..a.q..', '..aaaaaaaaaaaaa.....', '...bbbbbbbbbbb......',
+    '....................', '.....aaaaaaaaaaaa...', 'p....bbbbbbbbb...a..', '.............a...a..', '..............aaa...',
+  ],
+];
+function winds(cx: number, d: 1 | -1, c: Clock): Part[] {
+  const own = [new Px(20, 11), ...CURLS.map((rows) => new Px(20, 11).sprite(rows, { a: LILAC[1], b: LILAC[3], p: MAG[3], q: ROUGE[2] }, 0, 0))];
+  const ways: [Spot[], number][] = [
+    [[[-46, 60], [-44, 38], [-30, 20], [4, 15], [34, 18], [62, 26]], 0], [[[-46, 62], [-42, 52], [-38, 34], [-22, 10], [16, 30], [44, 12]], 420],
+    [[[-46, 58], [-46, 30], [-34, 10], [-8, 26], [24, 12], [60, 8]], 840],
+  ];
+  return ways.map(([way, late]) => {
+    const beats: Beat[] = [], [list] = mirrored(cx, d, own, 0), put = (t: number, at: number, n: number) => {
+      const i = Math.min(way.length - 2, Math.floor(at)), k = at - i, x = Math.round(way[i][0] + (way[i + 1][0] - way[i][0]) * k), up = way[i][1] + (way[i + 1][1] - way[i][1]) * k;
+      beats.push([t, d > 0 ? cx + x : cx - x - 19, Math.round(top - up - 5), n]);
+    };
+    put(0, 0, 0);
+    for (const [from, long] of [
+      [c.gone - 60 + late, 1200], [c.again - 40 + late * 0.3, c.calm - c.again - 80],
+    ]) {
+      const n = Math.round(long / 140);
+      for (let i = 0; i < n; i++) put(from + i * 140, (i / n) * (way.length - 1), i < 2 ? 1 : 2 + ((i >> 1) % 2));
+      put(from + n * 140, way.length - 1, 0);
+    }
+    return act(list, inOrder(beats), c.dur);
+  });
+}
+/** She blows the ribbon off its bough, and Clawd into the ribbon, and enjoys it. Then she sees how much red there is in this tree. */
+function aunt(cx: number, d: 1 | -1, c: Clock): Part {
+  const [list, x] = mirrored(cx, d, GUSTS.map(auntie), -REACH - AUNT + 1), y = top - 78, beats: Beat[] = [];
+  let up = 0;
+  const say = (t: number, ...moods: [Gust, number][]) => { for (const [g, ms] of moods) { beats.push([t, x, y + (up++ % 2), GUSTS.indexOf(g)]); t += ms; } return t; };
+  const twice = (a: Gust, b: Gust, n: number, ms: number): [Gust, number][] => Array.from({ length: n * 2 }, (_, i) => [i % 2 ? b : a, ms]);
+  say(0, ['sly', 900], ['sly2', 1200], ['sly', 900], ['sly2', 700], ['sly', 0]);
+  say(c.gone - 1300, ['draw', 420], ['draw', 380], ['full', 420], ['blow', 0]);
+  const rest = say(c.gone + 160, ...twice('blow', 'blow2', 5, 170));
+  say(rest, ['mend', 500], ...twice('laugh', 'laugh2', 2, 240), ['sly', 0]);
+  say(c.again - 900, ['draw', 420], ['full', 400], ['blow', 0]);
+  let t = say(c.again + 120, ...twice('blow', 'blow2', 4, 160), ...twice('laugh', 'laugh2', 5, 230));
+  t = say(t, ['sly', 500], ['sly2', 700], ['draw', 400], ['red', 420], ['red', 420], ['red', 420], ...twice('empty', 'empty2', 6, 330)); // and nothing comes of it
+  for (let k = 0; t < c.tied - 700; k++) t = say(t, [k % 2 ? 'sulk2' : 'sulk', k % 3 ? 900 : 1500]);
+  say(c.tied - 400, ['mend', 800]);
+  return act(list, inOrder(beats), c.dur);
 }
 
 /* ------------------------------------------------------------ in the garden */
@@ -331,40 +633,6 @@ function bed(px: Px, r: Dice, x: number, n: number): void {
   for (let i = 0; i < n; i++) { const [rows, pal] = POSIES[Math.floor(r() * 5)]; px.sprite(rows, pal, x + 1 + i * 6, top - 1 - rows.length + Math.floor(r() * 2)); }
   for (let i = 0; i < n * 6 + 2; i += 4) px.rect(x + i, top - 1, 3, 2, STONE[2]).set(x + i, top - 1, STONE[3]).set(x + i + 2, top, STONE[1]);
 }
-/** An old apricot in a tray, on a stand, 24 wide: pads of blossom on a bent trunk. */
-function bonsai(px: Px, r: Dice, x: number): void {
-  const [li, m, dk] = pick(r, [[GOLD[3], GOLD[2], GOLD[1]], [WHITE, ROUGE[3], ROUGE[2]], [IVORY[3], APRICOT[2], APRICOT[1]]]), flip = r() < 0.5,
-    X = (dx: number) => x + (flip ? 23 - dx : dx);
-  px.rect(x + 4, top - 11, 16, 2, WOOD[2]).hline(x + 4, top - 11, 16, WOOD[3]).hline(x + 6, top - 8, 12, WOOD[1]); // the stand
-  for (const dx of [5, 17]) px.vline(x + dx, top - 9, 10, WOOD[2]).vline(x + dx + 1, top - 9, 10, WOOD[1]);
-  px.rect(x + 5, top - 15, 14, 3, LILAC[2]).hline(x + 4, top - 15, 16, LILAC[3]).hline(x + 6, top - 12, 12, LILAC[1]).hline(x + 7, top - 16, 10, SAGE[1]);
-  ([[11, 16], [12, 19], [9, 23], [13, 28], [11, 32]] as Spot[]).forEach(([dx, up], i, l) => {
-    if (i) px.line(X(l[i - 1][0]), top - l[i - 1][1], X(dx), top - up, BARK[1]).line(X(l[i - 1][0]) + 1, top - l[i - 1][1], X(dx) + 1, top - up, i < 3 ? BARK[0] : BARK[1]);
-  });
-  px.line(X(10), top - 24, X(4), top - 25, BARK[1]).line(X(12), top - 28, X(19), top - 28, BARK[1]);
-  for (const [dx, up, a, b] of [[4, 27, 4.6, 2.6], [19, 30, 4.8, 2.8], [11, 34, 5.6, 3.4]]) px.ellipse(X(dx) + 0.5, top - up + 0.5, a, b, (_, v) => (r() < 0.16
-    ? MAG[2]
-    : v < top - up - b * 0.2 ? li : v > top - up + b * 0.4 ? dk : m));
-}
-/** A slender pole with a long silk pennant, to keep the wind off the flowers. */
-function pennant(back: Px, parts: Part[], r: Dice, x: number, k: number): void {
-  const high = 58 + (x % 7),
-    [a, b, c] = [[MAG[2], MAG[1], GOLD[2]], [APRICOT[1], APRICOT[0], ROUGE[1]], [LILAC[2], LILAC[1], IVORY[3]], [ROUGE[2], ROUGE[1], GOLD[2]]][k % 4],
-    side = k % 2 ? 1 : -1;
-  back.vline(x, top - high, high + 1, WOOD[2])
-    .vline(x + 1, top - high, high + 1, WOOD[1]).rect(x - 1, top - high - 2, 4, 2, GOLD[1]).set(x, top - high - 3, GOLD[2])
-    .set(x + 1, top - high - 3, GOLD[2]);
-  back.hline(side > 0 ? x + 1 : x - 9, top - high + 3, 10, WOOD[1]).rect(x - 1, top - 1, 4, 2, STONE[1]);
-  const p = new Px(16, 46), X0 = 4;
-  for (let y = 0; y < 38; y++) {
-    const X = X0 + Math.round(Math.sin(y / 6.5 + k) * 1.4), wd = 7, tail = y > 32 ? y - 32 : 0;
-    for (let i = 0; i < wd; i++) if (!tail || Math.abs(i - 3) >= tail - 1) p.set(X + i, y + 1, i === 0 || i === wd - 1
-      ? b
-      : y % 11 === 5 || (y % 11 === 4 && i === 3) || (y % 11 === 6 && i === 3) ? c : a);
-  }
-  parts.push({ type: 'sway', ...cut(p, side > 0 ? x - 2 : x - 12, top - high + 3, line)!, amp: 1, dur: T(2.8 + r() * 1.6), delay: T(-r() * 4) });
-}
-
 /** An oil-paper parasol, 21 wide: its colour, the shade, the ring painted round it. */
 const PAPER = [[ROUGE[2], ROUGE[1], IVORY[3]], [GOLD[2], GOLD[1], MAG[2]], [LILAC[2], LILAC[1], IVORY[3]], [IVORY[2], IVORY[1], ROUGE[2]], [APRICOT[1], APRICOT[0], IVORY[3]]];
 function parasol(px: Px, r: Dice, m: number, y: number, long: number): void {
@@ -493,25 +761,8 @@ function zither(px: Px, front: Px, parts: Part[], late: Part[], r: Dice, x0: num
   }));
 }
 
-/** The painter at work, 34 wide: a scroll on a stand, the magnolia coming out nicely. */
-function painter(px: Px, front: Px, r: Dice, x0: number): void {
-  px.rect(x0 + 3, top - 31, 20, 2, WOOD[1])
-    .vline(x0 + 4, top - 29, 30, WOOD[1]).vline(x0 + 21, top - 29, 30, WOOD[0]).hline(x0 + 2, top, 5, WOOD[0]).hline(x0 + 19, top, 5, WOOD[0])
-    .hline(x0 + 4, top - 5, 18, WOOD[1]);
-  px.rect(x0 + 6, top - 28, 14, 21, IVORY[3])
-    .hline(x0 + 5, top - 28, 16, LILAC[1]).hline(x0 + 5, top - 8, 16, LILAC[1]).vline(x0 + 6, top - 27, 19, IVORY[1])
-    .vline(x0 + 19, top - 27, 19, IVORY[1]);
-  px.line(x0 + 8, top - 10, x0 + 12, top - 17, BARK[1])
-    .line(x0 + 12, top - 17, x0 + 11, top - 21, BARK[1]).line(x0 + 12, top - 16, x0 + 16, top - 19, BARK[1])
-    .sprite(BLOOMS[3], TINTS[0], x0 + 10, top - 27).sprite(BLOOMS[3], TINTS[2], x0 + 15, top - 25).set(x0 + 17, top - 11, SILK[1])
-    .set(x0 + 17, top - 12, SILK[1]);
-  const p = flipped(gentleman(r, { right: 'reach', head: 'scholar', beside: 2, extra: (q) => q.line(14, 9, 16, 7, BARK[0]) }));
-  lay(front, p, x0 + 18, top - 16);
-  px.rect(x0 + 32, top - 4, 5, 5, LILAC[2]).set(x0 + 33, top - 5, ROUGE[1]).set(x0 + 35, top - 5, GOLD[1]); // a jar of colours
-}
-
-/** A little pond and the garden's great stone, 48 wide; two carp. */
-function pond(px: Px, front: Px, parts: Part[], r: Dice, x0: number): void {
+/** A little pond and the garden's great stone, 48 wide; two carp, and somebody who may sleep a while longer. */
+function pond(px: Px, parts: Part[], late: Part[], r: Dice, x0: number): void {
   const st = new Px(24, 34), nz = noise2(Math.floor(r() * 999) + 5),
     lobes: [number, number, number][] = [[12, 27, 8], [8, 21, 6], [15, 18, 6.5], [11, 11, 5.5], [15, 6, 4.5], [6, 29, 5], [18, 28, 5]];
   for (let y = 0; y < 34; y++) for (let x = 0; x < 24; x++) if (lobes.some(([a, b, c]) => Math.hypot(x - a, y - b) < c + (nz(x / 3, y / 3) - 0.5) * 2)) st.set(x, y, x + y * 0.4 + (nz(x / 2.4, y / 3.6) - 0.5) * 12 < 15
@@ -523,7 +774,7 @@ function pond(px: Px, front: Px, parts: Part[], r: Dice, x0: number): void {
     ? null
     : TILE[1];
   lay(px, st, x0 + 3, top - 32);
-  pot(px, r, x0 + 24, top, 1); px.sprite(POSIES[3][0], POSIES[3][1], x0 + 33, top - 7);
+  pot(px, r, x0 + 24, top, 1);
   for (let x = 0; x < 46; x++) for (let y = 0; y < 7; y++) { // a rim of stones, the water in it
     const e = ((x - 22.5) / 23) ** 2 + ((y - 3) / 3.7) ** 2; if (e <= 1) px.set(x0 + 1 + x, G + y, e > 0.72
       ? (x % 5 === 4 ? STONE[0] : y < 3 ? STONE[3] : STONE[2])
@@ -533,8 +784,22 @@ function pond(px: Px, front: Px, parts: Part[], r: Dice, x0: number): void {
     type: 'pace', px: one(['t.aab.', '.aabaa', 't.aa..'], { a, b, t: b }), x: x0 + 10 + i * 15, y: G + 1 + i, dur: T(5 + i * 2 + r()),
     delay: T(-r() * 5),
   }));
-  const child = kid(guest(r, { a: ROUGE[1] }), { head: pick(r, ['tails', 'buns'] as const), body: 'robe', right: 'fore', line: none });
-  lay(front, flipped(child), x0 + 35, top - 13);
+  // Lotus is in bed: her month is the sixth
+  const BUD = [
+    '.......p.......', '......pPp......', '.....pPPPp.....', '....pPPwPPp....', '...pPPwwwPPp...', '..pPPwwwwwPPp..', '..pPPeeeeePPp..',
+    '.pPPeeeeeeePPp.', '.pPPesssssePPp.', '.pPPellsllePPp.', '.qPPecsmscePPq.', '.qpPPesssePPpq.', '..qpPPPPPPPpq..', '...qqpppppqq...',
+    'gGGGGGGGGGGGGGg', '.ggggggggggggg.',
+  ];
+  const bud: Record<string, string> = { p: '#EFA6C4', P: '#FBD9E6', q: '#D67FA6', w: WHITE, e: LOCKS[1], s: SKINS[0], l: '#96604A', c: '#F2A08E', m: '#C4545A', g: SAGE[0], G: SAGE[1] };
+  parts.push({
+    type: 'bob', px: new Px(17, 18).sprite(BUD, bud, 1, 1).outline((c) => (c === bud.p || c === bud.q || c === bud.P ? '#B45C86' : line(c))),
+    x: x0 + 31, y: G - 13, dur: 3.2, delay: T(-r() * 3),
+  });
+  [0, 1, 2].forEach((i) => late.push({
+    type: 'puff',
+    px: one(i === 1 ? ['zzz', '.z.', 'zzz'] : ['zzzz', '..z.', '.z..', 'zzzz'].flatMap((q, k) => (k === 1 ? ['...z', q] : [q])), { z: LILAC[0] }),
+    x: x0 + 43, y: G - 15, rise: 21, drift: 8, dur: 5.4, delay: T(-i * 1.8), at: 0.2 + i * 0.3,
+  }));
 }
 
 /** A butterfly that stays about the same place. */
@@ -588,52 +853,134 @@ function stroll(front: Px, r: Dice, x0: number): void {
   parasol(front, r, x0 + 11, top - 26, 13);
 }
 
-/** Somebody by themselves, 17 wide: with a blossoming bough, a basket of flowers, or a pot just bought. */
-function alone(front: Px, r: Dice, x0: number): void {
-  const what = Math.floor(r() * 3), [a, b] = pick(r, [[MAG[2], MAG[4]], [ROUGE[1], ROUGE[3]], [GOLD[1], GOLD[3]]]);
-  if (what === 0) {
-    lay(front, lady(r, { left: 'hold' }), x0, top - 16);
-    front.line(x0 + 13, top - 5, x0 + 16, top - 17, BARK[1]).line(x0 + 15, top - 12, x0 + 12, top - 15, BARK[1]);
-    for (const [x, y] of [[16, 18], [12, 16], [15, 14], [17, 11], [14, 9]]) front.sprite(['.a.', 'aba', '.a.'], { a, b }, x0 + x - 1, top - y - 1);
+/* ---------------------------------------------------- the flowers, as guests */
+/** A flower as a girl: its blossom for a hat, its own colours. h H y the blossom, light, shade and heart; g a leaf. */
+const SPIRITS = {
+  plum: {
+    hat: ['....hh.hh....', '...hhHhHhh...', '..hhHyyyHhh..', '..hHyyYyyHh..', '...hhHyHhh...', '...hhh.hhh...'],
+    pal: { h: '#D4476C', H: '#F08AA2', y: GOLD[3], Y: GOLD[1], g: BARK[1] }, dress: ['#D4476C', '#AE3458', WHITE, '#F3A3B5', '#DE7590'],
+  },
+  peach: {
+    hat: ['.....h.h.....', '..hhhHhHhhh..', '.hHHHhyhHHHh.', '..hHHyYyHHh..', '.hHHHhyhHHHh.', '..hhh.g.hhh..'],
+    pal: { h: '#EE9AA0', H: '#FBD0CC', y: ROUGE[1], Y: GOLD[2], g: SAGE[1] }, dress: ['#F9C3BF', '#EE9AA0', SAGE[1], '#FDE3DC', '#F2B5B0'],
+  },
+  pomegranate: {
+    hat: ['..h..h.h..h..', '..hHhHhHhHh..', '.hHhHyHyHhHh.', '..hhHhHhHhh..', '...hhhhhhh...', '....DDDDD....'],
+    pal: { h: '#DE5130', H: '#F5875A', y: GOLD[2], Y: GOLD[1], g: SAGE[1], D: '#A93A28' },
+    dress: ['#EC6A3E', '#C94A2A', GOLD[2], '#F39A62', '#DE7440'],
+  },
+} satisfies Record<string, { hat: string[]; pal: Record<string, string>; dress: Outfit }>;
+function spirit(r: Dice, kind: keyof typeof SPIRITS, look: Partial<Look> = {}): Px {
+  const { hat, pal, dress } = SPIRITS[kind];
+  return person(who(r, dress, { s: SKINS[0], c: '#F2A08E', e: pick(r, LOCKS), b: SAGE[0] }), {
+    head: 'bare', body: 'skirt', line: (c) => ((Object.values(pal) as string[]).includes(c) ? soft(c) : folk(c)), ...look,
+    extra: (p) => { p.sprite(hat, pal, 1, 0); look.extra?.(p); },
+  });
+}
+/** Two or more drawings, over and over. */
+const loop = (parts: Part[], list: Px[], x: number, y: number, dur: number): void => list.forEach((px, of) => parts.push({ type: 'frame', px, x, y, of, n: list.length, dur }));
+
+/** What is left of the party that Aunt Wind was asked to, 40 wide: her cup on its side, and Pomegranate, who had a clean skirt. */
+function spilt(front: Px, parts: Part[], r: Dice, x0: number, flip: boolean): void {
+  const p = new Px(40, 26), y = 24, WINE = ['#A8466A', '#CC7C97'];
+  p.rect(1, y - 7, 21, 2, WOOD[3]).hline(1, y - 6, 21, WOOD[2]).rect(3, y - 5, 2, 6, WOOD[2]).rect(18, y - 5, 2, 6, WOOD[2]); // a low table
+  p.sprite(['..aa..', '..bb..', '.aabb.', 'aaabbb', 'arrrrb', 'aaabbb', '.abbb.'], { a: LILAC[3], b: LILAC[2], r: ROUGE[2] }, 3, y - 14)
+    .sprite(['.aab', 'aacb', '.aab'], { a: IVORY[3], b: IVORY[1], c: WINE[0] }, 14, y - 10); // the jar, the cup
+  p.hline(11, y - 8, 4, WINE[0]).hline(9, y - 7, 5, WINE[1]).vline(10, y - 6, 4, WINE[0]).vline(12, y - 6, 2, WINE[1]).hline(8, y, 7, WINE[1]).hline(9, y + 1, 4, WINE[0]);
+  lay(front, flip ? flipped(p.outline(line)) : p.outline(line), x0, top - y);
+  const stained = (q: Px) => { q.set(8, 13, WINE[0]).rect(8, 14, 3, 2, WINE[0]).set(7, 14, WINE[1]).set(10, 13, WINE[1]).set(9, 15, WINE[1]); };
+  const list = [spirit(r, 'pomegranate', { right: 'hip', left: 'high', face: 'up', extra: stained }), spirit(r, 'pomegranate', { right: 'hip', left: 'wave', face: 'up', extra: stained })];
+  loop(parts, list.map((q) => (flip ? flipped(q) : q)), flip ? x0 + 1 : x0 + 24, top - 16, 0.9);
+}
+/** Cui Xuanwei, who was asked for a favour, 38 wide: he plants a red banner with sun, moon and five stars, and behind it nothing falls. */
+function banner(back: Px, front: Px, parts: Part[], r: Dice, x0: number, flip: boolean): void {
+  const at = (dx: number) => (flip ? x0 + 37 - dx : x0 + dx), X = at(21), high = 58;
+  back.vline(X, top - high, high + 1, WOOD[2])
+    .vline(X + 1, top - high, high + 1, WOOD[1]).rect(X - 1, top - high - 2, 4, 2, GOLD[1]).set(X, top - high - 3, GOLD[2])
+    .set(X + 1, top - high - 3, GOLD[2]).hline(flip ? X - 13 : X + 2, top - high + 2, 13, WOOD[1]);
+  const p = new Px(20, 46), g: Record<string, string> = { y: GOLD[2], Y: GOLD[3] };
+  for (let y = 0; y < 36; y++) {
+    const X0 = 3 + Math.round(Math.sin(y / 7) * 1.3), tail = y > 31 ? y - 31 : 0;
+    for (let i = 0; i < 11; i++) if (!tail || Math.abs(i - 5) >= tail) p.set(X0 + i, y + 1, i === 0 || i === 10 ? GOLD[1] : (i + y) % 11 === 3 ? SILK[2] : i > 7 ? SILK[0] : SILK[1]);
   }
-  else if (what === 1) {
-    lay(front, lady(r, { right: 'fore' }), x0, top - 16);
-    front.sprite(['.www.', 'w...w', 'abaab', 'bBbBb', 'BbBbB', '.bBb.'].map((q, i) => (i > 2 ? q.replace(/b/g, 'c') : q)), { w: WOOD[1], a, b, c: WOOD[2], B: WOOD[3] }, x0 + 11, top - 8);
-  }
-  else { lay(front, gentleman(r, { left: 'fore', right: 'fore' }), x0, top - 16); pot(front, r, x0 + 5, top - 1, Math.floor(r() * 5)); }
+  p.sprite(['.yy.', 'yYYy', 'yYYy', '.yy.'], g, 7, 4)
+    .sprite(['.yy', 'yy.', 'yy.', '.yy'], g, 7, 12); for (const [x, y] of [[6, 20], [10, 21], [8, 24], [6, 27], [10, 28]]) p.set(x, y, g.y).set(x + 1, y, g.Y); // sun, moon, stars
+  parts.push({ type: 'sway', ...cut(p, flip ? X - 15 : X, top - high + 2, line)!, amp: 1, dur: T(2.8 + r()), delay: T(-r() * 3) });
+  for (const [dx, w] of [[18, 8], [20, 4]]) back.hline(at(dx) - (flip ? w - 1 : 0), top - (dx > 18 ? 2 : 1), w, WOOD[1])
+    .hline(at(dx) - (flip ? w - 1 : 0), top - (dx > 18 ? 1 : 0), w, WOOD[0]); // earth heaped round its foot
+  const old = person(guest(r, {
+    e: '#CFC6CF', h: BARK[1], H: BARK[0], j: SAGE[2], J: SAGE[1], t: IVORY[3], p: SAGE[2], P: SAGE[1], s: SKINS[0],
+  }), { head: 'scholar', body: 'robe', right: 'reach', left: 'fore', beside: 3, line: none, extra: (q) => { q.set(7, 10, '#E9E2E6').set(6, 10, '#E9E2E6').set(7, 11, '#E9E2E6'); } });
+  lay(front, flip ? flipped(old) : old, flip ? x0 + 37 - 4 - old.w + 1 : x0 + 5, top - 16);
+  [2, 4].forEach((k, i) => { const [rows, pal] = POSIES[k]; front.sprite(rows, pal, at(i ? 30 : 0) - (flip ? 6 : 0), top + 1 - rows.length); });
+}
+/** Plum has come out in the first month, as she must, and warms her hands, 32 wide: there is snow yet. */
+function shivers(front: Px, parts: Part[], late: Part[], r: Dice, x0: number): void {
+  const flip = r() < 0.5, p = new Px(32, 20), y = 18, c: Record<string, string> = { b: GOLD[0], B: GOLD[1], r: '#E2583A', o: '#F6A04E', y: GOLD[3] };
+  for (let i = 0; i < 30; i++) { const h = Math.round(1.4 + 1.8 * Math.sin((i / 29) * Math.PI) ** 0.6); p.vline(i + 1, y - h + 1, h + 1, i % 7 < 2 ? '#D3E0EF' : '#EDF3FA'); }
+  p.sprite(['..o.y....', '.royroro.', 'BBBBBBBBb', '.BBbBbbb.', '..Bbbbb..', '..b...b..'], c, 20, y - 7); // a brazier
+  lay(front, flip
+    ? flipped(p.outline((q) => (q === '#D3E0EF' || q === '#EDF3FA' ? '#A9BEDA' : line(q))))
+    : p.outline((q) => (q === '#D3E0EF' || q === '#EDF3FA' ? '#A9BEDA' : line(q))), x0, top - y);
+  const muffled = (q: Px) => {
+    q.hline(4, 10, 7, WHITE).hline(4, 11, 6, '#D3E0EF').vline(4, 11, 3, WHITE).set(3, 0, WHITE).set(4, 0, WHITE).set(9, 0, WHITE).set(10, 0, WHITE).hline(5, 1, 2, WHITE);
+  };
+  const her = spirit(r, 'plum', { left: 'fore', right: 'fore', face: 'laugh', extra: muffled }),
+    stands = [0, 1, 0, 1, 0, 0].map((dx) => { const q = new Px(17, 18); lay(q, her, dx, 0); return flip ? flipped(q) : q; });
+  loop(parts, stands, x0 + (flip ? 11 : 4), top - 17, 0.9);
+  smoke(late, x0 + (flip ? 7 : 24), top - 8, { rise: 10, drift: 3, n: 2, dur: 3.4, cols: ['#F4EAEA', '#E6DADF'] });
+}
+/** Peach is late for her own birthday, 52 wide: the cake is on the table, one of the guests has been there for some time. */
+function birthday(front: Px, parts: Part[], r: Dice, x0: number): void {
+  const flip = r() < 0.5, p = new Px(34, 36), y = 34, { pal } = SPIRITS.peach,
+    w: Record<string, string> = { ...pal, m: MAG[2], M: MAG[4], w: IVORY[3], r: ROUGE[2], a: APRICOT[1], A: APRICOT[2], i: IVORY[1] };
+  for (let x = 0; x < 29; x++) p.vline(2 + x, y - 9, 6 + [0, 1, 2, 2, 1, 0][x % 6], x % 6 === 5 ? LILAC[1] : LILAC[2]); p.hline(1, y - 10, 31, WOOD[3])
+    .hline(1, y - 9, 31, WOOD[2]).rect(4, y - 2, 2, 3, WOOD[1]).rect(27, y - 2, 2, 3, WOOD[1]);
+  p.sprite(['..hh.hh..', '.hHHhHHh.', '..hHyHh..', '.hHyYyHh.', '..hhyhh..', '...h.h...'], w, 12, y - 27); // one great blossom on top
+  p.sprite([
+    '....wwwwwwwww....', '...wwwwwwwwwww...', '...ArAArAArAAa...', '...rwrwrwrwrwr...', '..wwwwwwwwwwwww..', '.wwwwwwwwwwwwwww.', '.AmAAmAAmAAmAAma.',
+    '.mMmmMmmMmmMmmMm.', '.AmAAmAAmAAmAAma.', '.aaaaaaaaaaaaaaa.', 'iiiiiiiiiiiiiiiii',
+  ], w, 8, y - 21);
+  lay(front, p.outline((q) => ((Object.values(pal) as string[]).includes(q) ? soft(q) : line(q))), x0 + (flip ? 18 : 0), top - y);
+  const bored = kid(guest(r, { a: ROUGE[1] }), { head: 'buns', body: 'robe', face: 'up', line: none });
+  lay(front, bored, x0 + (flip ? 41 : -2), top - 12);
+  const her = spirit(r, 'peach', { left: 'out', right: 'high', face: 'laugh' });
+  parts.push({ type: 'pace', px: flip ? her : flipped(her), x: x0 + (flip ? 1 : 36), y: top - 16, dur: 1.6, delay: T(-r()) });
 }
 
 /* --------------------------------------------------------------- the garden */
-type Act = 'gate' | 'cakes' | 'barrow' | 'zither' | 'painter' | 'pond' | 'chase' | 'gather' | 'pear' | 'stroll' | 'bonsai' | 'flag' | 'alone';
+type Act = 'gate' | 'cakes' | 'barrow' | 'zither' | 'pond' | 'chase' | 'gather' | 'pear' | 'stroll' | 'banner' | 'shivers' | 'birthday';
 /** How much of the garden each takes. */
-const ROOM: Record<Act, number> = { gate: 68, cakes: 52, barrow: 60, zither: 48, painter: 42, pond: 52, chase: 46, gather: 36, pear: 40, stroll: 30, bonsai: 28, flag: 17, alone: 19 };
-const SHOWPIECES: Act[] = ['gate', 'cakes', 'barrow', 'zither', 'pond'], OTHERS: Act[] = ['chase', 'stroll', 'gather', 'painter', 'pear', 'bonsai'];
+const ROOM: Record<Act, number> = { gate: 68, cakes: 52, barrow: 60, zither: 48, pond: 54, chase: 46, gather: 36, pear: 40, stroll: 30, banner: 44, shivers: 36, birthday: 56 };
+const STORY: Act[] = ['pond', 'birthday', 'shivers'], SHOWPIECES: Act[] = ['gate', 'cakes', 'barrow', 'zither'], OTHERS: Act[] = ['chase', 'stroll', 'gather', 'pear'];
 /** What fills a wide garden, again and again. */
-const FILL: Act[] = ['stroll', 'pear', 'chase', 'gather', 'gate', 'bonsai', 'pond', 'cakes', 'painter', 'stroll', 'zither', 'barrow', 'alone', 'alone'];
+const FILL: Act[] = ['stroll', 'pear', 'chase', 'gather', 'gate', 'cakes', 'stroll', 'zither', 'barrow'];
 
 function flowerStrip(w: number, seed: number): Strip {
   const r = rng(seed), back = new Px(w, GARDEN_H), mid = new Px(w, GARDEN_H), front = new Px(w, GARDEN_H);
-  const parts: Part[] = [], late: Part[] = [], silk: Part[] = [], tree: Part[] = [];
+  const parts: Part[] = [], late: Part[] = [], tree: Part[] = [];
   // ---- the magnolia, and beside it, on the side with more room, where Clawd works: both whole on the narrowest strip
   let cx = clampI(w * (0.24 + r() * 0.52), REACH, w - 1 - REACH);
-  const roomy = [w - 1 - cx >= STAGE, cx >= STAGE], coin = r() < 0.5;
+  const roomy = [w - 1 - cx >= STAGE, cx >= STAGE], coin = r() < 0.5, windy = w >= REACH + AUNT + STAGE + 2;
   const d: 1 | -1 = roomy[0] && roomy[1] ? (coin ? 1 : -1) : roomy[0] ? 1 : roomy[1] ? -1 : coin ? 1 : -1;
-  if (!roomy[0] && !roomy[1]) cx = d > 0 ? clampI(REACH + r() * 8, REACH, w - 1 - STAGE) : clampI(w - 1 - REACH - r() * 8, STAGE, w - 1 - REACH);
+  if (windy) cx = d > 0 ? clampI(cx, REACH + AUNT, w - 1 - STAGE) : clampI(cx, STAGE, w - 1 - REACH - AUNT); // and the wind has a side to come from
+  else if (!roomy[0] && !roomy[1]) cx = d > 0 ? clampI(REACH + r() * 8, REACH, w - 1 - STAGE) : clampI(w - 1 - REACH - r() * 8, STAGE, w - 1 - REACH);
   magnolia(mid, tree, r, cx, d);
-  const show = tying(mid, cx + d * STEPS, d, top - 23, WINGS[0]);
-  const [x0, x1] = d > 0 ? [cx - REACH, cx + STAGE] : [cx - STAGE, cx + REACH];
+  const { pieces, clock } = tying(mid, cx + d * STEPS, d, top - 23, WINGS[0]), far = REACH + (windy ? AUNT : 0);
+  const [x0, x1] = d > 0 ? [cx - far, cx + STAGE] : [cx - STAGE, cx + far];
 
   // ---- who is where: every act has a stretch of the garden to itself, in a different order each time
-  const sides = [{ a: 1, b: x0, acts: [] as Act[] }, { a: x1, b: w - 1, acts: [] as Act[] }];
+  const sides = [{ a: 1, b: x0, acts: [] as Act[] }, { a: x1, b: w - 1, acts: [] as Act[] }], lee = sides[d > 0 ? 0 : 1];
   const free = (s: (typeof sides)[number]) => s.b - s.a - s.acts.reduce((n, a) => n + ROOM[a], 0);
   const settle = (what: Act): boolean => { const [side] = sides.filter((s) => free(s) >= ROOM[what]).sort((p, q) => free(q) - free(p)); side?.acts.push(what); return side !== undefined; };
-  const main = shuffled(r, SHOWPIECES), rest = shuffled(r, OTHERS);
-  [main[0], rest[0], main[1], 'flag' as const, rest[1], rest[2], main[2], 'flag' as const, rest[3], main[3], rest[4], main[4], rest[5]].forEach(settle);
-  for (let x = 640; x < w; x += 260) settle('flag');
+  const planted = free(lee) >= ROOM.banner; // next to the guest it is meant for
+  if (planted) { if (d > 0) lee.b -= ROOM.banner; else lee.a += ROOM.banner; }
+  const tale = shuffled(r, STORY), main = shuffled(r, SHOWPIECES), rest = shuffled(r, OTHERS);
+  [tale[0], main[0], tale[1], rest[0], tale[2], main[1], rest[1], main[2], rest[2], main[3], rest[3]].forEach(settle);
   while (shuffled(r, FILL).filter(settle).length > 0); // then whatever fits, round after round
   const placed: [Act, number][] = [];
   for (const { a, b, acts } of sides) {
-    const twins = (l: Act[]) => l.filter((k, i) => k === l[i + 1] || k === l[i + 2]).length + l.filter((k, i) => k === 'pear' && l[i + 1] === 'bonsai').length * 0.5;
+    const twins = (l: Act[]) => l.filter((k, i) => k === l[i + 1] || k === l[i + 2]).length;
     const order = Array.from({ length: 60 }, () => shuffled(r, acts)).sort((p, q) => twins(p) - twins(q))[0], xs = spread(r, order.map((k) => ROOM[k]), a, b, 0.3);
     order.forEach((k, i) => placed.push([k, xs[i]]));
     if (!acts.length && b - a >= 14) {
@@ -643,24 +990,24 @@ function flowerStrip(w: number, seed: number): Strip {
         : lady(r, { face: 'up' }), Math.round((a + b) / 2) - (small ? 6 : 7), top - (small ? 13 : 16));
     }
   }
-  let flags = Math.floor(r() * 4);
   for (const [what, x] of placed) {
-    if (what === 'flag') pennant(mid, silk, r, x + (flags % 2 ? 3 : 11), flags++);
-    else if (what === 'alone') alone(front, r, x + 1);
-    else if (what === 'gate') gate(mid, front, parts, r, x + 4);
+    if (what === 'gate') gate(mid, front, parts, r, x + 4);
     else if (what === 'cakes') cakes(mid, late, r, x + 4, placed.filter(([k, X]) => k === 'cakes' && X < x).length);
     else if (what === 'barrow') barrow(mid, front, r, x + 2);
     else if (what === 'zither') zither(mid, front, parts, late, r, x + 2);
-    else if (what === 'painter') painter(mid, front, r, x + 2);
-    else if (what === 'pond') pond(mid, front, parts, r, x + 2);
+    else if (what === 'pond') pond(mid, parts, late, r, x + 2);
     else if (what === 'chase') chase(parts, r, x + 1);
     else if (what === 'gather') gather(front, parts, r, x + 3);
     else if (what === 'pear') pear(mid, front, parts, r, x + 2);
     else if (what === 'stroll') stroll(front, r, x + 4);
-    else { bonsai(mid, r, x + 1); hover(parts, r, x + (r() < 0.5 ? 0 : 15), top - 46, pick(r, WINGS)); }
+    else if (what === 'shivers') shivers(front, parts, late, r, x + 2);
+    else if (what === 'birthday') birthday(front, parts, r, x + 2);
   }
+  if (planted) banner(back, front, parts, r, d > 0 ? x0 - ROOM.banner + 4 : x1 + 2, d < 0);
+  if (windy) spilt(front, parts, r, d > 0 ? cx - far + 1 : cx + REACH + 2, d < 0);
   // ---- beds of flowers wherever nothing is
-  for (let x = 4 + Math.floor(r() * 12); x < w - 16; x += 24 + Math.floor(r() * 30)) if (Math.abs(x + 8 - (cx + d * 30)) > 34) bed(back, r, x, 2 + Math.floor(r() * 2));
+  for (let x = 4 + Math.floor(r() * 12); x < w - 16; x += 24 + Math.floor(r() * 30)) if (Math.abs(x + 8 - (cx + d * 30)) > 36
+    && (!windy || Math.abs(x + 8 - (cx - d * (REACH + 22))) > 24)) bed(back, r, x, 2 + Math.floor(r() * 2));
 
   // ---- the paving, with what has blown together on it
   for (let x = 0; x < w; x++) for (let y = 0; y < 9; y++) {
@@ -684,7 +1031,7 @@ function flowerStrip(w: number, seed: number): Strip {
   }
 
   const box = boxOf(w, GARDEN_H, cx - REACH, 0, cx + REACH, top + 1);
-  return { px: back, landmark: cx, box, parts: [...silk, ...parts, ...tree, ...late, ...show] };
+  return { px: back, landmark: cx, box, parts: [...parts, ...tree, ...late, ...(windy ? [aunt(cx, d, clock)] : []), ...winds(cx, d, clock), ...flora(cx, d, clock), ...pieces] };
 }
 
 /* ------------------------------------------------------------ the far garden */
