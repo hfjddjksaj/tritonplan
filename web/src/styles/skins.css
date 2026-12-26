@@ -485,11 +485,6 @@
 }
 
 /* -- the Appearance dialog, and its preview: a small window on the foot of the scene, not to be pressed */
-.skindlg {
-  width: min(400px, calc(100vw - 40px));
-  max-height: calc(100dvh - 40px);
-  overflow-y: auto;
-}
 .skinpreview {
   position: relative;
   height: 170px;

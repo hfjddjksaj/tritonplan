@@ -394,12 +394,6 @@ p {
   border-radius: var(--r-sm);
   transition: border-color 0.14s ease, background 0.14s ease;
 }
-.search__input:focus {
-  outline: none;
-  background: var(--surface);
-  border-color: var(--gold);
-  box-shadow: 0 0 0 3px var(--gold-soft);
-}
 .search__icon {
   position: absolute;
   left: 11px;
@@ -550,7 +544,9 @@ p {
   background: transparent;
   color: var(--text-faint);
 }
-.browse-item__remove:hover {
+.browse-item__remove:hover,
+.course-card__remove:hover,
+.rail__section-action:hover {
   background: var(--conflict-soft);
   color: var(--conflict);
 }
@@ -866,10 +862,6 @@ p {
   border-radius: var(--r-sm);
   background: transparent;
   color: var(--text-faint);
-}
-.course-card__remove:hover {
-  background: var(--conflict-soft);
-  color: var(--conflict);
 }
 
 /* =============================================================== option picker */
@@ -1528,7 +1520,9 @@ p {
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
 }
-.prow__label {
+.prow__label,
+.bookedpop__who,
+.prereqpop__label {
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -1680,7 +1674,8 @@ p {
 .field__input:hover {
   border-color: var(--text-faint);
 }
-.field__input:focus {
+.field__input:focus,
+.search__input:focus {
   outline: none;
   background: var(--surface);
   border-color: var(--gold);
@@ -2325,7 +2320,9 @@ p {
 }
 
 /* "where is this building" popover */
-.mappop__backdrop {
+/* The sign-in card over a page lies on one too: auth.css. */
+.mappop__backdrop,
+.authdlg {
   position: fixed;
   inset: 0;
   z-index: 90;
@@ -2428,13 +2425,6 @@ p {
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
 }
-.bookedpop__who {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--text-muted);
-}
 .bookedpop__code {
   font-size: 13px;
   font-weight: 700;
@@ -2462,13 +2452,6 @@ p {
   background: var(--surface-2);
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
-}
-.prereqpop__label {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--text-muted);
 }
 .prereqpop__opts {
   margin: 6px 0 0;
@@ -2800,10 +2783,6 @@ p {
   font-weight: 600;
   color: var(--text-faint);
   border-radius: var(--r-sm);
-}
-.rail__section-action:hover {
-  background: var(--conflict-soft);
-  color: var(--conflict);
 }
 
 /* toast (share copied) */
@@ -4597,7 +4576,8 @@ button.termsw__cell--placeholder {
 }
 
 /* Save to my plans (on a shared plan's page): which courses, then a new plan or one of theirs to replace. */
-.savedlg {
+.savedlg,
+.skindlg {
   width: min(400px, calc(100vw - 40px));
   max-height: calc(100dvh - 40px);
   overflow-y: auto;

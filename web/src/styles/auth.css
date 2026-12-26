@@ -97,14 +97,9 @@
    until then it is hidden and takes no clicks. Reopened, it shows at once. Above the
    planner's popovers and campus map (95), which may be open when it appears. */
 .authdlg {
-  position: fixed;
-  inset: 0;
   z-index: 96;
-  display: grid;
-  place-items: center;
   padding: 24px 16px;
   overflow-y: auto;
-  background: rgba(11, 31, 58, 0.34);
 }
 .authdlg--delayed {
   animation: authdlg-in 220ms ease-out 900ms both;
