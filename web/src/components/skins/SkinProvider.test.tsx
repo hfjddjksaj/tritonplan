@@ -6,6 +6,12 @@ import { LOCAL_PREFS_KEY, SKIN_SEED_KEY } from '../../lib/skins/local';
 import { createPrefsStore, fixedPrefsStore, type PrefsStore } from '../../lib/skins/store';
 import { LocalSkinProvider, NoSkin, SkinProvider, useSkin, type SkinState } from './SkinProvider';
 
+// Every skin has its drawings by now, so here one of them goes without.
+vi.mock('../../lib/skins/art', async (original) => {
+  const art = await original<typeof import('../../lib/skins/art')>();
+  return { ...art, AVAILABLE: new Set([...art.AVAILABLE].filter((id) => id !== 'halloween')) };
+});
+
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let seen: SkinState | null;
