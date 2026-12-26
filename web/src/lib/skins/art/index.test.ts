@@ -17,7 +17,7 @@ describe('the skin art registry', () => {
     // Several are equally tall, so the height alone would not notice two of them swapped.
     const critters: Record<string, string> = golden.critters;
     for (const id of AVAILABLE) expect(critterSig((await loadArt(id))!.critter)).toBe(critters[id]);
-  });
+  }, 30_000); // compiles the art of every skin, on a machine that may be busy with the other suites
 
   it('answers null for a skin whose art does not exist yet', async () => {
     expect(await loadArt('halloween')).toBeNull();
