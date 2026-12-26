@@ -15,6 +15,10 @@ const ART: Partial<Record<SkinId, () => Promise<SkinArt>>> = {
   'lantern-festival': () => import('./lantern-festival').then((m) => m.art),
   longtaitou: () => import('./longtaitou').then((m) => m.art),
   'flower-festival': () => import('./flower-festival').then((m) => m.art),
+  'april-fools': () => import('./april-fools').then((m) => m.art),
+  'sun-god': () => import('./sun-god').then((m) => m.art),
+  'mothers-day': () => import('./mothers-day').then((m) => m.art),
+  'childrens-day': () => import('./childrens-day').then((m) => m.art),
   christmas: () => import('./christmas').then((m) => m.art),
 };
 
