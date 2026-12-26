@@ -249,13 +249,16 @@ export interface Desk {
   queue: UploadQueue;
   own: OwnUploads;
   form: UploadForm;
-  /** `sent`: with what stands in it now something was just uploaded, so nothing of that is new. */
-  setForm: (form: UploadForm, sent?: boolean) => void;
+  /** `sent`: what something was just uploaded with, so none of that is new. */
+  setForm: (form: UploadForm, sent?: PlacementDraft) => void;
   /** A file is chosen, or something was filled in since the last upload. */
   halfDone: boolean;
 }
 
 const NO_FORM: UploadForm = { kind: 'syllabus', placement: BLANK, syllabus: null, slides: [] };
+
+const isBegun = ({ syllabus, slides, placement }: UploadForm, old: PlacementDraft) =>
+  syllabus !== null || slides.length > 0 || !sameDraft(placement, old);
 
 /** For GalleryApp, which has one for as long as the page is open. */
 export function createDesk() {
@@ -276,11 +279,18 @@ export function createDesk() {
       listeners.add(fn);
       return () => { listeners.delete(fn); };
     },
-    setForm: (form: UploadForm, sent = false) => set(form, sent ? form.placement : now.old),
-    /** From the address of the page. What is there already stays. */
+    setForm: (form: UploadForm, sent = now.old) => set(form, sent),
+    /** From the address of the page. What somebody has begun stays; what is only left from the last upload makes way. */
     fill(course: string) {
       const { form, old } = now;
-      if (!form.placement.course.trim()) set({ ...form, placement: { ...form.placement, course } }, { ...old, course });
+      const { placement } = form;
+      const none = !placement.course.trim();
+      if (isBegun({ ...form, placement: none ? { ...placement, course: old.course } : placement }, old)) {
+        if (none) set({ ...form, placement: { ...placement, course } }, { ...old, course });
+      } else if (placement.course !== course) {
+        const next = { ...BLANK, course, quarter: placement.quarter }; // others teach that one
+        set({ ...form, placement: next }, next);
+      }
     },
     /** Stops and forgets everything, for good: before the page is left with the account. */
     clear() {
@@ -302,7 +312,7 @@ function useWholeDesk() {
 export function useDesk(): Desk {
   const { queue, own, setForm, subscribe, now } = useWholeDesk();
   const { form, old } = useSyncExternalStore(subscribe, now);
-  return { queue, own, form, setForm, halfDone: form.syllabus !== null || form.slides.length > 0 || !sameDraft(form.placement, old) };
+  return { queue, own, form, setForm, halfDone: isBegun(form, old) };
 }
 
 /** For whoever leaves the page with the account. */

@@ -9,8 +9,7 @@ import { Plus, X } from '../icons';
 import { QuarterField } from './QuarterField';
 
 /** So long nobody types before anything is asked. */
-const COURSE_PAUSE_MS = 400;
-const NAME_PAUSE_MS = 200;
+const PAUSE_MS = 400;
 
 /** Whoever shows these in a form of their own gives it `noValidate`: what is wrong stands under each field. */
 export function PlacementFields({ draft, problems, onChange, now }: {
@@ -54,7 +53,7 @@ function useTaught(typed: string): string[] {
     let live = true;
     const timer = setTimeout(() => {
       void aboutCourse(course).then((r) => { if (live && r.ok) setTaught({ course, names: r.body.instructors }); });
-    }, COURSE_PAUSE_MS);
+    }, PAUSE_MS);
     return () => {
       live = false;
       clearTimeout(timer);
@@ -75,7 +74,7 @@ function useNames(typed: string): string[] {
     const ctl = new AbortController();
     const timer = setTimeout(() => {
       void namesLike(wanted, ctl.signal).then((found) => { if (!ctl.signal.aborted) setNames(found); });
-    }, NAME_PAUSE_MS);
+    }, PAUSE_MS);
     return () => {
       ctl.abort();
       clearTimeout(timer);
@@ -101,12 +100,16 @@ function Instructors({ draft, problem, taught, onChange }: {
 
   const isDown = (name: string) => names.some((n) => instructorKey(n) === instructorKey(name));
   const offers = taught.filter((name) => !isDown(name));
-  const found = useNames(typing).filter((name) => !isDown(name));
+  const newest = useNames(typing);
+  /** Those that a press has begun on. They stay under it when others come before it is over. */
+  const [held, setHeld] = useState<string[] | null>(null);
+  const found = held ?? newest.filter((name) => !isDown(name));
   const [open, setOpen] = useState(false);
-  /** The one the arrow keys have led to; -1: what one has typed. */
-  const [at, setAt] = useState(-1);
+  /** The one the arrow keys have led to; null: what one has typed. */
+  const [marked, setMarked] = useState<string | null>(null);
   const listed = open && found.length > 0;
-  const active = listed ? found[at] : undefined;
+  /** Where it is by now. -1: nowhere, or not among them any more. */
+  const at = listed && marked !== null ? found.indexOf(marked) : -1;
   const optionId = (i: number) => `${id}o${i}`;
 
   // On a phone the keyboard is over the lower half of the page. With the box at the top there is room for the names.
@@ -121,11 +124,17 @@ function Instructors({ draft, problem, taught, onChange }: {
   /** Puts a name down. One from the box leaves it empty. */
   function enter(name: string, typed: boolean): boolean {
     const more = withName(names, name);
+    setHeld(null);
     setRefused('problem' in more ? more.problem : null);
     if ('problem' in more) return false;
     onChange({ ...draft, instructors: more.names, typing: typed ? '' : typing });
     setOpen(false);
     return true;
+  }
+
+  function close() {
+    setHeld(null);
+    setOpen(false);
   }
 
   // The button that was pressed goes with its name.
@@ -142,18 +151,18 @@ function Instructors({ draft, problem, taught, onChange }: {
         setOpen(true);
         // Round through the names and the box itself.
         const places = found.length + 1;
-        setAt(((listed ? at + 1 : 0) + (e.key === 'ArrowDown' ? 1 : places - 1)) % places - 1);
+        setMarked(found[(at + 1 + (e.key === 'ArrowDown' ? 1 : places - 1)) % places - 1] ?? null);
         break;
       }
       case 'Enter':
-        if (active === undefined && !typing.trim()) return; // the form's
+        if (at < 0 && !typing.trim()) return; // the form's
         e.preventDefault();
-        enter(active ?? typing, true);
+        enter(found[at] ?? typing, true);
         break;
       case 'Escape':
         if (!listed) return;
         e.stopPropagation(); // it closes the names, and no dialog they are in
-        setOpen(false);
+        close();
     }
   }
 
@@ -192,7 +201,7 @@ function Instructors({ draft, problem, taught, onChange }: {
           aria-expanded={listed}
           aria-controls={listed ? `${id}l` : undefined}
           aria-autocomplete="list"
-          aria-activedescendant={active === undefined ? undefined : optionId(at)}
+          aria-activedescendant={at < 0 ? undefined : optionId(at)}
           aria-invalid={wrong ? true : undefined}
           aria-describedby={wrong && `${id}p`}
           autoComplete="off"
@@ -202,12 +211,13 @@ function Instructors({ draft, problem, taught, onChange }: {
           value={typing}
           onChange={(e) => {
             setRefused(null);
-            setAt(-1);
+            setMarked(null);
+            setHeld(null);
             setOpen(true);
             onChange({ ...draft, typing: e.target.value });
           }}
           onKeyDown={onKeyDown}
-          onBlur={() => setOpen(false)}
+          onBlur={close}
         />
         {listed && (
           <div id={`${id}l`} className="menu gal-who__list" role="listbox" aria-label="Instructors">
@@ -218,6 +228,8 @@ function Instructors({ draft, problem, taught, onChange }: {
                 role="option"
                 aria-selected={i === at}
                 className="menu__row"
+                onPointerDown={() => setHeld(found)}
+                onPointerCancel={() => setHeld(null)} // a finger that scrolls them
                 onMouseDown={(e) => e.preventDefault()} // the box keeps the focus
                 onClick={() => enter(name, true)}
               >

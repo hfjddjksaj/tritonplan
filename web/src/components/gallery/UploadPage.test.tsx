@@ -387,19 +387,168 @@ describe('sending', () => {
     expect(srv.sent[0]).not.toHaveProperty('newCourse');
   });
 
-  it('what is changed while that is being asked is what counts', async () => {
-    let answer!: (r: Response) => void;
-    srv.instead['GET /suggest?course=CSE-12'] = () => new Promise((r) => { answer = r; });
-    await open();
-    await fill('CSE 12');
-    await click('Slides');
-    await chosen(DECKS[0]!);
-    await send();
-    await chosen(DECKS[1]!);
-    await type(field('Course'), 'MATH 20D');
-    await act(async () => answer(json(200, { known: true, instructors: [] })));
-    await settle();
-    expect(srv.sent.map((s) => [s.course, s.title])).toEqual([['MATH 20D', 'Lecture 5'], ['MATH 20D', 'Lecture 6']]);
+  describe('what goes up is what stood there when it was pressed', () => {
+    let answer!: (known: boolean) => Promise<void>;
+    beforeEach(async () => {
+      let resolve!: (r: Response) => void;
+      srv.instead['GET /suggest?course=CSE-12'] = () => new Promise((r) => { resolve = r; });
+      answer = async (known) => {
+        await act(async () => resolve(json(200, { known, instructors: [] })));
+        await settle();
+      };
+      await open();
+      await fill('CSE 12');
+    });
+    const gone = () => srv.sent.map((s) => [s.course, s.kind, s.title ?? s.fileName]);
+
+    it('also when another course and more files are filled in before the answer; those are for the next time', async () => {
+      await click('Slides');
+      await chosen(DECKS[0]!);
+      await send();
+      await chosen(DECKS[1]!);
+      await type(field('Course'), 'MATH 20D');
+      await answer(true);
+      expect(gone()).toEqual([['CSE 12', 'slides', 'Lecture 5']]);
+      expect(titles()).toEqual(['Lecture 6']);
+      expect(desk.form.placement).toEqual({ ...PLACE, typing: '' });
+      expect(desk.halfDone).toBe(true);
+      expect(problems()).toEqual([]);
+      await send();
+      expect(gone().slice(1)).toEqual([['MATH 20D', 'slides', 'Lecture 6']]);
+      expect(desk.halfDone).toBe(false);
+    });
+
+    it('also when the other tab is opened before the answer', async () => {
+      await click('Slides');
+      await chosen(...DECKS);
+      await click('Syllabus');
+      await chosen(file('syllabus.pdf'));
+      await send();
+      await click('Slides');
+      await answer(true);
+      expect(gone()).toEqual([['CSE 12', 'syllabus', 'syllabus.pdf']]);
+      expect(titles()).toEqual(['Lecture 5', 'Lecture 6', 'Lecture 7 final']);
+      expect(desk.form.syllabus).toBeNull();
+    });
+
+    it('also when a file is taken away, a title is written or another syllabus is chosen before the answer', async () => {
+      await click('Slides');
+      await chosen(DECKS[0]!, DECKS[1]!);
+      await send();
+      await click('Remove lec06.pptx');
+      await type(field('Title of file 1'), 'Lecture 5: Trees');
+      await chosen(DECKS[2]!);
+      await click('Syllabus');
+      await chosen(file('syllabus.pdf'));
+      await answer(true);
+      expect(gone()).toEqual([['CSE 12', 'slides', 'Lecture 5'], ['CSE 12', 'slides', 'Lecture 6']]);
+      expect(picked()).toHaveLength(1);
+      await click('Slides');
+      expect(titles()).toEqual(['Lecture 7 final']);
+    });
+
+    it('a new syllabus in the place of the one that goes stays', async () => {
+      await chosen(file('old.pdf'));
+      await send();
+      await chosen(file('new.pdf'));
+      await answer(true);
+      expect(gone()).toEqual([['CSE 12', 'syllabus', 'old.pdf']]);
+      expect(picked()).toEqual(['new.pdf, 6.2 MB']);
+    });
+
+    it('names that are entered before the answer are for the next time too', async () => {
+      await chosen(file('syllabus.pdf'));
+      await send();
+      await type(field('Instructor'), 'Leo Porter');
+      await answer(true);
+      expect(srv.sent).toMatchObject([{ instructors: ['Dana Whitfield'] }]);
+      expect(desk.form.placement).toEqual({ course: 'CSE 12', quarter: 'WI27', instructors: [], typing: 'Leo Porter' });
+      expect(desk.halfDone).toBe(true);
+    });
+
+    it('once, however often it is pressed', async () => {
+      await chosen(file('syllabus.pdf'));
+      await send();
+      await chosen(file('other.pdf'));
+      await send();
+      await send();
+      await answer(true);
+      expect(gone()).toEqual([['CSE 12', 'syllabus', 'syllabus.pdf']]);
+      expect(picked()).toEqual(['other.pdf, 6.2 MB']);
+      expect(go().hasAttribute('aria-busy')).toBe(false);
+    });
+
+    it('and a double click is one press', async () => {
+      await chosen(file('syllabus.pdf'));
+      await answerNow();
+      for (const detail of [1, 2]) {
+        await act(async () => { go().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail })); });
+        await settle();
+      }
+      expect(srv.sent).toHaveLength(1);
+      expect(problems()).toEqual([]);
+    });
+    const answerNow = async () => { srv.instead['GET /suggest?course=CSE-12'] = () => json(200, { known: true, instructors: [] }); };
+
+    it('the question is about that course, and its Yes sends that', async () => {
+      await chosen(file('syllabus.pdf'));
+      await send();
+      await type(field('Course'), 'MATH 20D');
+      await click('Slides');
+      await chosen(DECKS[0]!);
+      await answer(false);
+      expect(dialog()!.textContent).toContain('Is CSE 12 right?');
+      await click('Yes, upload');
+      expect(srv.sent).toMatchObject([{ course: 'CSE 12', kind: 'syllabus', newCourse: true }]);
+      expect(srv.sent).toHaveLength(1);
+      expect(field('Course').value).toBe('MATH 20D');
+      expect(titles()).toEqual(['Lecture 5']);
+    });
+
+    it('Change it gives nothing up', async () => {
+      await chosen(file('syllabus.pdf'));
+      await send();
+      await type(field('Course'), 'CSE 120');
+      await answer(false);
+      await click('Change it');
+      expect(srv.sent).toEqual([]);
+      expect(document.activeElement).toBe(field('Course'));
+      expect(desk.form).toMatchObject({ placement: { course: 'CSE 120', quarter: 'WI27', typing: 'Whitfield, Dana' }, syllabus: { name: 'syllabus.pdf' } });
+    });
+
+    it('the question comes over no other dialog: the press is given up then', async () => {
+      await chosen(file('syllabus.pdf'));
+      await send();
+      await click('Account');
+      await click('Change password');
+      await answer(false);
+      expect([...document.body.querySelectorAll('[role="dialog"]')].map((d) => d.getAttribute('aria-label'))).toEqual(['Change password']);
+      await click('Close');
+      expect(dialog()).toBeNull();
+      expect(go().hasAttribute('aria-busy')).toBe(false);
+      expect(srv.sent).toEqual([]);
+      expect(picked()).toHaveLength(1);
+      await send();
+      expect(dialog()!.getAttribute('aria-label')).toBe('Is CSE 12 right?');
+    });
+
+    it('nor over the quarters', async () => {
+      await chosen(file('syllabus.pdf'));
+      await send();
+      await act(async () => container.querySelector<HTMLButtonElement>('.msel')!.click());
+      await answer(false);
+      expect([...document.body.querySelectorAll('[role="dialog"]')].map((d) => d.getAttribute('aria-label'))).toEqual(['Quarter']);
+    });
+
+    it('the focus is not lost with the title one was at', async () => {
+      await click('Slides');
+      await chosen(DECKS[0]!);
+      await send();
+      act(() => field('Title of file 1').focus());
+      await answer(true);
+      expect(titles()).toEqual([]);
+      expect(document.activeElement).toBe(go());
+    });
   });
 
   it('gone from the page before the answer, nothing is sent behind one’s back', async () => {
@@ -456,6 +605,59 @@ describe('what is filled in', () => {
     expect(field('Instructor').value).toBe('Whitfield, Dana');
     expect(titles()).toEqual(['Lecture 5', 'Lecture 6: Trees', 'Lecture 7 final']);
     expect(problems()).toEqual([]);
+  });
+
+  describe('the course of the page one comes from', () => {
+    /** To the page of a course, and from there to the upload. */
+    const from = async (course: string) => {
+      act(() => { window.history.pushState(null, '', `/gallery/${course}/FA26`); window.dispatchEvent(new PopStateEvent('popstate')); });
+      await settle();
+      await click('Upload');
+    };
+    const sendOne = async () => {
+      await open();
+      await fill();
+      await chosen(file('syllabus.pdf'));
+      await send();
+    };
+
+    it('takes the place of one that only stayed from the last upload; its instructors go, the quarter stays', async () => {
+      await sendOne();
+      await from('CSE-12');
+      expect(desk.form.placement).toEqual({ course: 'CSE 12', quarter: 'WI27', instructors: [], typing: '' });
+      expect(desk.halfDone).toBe(false);
+      await from('BILD-3'); // and of one that only came from such a page
+      expect(desk.form.placement).toEqual({ course: 'BILD 3', quarter: 'WI27', instructors: [], typing: '' });
+    });
+
+    it('changes nothing where it is the same one', async () => {
+      await sendOne();
+      await from('MATH-20D');
+      expect(desk.form.placement).toEqual({ ...PLACE, typing: '' });
+    });
+
+    it('leaves what somebody has begun: a file, a name, or a course of their own', async () => {
+      await sendOne();
+      await chosen(file('next.pdf'));
+      await from('CSE-12');
+      expect(field('Course').value).toBe('MATH 20D');
+      await click('Remove next.pdf');
+      await type(field('Instructor'), 'L');
+      await from('CSE-12');
+      expect(field('Course').value).toBe('MATH 20D');
+      await type(field('Instructor'), '');
+      await type(field('Course'), 'PHYS 2A');
+      await from('CSE-12');
+      expect(field('Course').value).toBe('PHYS 2A');
+      expect(desk.form.placement.instructors).toEqual(['Dana Whitfield']);
+    });
+
+    it('a course that was taken out is nothing begun', async () => {
+      await sendOne();
+      await type(field('Course'), '');
+      await from('CSE-12');
+      expect(desk.form.placement).toEqual({ course: 'CSE 12', quarter: 'WI27', instructors: [], typing: '' });
+    });
   });
 
   it('counts as half done from the first letter or file, and holds nobody up', async () => {

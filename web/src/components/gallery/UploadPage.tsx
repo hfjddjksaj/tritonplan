@@ -1,7 +1,7 @@
 /** Adding a syllabus or slides, and what became of those one has added. Side by side, or on a phone a page each. */
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
 import { flushSync } from 'react-dom';
-import type { GalleryKind, GalleryPlacement } from '@triton/shared';
+import { normalizeCourse, type GalleryKind, type GalleryPlacement } from '@triton/shared';
 import type { Failed } from '../../lib/gallery/answers';
 import { failedText, NO_FILE, pageTitle } from '../../lib/gallery/copy';
 import { readTitle } from '../../lib/gallery/file-check';
@@ -114,6 +114,8 @@ function ToOwnUploads() {
 const KINDS: [GalleryKind, string, JSX.Element][] = [['syllabus', 'Syllabus', <Page size={15} />], ['slides', 'Slides', <Slide size={16} />]];
 
 interface Ready { files: { placement: GalleryPlacement; file: File }[]; course: string }
+/** What stood in the form when the button was pressed. That is what goes up, whatever is changed until it does. */
+interface Pressed extends Ready { form: UploadForm }
 
 /** What is ready to be sent of what is on screen, or what is missing in it. */
 function readForm({ kind, placement, syllabus, slides }: UploadForm): Ready | { problems: PlacementProblems & { file?: string; titles: (string | undefined)[] } } {
@@ -152,17 +154,22 @@ function Form({ phone, onSent }: { phone: boolean; onSent: () => void }) {
     if (tries) el.current!.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
   }, [tries]);
 
-  /** How often something was sent: the place for the files begins anew each time. */
   const [sent, setSent] = useState(0);
+  // The focus is not lost with the title it was at.
+  useEffect(() => {
+    if (sent && document.activeElement === document.body) el.current!.querySelector<HTMLElement>('.gal-form__go')!.focus();
+  }, [sent]);
+  /** The place for the files begins anew with each of these: nobody has been at it since the press. */
+  const [round, setRound] = useState(0);
 
   const [asking, setAsking] = useState(false);
   const [failed, setFailed] = useState<Failed | null>(null);
-  /** The course that nobody has had and that they are asked about. */
-  const [doubt, setDoubt] = useState<string | null>(null);
+  /** What is ready to go under a course that nobody has had, once they have said that it is right. */
+  const [doubt, setDoubt] = useState<Pressed | null>(null);
   /** Those they have said yes to. */
   const [sure, setSure] = useState<string[]>([]);
 
-  // The answer about the course meets the form as it is then.
+  // What is sent is taken out of the form as it is by then.
   const now = useRef(form);
   now.current = form;
   const here = useRef(true);
@@ -173,31 +180,41 @@ function Form({ phone, onSent }: { phone: boolean; onSent: () => void }) {
 
   async function press(): Promise<void> {
     setFailed(null);
-    const ready = readForm(now.current);
+    const ready = readForm(form);
     if ('problems' in ready) return setTries((n) => n + 1);
     if (!access) return expired();
-    if (sure.includes(ready.course)) return send(ready, true);
+    const pressed = { ...ready, form };
+    if (sure.includes(ready.course)) return send(pressed, true);
     setAsking(true);
     const r = await aboutCourse(ready.course);
     if (!here.current) return;
     setAsking(false);
     if (!r.ok) return isShut(r) ? expired() : setFailed(r);
-    const after = readForm(now.current);
-    if ('problems' in after || after.course !== ready.course) return press();
-    if (r.body.known) send(after, false);
-    else setDoubt(after.course);
+    if (r.body.known) send(pressed, false);
+    // Another dialog opened meanwhile, or the quarters, is what they are at now. The next press has its answer at once.
+    else if (!document.querySelector('[role="dialog"]')) setDoubt(pressed);
   }
 
-  function send({ course, files }: Ready, newCourse: boolean) {
+  /** Whatever was filled in since the press stays in the form. */
+  function send({ course, files, form: then }: Pressed, newCourse: boolean) {
     const { quarter, instructors } = files[0]!.placement;
     queue.add(files.map((f) => ({ ...f, newCourse })));
+    const { placement: is, syllabus, slides, ...rest } = now.current;
+    const sameNames = is.typing === then.placement.typing && is.instructors.join() === then.placement.instructors.join();
     setForm({
-      ...now.current,
-      placement: { course, quarter, instructors, typing: '' },
-      ...(kind === 'slides' ? { slides: [] } : { syllabus: null }),
-    }, true);
+      ...rest,
+      placement: {
+        course: normalizeCourse(is.course) === course ? course : is.course,
+        quarter: is.quarter,
+        ...(sameNames ? { instructors, typing: '' } : { instructors: is.instructors, typing: is.typing }),
+      },
+      ...(then.kind === 'slides'
+        ? { syllabus, slides: slides.filter((s) => !files.some((f) => f.file === s.file)) }
+        : { syllabus: syllabus === then.syllabus ? null : syllabus, slides }),
+    }, { course, quarter, instructors, typing: '' });
     setTries(0);
     setSent((n) => n + 1);
+    if (rest.kind === then.kind && slides === then.slides && syllabus === then.syllabus) setRound((n) => n + 1);
     onSent();
   }
 
@@ -239,7 +256,7 @@ function Form({ phone, onSent }: { phone: boolean; onSent: () => void }) {
         </div>
         <div className="gal-form__fields" role="tabpanel" aria-labelledby={`gal-tab-${kind}`}>
           <PlacementFields draft={placement} problems={problems} now={new Date()} onChange={(d) => setForm({ ...form, placement: d })} />
-          <FilesField key={`${kind}${sent}`} phone={phone} problem={problems.file} titleProblems={problems.titles} />
+          <FilesField key={`${kind}${round}`} phone={phone} problem={problems.file} titleProblems={problems.titles} />
           <div className="gal-notes">
             <p className="gal-notes__title">Before you upload</p>
             <ul>
@@ -251,15 +268,20 @@ function Form({ phone, onSent }: { phone: boolean; onSent: () => void }) {
             <a className="tlink" href="/privacy.html#gallery" target="_blank" rel="noopener noreferrer">How we handle files</a>
           </div>
           {failed && <Message tone="error">{failedText(failed)}</Message>}
-          <button type="submit" className="btn btn--primary gal-form__go" aria-busy={asking || undefined}>
+          <button
+            type="submit"
+            className="btn btn--primary gal-form__go"
+            aria-busy={asking || undefined}
+            onClick={(e) => { if (e.detail > 1) e.preventDefault(); }} // a double click is one press
+          >
             {kind === 'syllabus' ? 'Upload the syllabus' : n ? `Upload ${n} ${pluralize(n, 'file')}` : 'Upload slides'}
           </button>
         </div>
       </form>
       {doubt && access && (
         <Dialog
-          label={`Is ${doubt} right?`}
-          title={`Is ${doubt} right?`}
+          label={`Is ${doubt.course} right?`}
+          title={`Is ${doubt.course} right?`}
           meta="We haven't seen this course before. Files go under exactly this code."
           onClose={() => setDoubt(null)}
         >
@@ -268,10 +290,9 @@ function Form({ phone, onSent }: { phone: boolean; onSent: () => void }) {
               type="button"
               className="btn btn--primary"
               onClick={() => {
-                setSure([...sure, doubt]);
+                setSure([...sure, doubt.course]);
                 setDoubt(null);
-                const ready = readForm(now.current);
-                if (!('problems' in ready)) send(ready, true);
+                send(doubt, true);
               }}
             >
               Yes, upload

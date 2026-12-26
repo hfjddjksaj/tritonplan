@@ -191,6 +191,87 @@ describe('who taught it', () => {
     expect(draft.instructors).toEqual(['Leo Porter']);
   });
 
+  it('names are asked for once nobody has typed for 0.4 s', async () => {
+    render();
+    type(who(), 'le');
+    await pause(0.39);
+    expect(asked).toEqual([]);
+    type(who(), 'leo');
+    await pause(0.39);
+    expect(asked).toEqual([]);
+    await pause(0.02);
+    expect(asked).toEqual(['/instructors?q=leo']);
+  });
+
+  describe('when other names come while one is at them', () => {
+    let answer!: (names: string[]) => Promise<void>;
+    beforeEach(async () => {
+      answers['/instructors?q=le'] = () => json(200, ['Lea Brandt', 'Leo Porter']);
+      answers['/instructors?q=leo'] = () => new Promise((r) => {
+        answer = async (names) => {
+          r(json(200, names));
+          await pause(0);
+        };
+      });
+      render();
+      type(who(), 'le');
+      await pause(1);
+      type(who(), 'leo');
+      await pause(1);
+      expect(offered()).toEqual(['Lea Brandt', 'Leo Porter']);
+    });
+    const marked = () => {
+      const id = who().getAttribute('aria-activedescendant');
+      expect([...document.body.querySelectorAll('[aria-selected="true"]')].map((o) => o.id)).toEqual(id === null ? [] : [id]);
+      return id === null ? null : document.getElementById(id)!.textContent;
+    };
+
+    it('the arrow keys have led to a name, not to a place in the list', async () => {
+      press('ArrowUp');
+      expect(marked()).toBe('Leo Porter');
+      await answer(['Leo Porter', 'Leon Fischer']);
+      expect(marked()).toBe('Leo Porter');
+      press('ArrowDown');
+      expect(marked()).toBe('Leon Fischer'); // on from where it is now
+      press('ArrowUp');
+      press('Enter');
+      expect(draft).toMatchObject({ instructors: ['Leo Porter'], typing: '' });
+    });
+
+    it('a name that is not among them is not marked any more, and Enter enters what was typed', async () => {
+      press('ArrowDown');
+      expect(marked()).toBe('Lea Brandt');
+      await answer(['Leon Fischer', 'Leo Porter']);
+      expect(marked()).toBeNull();
+      press('Enter');
+      expect(draft).toMatchObject({ instructors: ['leo'], typing: '' });
+    });
+
+    it('those under the pointer stay until it is lifted', async () => {
+      const option = (name: string) => [...document.body.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent === name)!;
+      const point = (type: string) => act(() => { option('Lea Brandt').dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true })); });
+      point('pointerdown');
+      await answer(['Leon Fischer', 'Leo Porter']);
+      expect(offered()).toEqual(['Lea Brandt', 'Leo Porter']);
+      act(() => option('Lea Brandt').click());
+      expect(draft).toMatchObject({ instructors: ['Lea Brandt'], typing: '' });
+    });
+
+    it('and no longer than that: scrolling through them, or typing on, is no press', async () => {
+      const first = () => document.body.querySelector<HTMLElement>('[role="option"]')!;
+      const point = (type: string) => act(() => { first().dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true })); });
+      point('pointerdown');
+      await answer(['Leon Fischer', 'Leo Porter']);
+      point('pointercancel');
+      expect(offered()).toEqual(['Leon Fischer', 'Leo Porter']);
+      point('pointerdown');
+      answers['/instructors?q=leon'] = () => json(200, ['Leona Brandt']);
+      type(who(), 'leon');
+      await pause(1);
+      expect(offered()).toEqual(['Leona Brandt']);
+    });
+  });
+
   it('an answer to what was typed before is ignored', async () => {
     let answer!: (r: Response) => void;
     answers['/instructors?q=le'] = () => new Promise((r) => { answer = r; });
