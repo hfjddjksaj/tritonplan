@@ -78,7 +78,7 @@ export function startReview(held: HeldFile[], reportsTotal = 2) {
     const more = srv.also.shift();
     if (!file && action === 'remove' && srv.ended.some((f) => f.id === id)) {
       srv.ended = srv.ended.filter((f) => f.id !== id);
-      return json(200, { state: null, ...more });
+      return json(200, { state: null, alsoBlocked: [], ...more }); // as the server answers for one that was taken down
     }
     if (!file) return json(404, { error: 'not_found' });
     if (action === 'move') {

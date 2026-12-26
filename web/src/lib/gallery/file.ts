@@ -63,17 +63,14 @@ export function useFile(id: string): {
     if (old) forget(path);
   }, [old, path]);
   const checking = file?.state === 'checking';
-  const lastFailure = useRef(failed);
-  lastFailure.current = failed;
   useEffect(() => {
     if (!checking) return;
     let timer: ReturnType<typeof setTimeout>;
     let apart = CHECKING_MS;
     const wait = () => {
-      const failure = lastFailure.current;
-      apart = failure ? Math.min(apart * 2, SLOWEST_MS) : CHECKING_MS;
+      apart = failed ? Math.min(apart * 2, SLOWEST_MS) : CHECKING_MS;
       // A refusal for too many requests says for how long.
-      const ms = failure?.status === 429 ? Math.max(apart, (failure.retryAfter ?? 0) * 1000) : apart;
+      const ms = failed?.status === 429 ? Math.max(apart, (failed.retryAfter ?? 0) * 1000) : apart;
       timer = setTimeout(() => {
         if (document.visibilityState !== 'hidden') again();
         wait();

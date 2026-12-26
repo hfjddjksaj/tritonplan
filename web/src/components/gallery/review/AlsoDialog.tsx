@@ -29,8 +29,8 @@ export function AlsoDialog({ action, kind, files, explicit, onChanged, onClose }
   explicit: boolean;
   /** One of them is no longer what it was. */
   onChanged: () => void;
-  /** Left alone, or none left. */
-  onClose: () => void;
+  /** Left alone, or none left: those that have not been done. */
+  onClose: (left?: Elsewhere[]) => void;
 }): JSX.Element {
   const { say, expired } = useSession();
   const { title, button, look = '' } = WORDS[action]!;
@@ -41,7 +41,7 @@ export function AlsoDialog({ action, kind, files, explicit, onChanged, onClose }
   const locked = useLock(ROW_LOCK_MS, these);
   // Closed by the second half of a double click, it would not come again, and nobody would know of the copies.
   const tooSoon = useLock(DIALOG_LOCK_MS, these);
-  const close = () => { if (!tooSoon) onClose(); };
+  const close = () => { if (!tooSoon) onClose(left); };
   const busy = useRef(false);
   const done = useRef<string[]>([]);
   const list = useRef<HTMLUListElement>(null);
@@ -66,12 +66,17 @@ export function AlsoDialog({ action, kind, files, explicit, onChanged, onClose }
     const changed = !r.ok && (r.status === 404 || r.status === 409);
     if (!r.ok && !changed) return open.current ? setError(failedText(r)) : say(failedText(r));
     onChanged();
-    say(r.ok ? whatHappened(action, r.body as Did) : CHANGED, r.ok);
-    if (!open.current) return;
+    const line = r.ok ? whatHappened(action, r.body as Did) : CHANGED;
+    if (!open.current) return say(line, r.ok);
     done.current.push(file.id);
     const found = r.ok ? elsewhereOf(r.body as Did) : [];
     const all = [...left, ...found.filter((f) => !left.some((l) => l.id === f.id))].filter((f) => !done.current.includes(f.id));
-    if (!all.length) return onClose();
+    // While there are rows the dialog says how it stands, and a line at the foot would lie over its button.
+    if (!all.length) {
+      say(line, r.ok);
+      return onClose([]);
+    }
+    if (!r.ok) setError(line);
     list.current!.focus(); // the button goes, and the next one is not to be pressed by the same key
     setLeft(all);
   }

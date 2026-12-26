@@ -133,7 +133,7 @@ describe('what has become of it', () => {
 
   it('does not promise that it may come back while a copy of it keeps it out', () => {
     const copy = { id: 'b', course: 'MATH 20D', quarter: 'FA26', kind: 'slides' as const, title: 'Lecture 2', instructors: [] };
-    expect(whatHappened('remove', { state: null, alsoBlocked: [copy] })).toBe('Removed.');
+    expect(whatHappened('remove', { state: null, alsoBlocked: [copy] })).toBe('Allowed here. The same document is still taken down elsewhere.');
   });
 });
 

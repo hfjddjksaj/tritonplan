@@ -4,12 +4,12 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { quarterLabel } from '@triton/shared';
-import { forget, useAnswer } from '../../../lib/gallery/answers';
+import { forget, useAnswer, type Failed } from '../../../lib/gallery/answers';
 import { failedText, FILE_GONE, fileName, fileTitle, pageTitle } from '../../../lib/gallery/copy';
 import { useFile, type FileView } from '../../../lib/gallery/file';
 import { GalleryLink, go, PageHeading, useTitle } from '../../../lib/gallery/nav';
 import {
-  ownerPost, QUEUE, reportsByFile, whyHeld, type HeldFile, type ListedState, type OwnerAction, type OwnerQueue,
+  ownerPost, QUEUE, reportsByFile, whatHappened, whyHeld, type HeldFile, type ListedState, type OwnerAction, type OwnerQueue,
 } from '../../../lib/gallery/owner';
 import type { ReviewTab } from '../../../lib/gallery/routes';
 import { pluralize } from '../../../lib/format';
@@ -144,6 +144,8 @@ export default function ReviewPage({ tab, id, phone }: { tab: ReviewTab; id: str
           id={id}
           phone={phone}
           queue={queue}
+          queueFailed={refused === 401 || refused === 403 ? null : failed}
+          askQueue={again}
           onDecided={() => goOn([id])}
         />
       ) : !phone && (
@@ -204,11 +206,14 @@ const about = ({ course, kind, quarter, instructors, pages }: FileView) =>
   [`${course} ${kind}`, quarterLabel(quarter), ...instructors, pages > 0 && `${pages} ${pluralize(pages, 'page')}`].filter(Boolean).join(', ');
 
 /** An open file. Another one is another pane: nothing done with this one, or allowed for it, goes over. */
-function Pane({ tab, id, phone, queue, onDecided }: {
+function Pane({ tab, id, phone, queue, queueFailed, askQueue, onDecided }: {
   tab: ReviewTab;
   id: string;
   phone: boolean;
   queue: OwnerQueue | null;
+  /** Why there is no newer one. */
+  queueFailed: Failed | null;
+  askQueue: () => void;
   /** It waits no longer. */
   onDecided: () => void;
 }) {
@@ -231,8 +236,25 @@ function Pane({ tab, id, phone, queue, onDecided }: {
   const gone = opened.gone && !ended.file;
   /** It is gone, and whether it was ended is not known yet. */
   const looking = gone && tab !== 'held' && !ended.settled;
+  /** Why there is no file to show, where it is not simply gone. */
+  const problem = failed ?? (gone ? ended.failed : null);
   const none = gone || failed !== null;
   const deleted = view?.state === 'blocked' || view?.state === 'refused';
+  /** What became of it, where an allowance has left nothing of it. */
+  const [allowed, setAllowed] = useState<string | null>(null);
+  // A reported file that cannot be opened: it may have been removed elsewhere, and its reports with it. If they are still
+  // there, as of one whose pages are lost, they are to be read and closed all the same.
+  const reportedStill = tab === 'reports' && gone && !looking && !!queue?.reports.some((r) => r.fileId === id);
+  useEffect(() => {
+    if (reportedStill) forget(QUEUE);
+  }, [reportedStill]);
+  const notes = (of: string) => {
+    if (tab !== 'reports') return null;
+    if (queue) return <ReportNotes id={of} queue={queue} onDone={onDecided} />;
+    // On a computer the list at the left says it.
+    return phone && queueFailed && <div className="gal-why gal-quiet"><Away failed={queueFailed} again={askQueue} /></div>;
+  };
+  const pill = view?.state && view.state !== 'held' && <StatePill state={view.state} />;
   return (
     <main className="gal-view" aria-busy={looking || (!file && !deleted && !none)}>
       {(phone || !none) && (
@@ -246,13 +268,15 @@ function Pane({ tab, id, phone, queue, onDecided }: {
             <>
               <div className="gal-bar__what">
                 <PageHeading atOnce className="gal-bar__title">{fileName(view)}</PageHeading>
-                <p className="gal-bar__meta">{about(view)}</p>
+                {/* A phone's bar has no room for it beside the name. */}
+                <p className="gal-bar__meta">{phone && pill}{about(view)}</p>
               </div>
-              {view.state && view.state !== 'held' && <StatePill state={view.state} />}
+              {!phone && pill}
               <OwnerActions
                 owned={owned}
                 whatToDo={whatToDo}
-                onDone={(action) => {
+                onDone={(action, did) => {
+                  if (view.state === 'blocked' && did.state === null) setAllowed(whatHappened(action, did));
                   if (tab === 'held' ? view.state === 'held' && action !== 'move' : tab === 'reports' && ANSWERS_REPORTS.includes(action)) {
                     onDecided();
                   }
@@ -263,16 +287,19 @@ function Pane({ tab, id, phone, queue, onDecided }: {
         </div>
       )}
       {looking ? null : none ? (
-        <Card title={failed ? failedText(failed) : FILE_GONE} ready={!failed}>
-          {failed
-            ? <button type="button" className="btn" onClick={again}>Try again</button>
-            : <GalleryLink to={review(tab)} className="btn">{TABS.find(([to]) => to === tab)![2]}</GalleryLink>}
-        </Card>
+        <>
+          <Card title={problem ? failedText(problem) : allowed ?? FILE_GONE} ready={!problem}>
+            {problem
+              ? <button type="button" className="btn" onClick={failed ? again : ended.again}>Try again</button>
+              : <GalleryLink to={review(tab)} className="btn">{TABS.find(([to]) => to === tab)![2]}</GalleryLink>}
+          </Card>
+          {(reportedStill || !queue) && notes(id)}
+        </>
       ) : owned && view && (
         <>
           {/* The button goes. */}
           <WhyHeld owned={owned} onShow={() => jump.current?.(1)} onWhatToDo={() => whatToDo.current!()} />
-          {tab === 'reports' && queue && <ReportNotes id={view.id} queue={queue} onDone={onDecided} />}
+          {notes(view.id)}
           {deleted
             ? <p className="gal-why gal-quiet">Its pages are deleted.</p>
             : file && <Pages file={view} withheld={owned.withheld} jump={jump} onStopped={onStopped} />}

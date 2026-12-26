@@ -4,7 +4,7 @@
  * again, what has become of the file is said, and then come its copies elsewhere.
  */
 import {
-  useEffect, useId, useImperativeHandle, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type Ref,
+  useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type Ref,
 } from 'react';
 import { createPortal } from 'react-dom';
 import type { GalleryPlacement } from '@triton/shared';
@@ -16,7 +16,7 @@ import { failedText, fileName, REFUSED } from '../../../lib/gallery/copy';
 import type { FileView } from '../../../lib/gallery/file';
 import {
   asksFirst, buttonsFor, CHANGED, filesIn, gist, ownerPost, pressable, QUEUE, stillElsewhere, UNLISTED, wentAsAsked, whatHappened,
-  type Did, type OwnerAction, type OwnerQueue,
+  type Did, type Elsewhere, type OwnerAction, type OwnerQueue,
 } from '../../../lib/gallery/owner';
 import { Dots } from '../icons';
 import { useSession } from '../session';
@@ -90,6 +90,15 @@ function Actions({ owned: { file, held, unlisted, explicit, seen, locked }, what
       if (!busy.current) letGo.current();
     };
   }, []);
+  const box = useRef<HTMLDivElement>(null);
+  /** A decision has been taken here: the button that was pressed may go when the file's new state comes. */
+  const decided = useRef(false);
+  // Where it has, the focus goes to the name of the file, from where the keys scroll its pages.
+  useLayoutEffect(() => {
+    if (decided.current && document.activeElement === document.body) {
+      box.current!.closest('.gal-bar')?.querySelector('h1')?.focus({ preventScroll: true });
+    }
+  }, [file.state]);
   useImperativeHandle(whatToDo, () => () => setOpen({ kind: 'minors' }), []);
 
   function show(next: Open | null) {
@@ -168,10 +177,13 @@ function Actions({ owned: { file, held, unlisted, explicit, seen, locked }, what
     const line = whatHappened(action, did);
     if (!still) {
       letGo.current();
-      return tell(copies.length ? `${line} ${stillElsewhere(action, file.kind, copies.length).fact}` : line, wentAsAsked(action, did));
+      const fact = copies.length ? stillElsewhere(action, file.kind, copies.length).fact : '';
+      // Of an allowance the fact says all that the line does.
+      return tell(fact ? (action === 'remove' ? fact : `${line} ${fact}`) : line, wentAsAsked(action, did));
     }
-    // Of these two the dialog with the copies says what was done, and the line would lie over its buttons on a phone.
-    if (!copies.length || (action !== 'hide' && action !== 'block')) tell(line, wentAsAsked(action, did));
+    // The dialog with the copies says what was done, and the line would lie over its buttons on a phone.
+    if (!copies.length) tell(line, wentAsAsked(action, did));
+    decided.current = true;
     const done = { action, did };
     setOver(done);
     // There the report comes next. The copies come after it is closed.
@@ -188,6 +200,9 @@ function Actions({ owned: { file, held, unlisted, explicit, seen, locked }, what
     setTimeout(letGo.current);
   }
   const close = () => (over ? goOn(over) : show(null));
+  /** Those of the copies that were left say what has become of the document. */
+  const closeAlso = (left?: Elsewhere[]) =>
+    goOn(left && over!.did.alsoBlocked ? { ...over!, did: { ...over!.did, alsoBlocked: left } } : over!);
 
   function press(action: OwnerAction) {
     if (action === 'move') show({ kind: 'move' });
@@ -238,7 +253,7 @@ function Actions({ owned: { file, held, unlisted, explicit, seen, locked }, what
         );
       case 'also':
         return over && (
-          <AlsoDialog action={over.action} kind={file.kind} files={elsewhereOf(over.did)} explicit={explicit} onChanged={askAgain} onClose={close} />
+          <AlsoDialog action={over.action} kind={file.kind} files={elsewhereOf(over.did)} explicit={explicit} onChanged={askAgain} onClose={closeAlso} />
         );
       default:
         return null;
@@ -247,7 +262,7 @@ function Actions({ owned: { file, held, unlisted, explicit, seen, locked }, what
 
   return (
     <>
-      <div className="gal-acts">{!phone && buttons}{menu}</div>
+      <div ref={box} className="gal-acts">{!phone && buttons}{menu}</div>
       {phone && buttons.length > 0 && <div className="gal-foot" data-buttons={buttons.length}>{buttons}</div>}
       {dialog()}
     </>

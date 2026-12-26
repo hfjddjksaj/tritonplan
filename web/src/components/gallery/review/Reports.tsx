@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useLock } from '../../../hooks/useLock';
 import { ask, forget } from '../../../lib/gallery/answers';
 import { failedText, monthDay } from '../../../lib/gallery/copy';
-import { ownerPost, pressable, QUEUE, type OpenReport, type OwnerQueue, type reportsByFile } from '../../../lib/gallery/owner';
+import { ownerPost, pressable, QUEUE, reportsByFile, type OpenReport, type OwnerQueue } from '../../../lib/gallery/owner';
 import { useSession } from '../session';
 import { FileRow } from './FileRow';
 
@@ -43,7 +43,7 @@ export function ReportNotes({ id, queue, onDone }: {
   onDone: () => void;
 }): JSX.Element {
   const { say, expired, refresh } = useSession();
-  const mine = queue.reports.filter((r) => r.fileId === id).sort((a, b) => b.sentOn.localeCompare(a.sentOn));
+  const mine = reportsByFile(queue.reports).find((of) => of.fileId === id)?.reports ?? [];
   const ids = mine.map((r) => r.id);
   const locked = useLock(CLOSE_LOCK_MS, ids.join());
   const [out, setOut] = useState(false);

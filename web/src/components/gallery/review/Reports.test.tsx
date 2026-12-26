@@ -6,7 +6,7 @@ import { reportsByFile, type OpenReport } from '../../../lib/gallery/owner';
 import { resetTabForTests } from '../../../lib/gallery/tab';
 import { resetLocalAppearanceForTests } from '../../../lib/skins/local';
 import { fileId, heldFile, layOut, pass, startReview, type Review } from '../../../test/gallery-review';
-import { click, controls, named, onAPhone, openGallery, settle } from '../../../test/gallery-uploads';
+import { click, controls, json, named, onAPhone, openGallery, settle } from '../../../test/gallery-uploads';
 import './ReviewPage';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -165,4 +165,113 @@ describe('the list of reports', () => {
     await pass(1000);
     expect([at(), rows().length, named('Back to the list')!.getAttribute('href')]).toEqual([open(1), 0, '/gallery/review/reports']);
   });
+});
+
+const card = () => text('.gal-view .gal-hello h1');
+async function pickRow(n: number) {
+  await act(async () => { el(`.gal-item[href="/gallery/review${open(n)}"]`)!.click(); });
+  await pass(1000);
+}
+const sent = () => srv.calls.filter((c) => c === 'POST /owner/reports/close').length;
+/** An answer that comes when it is let go. */
+function later(body: unknown) {
+  let answer!: () => void;
+  const come = new Promise<Response>((resolve) => { answer = () => resolve(json(200, body)); });
+  return { come: () => come, let: async () => { answer(); await pass(0); } };
+}
+
+describe('a reported file that cannot be opened', () => {
+  it('removed elsewhere: the list is asked for again, and its row goes', async () => {
+    await visit(`/gallery/review${open(2)}`);
+    srv.files.delete(fileId(1));
+    srv.reports = srv.reports.filter((r) => r.fileId !== fileId(1));
+    await pickRow(1);
+    expect([card(), rows().map((r) => r[0]), el('.gal-why')]).toEqual(['This file is no longer in the gallery.', ['Lecture 2'], null]);
+  });
+
+  it('its pages lost: its reports are there under the card, and can be closed', async () => {
+    srv.files.delete(fileId(1));
+    await visit(`/gallery/review${open(1)}`);
+    expect([card(), all('.gal-report').length]).toEqual(['This file is no longer in the gallery.', 3]);
+    const asked = srv.calls.filter((c) => c === 'GET /owner/queue').length;
+    await pass(5000);
+    expect(srv.calls.filter((c) => c === 'GET /owner/queue')).toHaveLength(asked);
+    await click('Close 3 reports');
+    await pass(1000);
+    expect([at(), rows().length]).toEqual([open(2), 1]);
+  });
+});
+
+it('on a phone a list of reports that cannot be had says so under the file, and is asked for again', async () => {
+  onAPhone();
+  srv.instead['GET /owner/queue'] = () => json(502, null);
+  await visit(`/gallery/review${open(1)}`);
+  expect([text('.gal-view [role="alert"]'), all('.gal-pages').length]).toEqual(['Something went wrong. Please try again.', 1]);
+  delete srv.instead['GET /owner/queue'];
+  await click('Try again');
+  await pass(1000);
+  expect([text('.gal-view [role="alert"]'), all('.gal-report').length]).toEqual([null, 3]);
+});
+
+it('on a phone the state is under the name, before the course', async () => {
+  onAPhone();
+  await visit(`/gallery/review${open(1)}`);
+  expect([text('.gal-bar__meta .pill'), all('.gal-bar .pill').length]).toEqual(['In the gallery', 1]);
+  expect(text('.gal-bar__meta')).toMatch(/^In the galleryCSE 12 slides, Fall 2026/);
+});
+
+it('two presses before the first is on screen close once', async () => {
+  await visit(`/gallery/review${open(1)}`);
+  const slow = later({ ok: true });
+  srv.instead['POST /owner/reports/close'] = slow.come;
+  await act(async () => { closing().click(); closing().click(); });
+  await act(async () => { closing().click(); });
+  expect([sent(), closing().getAttribute('aria-busy')]).toEqual([1, 'true']);
+  await slow.let();
+});
+
+it('an answer that comes when another file is open leaves that one alone', async () => {
+  srv.end(3, 'shown');
+  srv.reports = [...srv.reports, report(9, 3, { sentOn: '2027-01-01' })];
+  await visit(`/gallery/review${open(1)}`);
+  const slow = later({ ok: true });
+  srv.instead['POST /owner/reports/close'] = slow.come;
+  await click('Close 3 reports');
+  await pickRow(3);
+  srv.reports = srv.reports.filter((r) => r.fileId !== fileId(1));
+  const steps = window.history.length;
+  await slow.let();
+  await pass(1000);
+  expect([at(), window.history.length]).toEqual([open(3), steps]);
+});
+
+it('a reported file that is removed goes on to the next', async () => {
+  await visit(`/gallery/review${open(1)}`);
+  await click('More');
+  await act(async () => { all('[role="menuitem"]').find((r) => r.textContent!.startsWith('Remove'))!.click(); });
+  await pass(500);
+  await act(async () => { controls(el('[role="dialog"]')!).find((c) => c.textContent === 'Remove')!.click(); });
+  await pass(1000);
+  expect([at(), rows().length]).toEqual([open(2), 1]);
+});
+
+it('of a file that none of those listed is about, says how far the list goes', async () => {
+  srv.reportsTotal = 204;
+  await visit(`/gallery/review/reports/${fileId(3)}`);
+  expect(text('.gal-why.gal-quiet')).toBe('None of the 4 newest reports is about this file.');
+});
+
+it('a button that is pressed keeps the focus, also where a click does not give it', async () => {
+  await visit(`/gallery/review${open(1)}`);
+  srv.instead['POST /owner/reports/close'] = later({ ok: true }).come;
+  (document.activeElement as HTMLElement).blur();
+  await act(async () => { closing().click(); });
+  expect(document.activeElement).toBe(closing());
+});
+
+it('after hiding a file that stays open the focus is on its name, so that the keys scroll', async () => {
+  await visit(`/gallery/review${open(1)}`);
+  await click('Hide');
+  await pass(1000);
+  expect([text('.gal-bar .pill'), document.activeElement]).toEqual(['Hidden', el('.gal-bar h1')]);
 });

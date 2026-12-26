@@ -3,7 +3,7 @@
  * one that has been ended the server says nothing by itself, so what there is of it is its row here.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { useAnswer } from '../../../lib/gallery/answers';
+import { useAnswer, type Failed } from '../../../lib/gallery/answers';
 import { monthDay } from '../../../lib/gallery/copy';
 import type { FileView } from '../../../lib/gallery/file';
 import { filesIn, type FilesByState, type ListedState } from '../../../lib/gallery/owner';
@@ -69,9 +69,11 @@ export function FileList({ state, open }: { state: ListedState; open: string | n
 
 /**
  * A file that the server no longer answers for, from the list of those taken down or refused. `wanted`: it does not.
- * `settled`: without a `file`, there is none in either.
+ * `settled`: without a `file`, there is none in either, or `failed` says why that is not known.
  */
-export function useEnded(id: string, wanted: boolean): { file: FileView | null; settled: boolean } {
+export function useEnded(id: string, wanted: boolean): {
+  file: FileView | null; settled: boolean; failed: Failed | null; again(): void;
+} {
   const blocked = useAnswer<FilesByState>(wanted ? filesIn('blocked') : null);
   const refused = useAnswer<FilesByState>(wanted ? filesIn('refused') : null);
   const taken = blocked.value?.files.find((f) => f.id === id);
@@ -83,5 +85,13 @@ export function useEnded(id: string, wanted: boolean): { file: FileView | null; 
   );
   // A list from before may not have it yet.
   const settled = [blocked, refused].every((list) => list.current || list.anew || list.failed !== null);
-  return { file: wanted ? file : null, settled };
+  return {
+    file: wanted ? file : null,
+    settled,
+    failed: row ? null : blocked.failed ?? refused.failed,
+    again: () => {
+      blocked.again();
+      refused.again();
+    },
+  };
 }

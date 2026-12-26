@@ -5,7 +5,7 @@ import { resetAnswersForTests } from '../../../lib/gallery/answers';
 import { resetTabForTests } from '../../../lib/gallery/tab';
 import { resetLocalAppearanceForTests } from '../../../lib/skins/local';
 import { fileId, heldFile, layOut, pass, startReview, type Review } from '../../../test/gallery-review';
-import { click, controls, named, onAPhone, openGallery, settle } from '../../../test/gallery-uploads';
+import { click, controls, json, named, onAPhone, openGallery, settle } from '../../../test/gallery-uploads';
 import './ReviewPage';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -129,8 +129,43 @@ describe('all files', () => {
     await pass(1000);
     expect(srv.sent.map((s) => [s.id, s.action])).toEqual([[fileId(3), 'remove'], [fileId(30), 'remove']]);
     expect([el('[role="dialog"]'), rows(), text('main h1'), named('All files') !== undefined]).toEqual([
-      null, [], 'This file is no longer in the gallery.', true,
+      null, [], 'It may be uploaded again.', true,
     ]);
+  });
+
+  it.each([
+    [false, 'It may be uploaded again.'],
+    [true, 'Allowed here. The same document is still taken down elsewhere.'],
+  ])('after Allow it again the file says what happened (copies left: %s)', async (copies, line) => {
+    if (copies) srv.also = [{ alsoBlocked: [{ id: fileId(30), course: 'CSE 12', quarter: 'WI26', kind: 'slides', title: 'Lecture 3', instructors: [] }] }];
+    await visit(`/gallery/review${open(3)}`);
+    await click('Allow it again');
+    await pass(1000);
+    if (copies) await click('Leave them');
+    await pass(1000);
+    expect(text('main h1')).toBe(line);
+  });
+
+  it('says why where neither list of ended files can be had, and tries again', async () => {
+    srv.instead['GET /owner/files?state=blocked'] = () => json(502, null);
+    srv.instead['GET /owner/files?state=refused'] = () => json(502, null);
+    await visit(`/gallery/review${open(3)}`);
+    expect([text('main h1'), named('Try again') !== undefined]).toEqual(['Something went wrong. Please try again.', true]);
+    srv.instead = {};
+    await click('Try again');
+    await pass(1000);
+    expect([text('.gal-bar .pill'), acts()]).toEqual(['Taken down', ['Allow it again']]);
+  });
+
+  it('says nothing of an ended file while its lists are on their way', async () => {
+    srv.instead['GET /owner/files?state=refused'] = () => new Promise<Response>(() => {});
+    await visit(`/gallery/review${open(4)}`);
+    expect([el('main h1'), el('main')!.getAttribute('aria-busy')]).toEqual([null, 'true']);
+  });
+
+  it('on the held tab an ended file is no longer there', async () => {
+    await visit(`/gallery/review/${fileId(4)}`);
+    expect([text('main h1'), el('.gal-quiet')]).toEqual(['This file is no longer in the gallery.', null]);
   });
 
   it('after an action the list shows the change, and the file its new state', async () => {

@@ -201,8 +201,9 @@ export function whatHappened(action: OwnerAction, { state, banned, alsoBlocked }
     case 'block':
       return 'Taken down.';
     case 'remove':
-      // While a copy of it is still taken down, it is turned away as before.
-      return alsoBlocked && !alsoBlocked.length ? 'It may be uploaded again.' : 'Removed.';
+      // Only one that was taken down is answered with its copies, and while one still is, the document is turned away.
+      if (!alsoBlocked) return 'Removed.';
+      return alsoBlocked.length ? 'Allowed here. The same document is still taken down elsewhere.' : 'It may be uploaded again.';
     case 'move':
       return state === 'merged' ? `Changed. ${STILL_ONE}` : 'Changed.';
   }

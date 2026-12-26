@@ -23,6 +23,8 @@ export interface OwnerFileProps {
   opened: ReturnType<typeof useFile>;
   /** Where what is said over the pages goes. */
   slot: HTMLElement | null;
+  /** Where the state goes on a phone, whose bar has no room for it beside the name; undefined: it stays with the buttons. */
+  pillSlot: HTMLElement | null | undefined;
   jump: RefObject<(n: number) => void>;
   /** Stands for the pages of the file as it is now. */
   of: string;
@@ -99,7 +101,10 @@ export function FilePage({ id, phone, from, onPlace, onReport }: {
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const [allowed, setAllowed] = useState<string | null>(null);
   const [ended, setEnded] = useState<{ id: string; line: string } | null>(null);
-  const pagesOf = file ? `${file.id} ${file.state} ${file.reason}` : '';
+  const [pillSlot, setPillSlot] = useState<HTMLSpanElement | null>(null);
+  // The reason says whether it may be explicit. Only then is the state part of it: of another file the pages that are
+  // there stay while it changes hands.
+  const pagesOf = !file ? '' : `${file.id} ${file.reason === 'explicit' ? `explicit ${file.state}` : file.reason}`;
   // Nothing that may be explicit comes up unasked, not even for the owner, who alone can open it, and of a held file only
   // the list says whether it may be.
   const withheld = !sure || (!(owner && allowed === pagesOf) && (file?.reason === 'explicit' || (owner && file?.state === 'held')));
@@ -143,7 +148,7 @@ export function FilePage({ id, phone, from, onPlace, onReport }: {
                   )}
                   <div className="gal-bar__what">
                     <PageHeading atOnce ready={here !== null} className="gal-bar__title">{fileName(place)}</PageHeading>
-                    <p className="gal-bar__meta">{fileFrom(place)}</p>
+                    <p className="gal-bar__meta">{owner && phone && <span ref={setPillSlot} />}{fileFrom(place)}</p>
                   </div>
                   {!phone && here && <PageNumber key={standing} {...here} onGo={goTo} />}
                   {owner && file ? (
@@ -152,6 +157,7 @@ export function FilePage({ id, phone, from, onPlace, onReport }: {
                         id={id}
                         opened={opened}
                         slot={slot}
+                        pillSlot={phone ? pillSlot : undefined}
                         jump={jump}
                         of={pagesOf}
                         onAllow={setAllowed}

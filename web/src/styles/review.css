@@ -63,6 +63,10 @@
 .gal-bar > .pill {
   flex: none;
 }
+/* On a phone it is before the course. */
+.gal-bar__meta .pill {
+  margin-right: 6px;
+}
 .gal-acts {
   flex: none;
   display: flex;
@@ -90,7 +94,7 @@
   cursor: default;
   transform: none;
 }
-:is(.gal-acts, .gal-foot, .gal-recheck, .mappop__actions, .gal-also) .btn[aria-busy] {
+:is(.gal-acts, .gal-foot, .gal-why, .gal-recheck, .mappop__actions, .gal-also) .btn[aria-busy] {
   opacity: 0.6;
 }
 

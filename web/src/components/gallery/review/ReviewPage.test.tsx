@@ -1010,7 +1010,9 @@ describe('the same document elsewhere', () => {
     srv.instead[`POST /owner/files/${fileId(21)}`] = () => json(409, { error: 'wrong_state' });
     await act(async () => { el('.gal-also button')!.click(); });
     await settle();
-    expect([toast(), listed()]).toEqual([CHANGED, [['Lecture 2: Direction fields', 'MATH 20D, Winter 2027, Marcus Oyelaran', 'Hide']]]);
+    expect([toast(), text('[role="dialog"] [role="alert"]'), listed()]).toEqual([
+      null, CHANGED, [['Lecture 2: Direction fields', 'MATH 20D, Winter 2027, Marcus Oyelaran', 'Hide']],
+    ]);
     await pass(1000);
     srv.also = [{ alsoShown: [elsewhere(23, { course: 'MATH 20E' }), two[0]!] }];
     await act(async () => { el('.gal-also button')!.click(); });
@@ -1025,7 +1027,7 @@ describe('the same document elsewhere', () => {
     await visit(`/gallery/review/files/${fileId(1)}`);
     expect([text('.gal-bar .pill'), buttons()]).toEqual(['Taken down', ['Allow it again']]);
     await click('Allow it again');
-    expect([decisions(), toast()]).toEqual([['remove 1'], 'Removed.']);
+    expect([decisions(), toast()]).toEqual([['remove 1'], null]); // the dialog says it
     expect([text('.mappop__name'), text('.mappop__meta')]).toEqual([
       'Still taken down', "The same document is still taken down in two other places, so it can't come back yet. Allow those too?",
     ]);
@@ -1036,6 +1038,7 @@ describe('the same document elsewhere', () => {
       await act(async () => { el('.gal-also button')!.click(); });
       await settle();
       expect(listed()).toHaveLength(left);
+      if (left) expect(toast()).toBeNull();
     }
     expect([decisions(), dialog(), toast()]).toEqual([['remove 1', 'remove 21', 'remove 22'], null, 'It may be uploaded again.']);
   });

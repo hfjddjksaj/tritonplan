@@ -3,13 +3,27 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { resetAnswersForTests } from '../../lib/gallery/answers';
+import { go } from '../../lib/gallery/nav';
 import { resetTabForTests } from '../../lib/gallery/tab';
 import { resetLocalAppearanceForTests } from '../../lib/skins/local';
 import { fileId, heldFile, layOut, pass, startReview, type Review } from '../../test/gallery-review';
-import { click, controls, named, onAPhone, openGallery, settle } from '../../test/gallery-uploads';
+import { click, controls, json, named, onAPhone, openGallery, settle } from '../../test/gallery-uploads';
 import './review/OwnerFile';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+/** What the pages are given, render by render: a page that may not be asked for must not be, however briefly. */
+const given = vi.hoisted(() => [] as [string, boolean][]);
+vi.mock('./Pages', async (original) => {
+  const real = await original<typeof import('./Pages')>();
+  return {
+    ...real,
+    Pages: (props: Parameters<typeof real.Pages>[0]) => {
+      given.push([props.file.id, props.withheld === true]);
+      return <real.Pages {...props} />;
+    },
+  };
+});
 
 let srv: Review;
 let container: HTMLDivElement;
@@ -47,6 +61,7 @@ const el = (selector: string) => document.body.querySelector<HTMLElement>(select
 const text = (selector: string) => el(selector)?.textContent ?? null;
 const acts = () => (el('.gal-acts') ? controls(el('.gal-acts')!).map((c) => c.getAttribute('aria-label') ?? c.textContent) : null);
 const pagesAsked = () => srv.calls.filter((c) => c.includes('/pages/')).length;
+const pagesShown = () => document.querySelectorAll('.gal-paper img').length;
 const report = () => named('Report this file') !== undefined;
 async function confirm(name: string) {
   await pass(500);
@@ -106,6 +121,88 @@ describe('for the owner', () => {
     onAPhone();
     await visit(3);
     expect(controls(el('.gal-foot')!).map((c) => c.textContent)).toEqual(['Take down for good', 'Hide']);
+    expect(text('.gal-count')).toMatch(/^\d of 8$/);
+  });
+  it('on a phone the state is under the name, before the course; on a computer it is not', async () => {
+    await visit(3);
+    expect([el('.gal-bar__meta .pill'), text('.gal-bar .pill')]).toEqual([null, 'In the gallery']);
+    act(() => root.unmount());
+    root = createRoot(container);
+    onAPhone();
+    await visit(3);
+    expect([text('.gal-bar__meta .pill'), document.querySelectorAll('.gal-bar .pill').length]).toEqual(['In the gallery', 1]);
+    expect(text('.gal-bar__meta')).toMatch(/^In the galleryCSE 12, /);
+  });
+
+  it('after Hide the focus is on the name of the file, so that the keys scroll', async () => {
+    await visit(3);
+    await click('Hide');
+    await pass(1000);
+    expect(document.activeElement).toBe(el('.gal-bar h1'));
+  });
+
+  const restore = (reason: string | null) => {
+    const file = () => srv.files.get(fileId(3))!;
+    srv.end(3, 'hidden');
+    srv.files.set(fileId(3), { ...file(), reason });
+    srv.instead[`POST /owner/files/${fileId(3)}`] = () => {
+      srv.files.set(fileId(3), { ...file(), state: 'held' });
+      srv.held = [...srv.held, heldFile(3, { reason })];
+      return json(200, { state: 'held' });
+    };
+  };
+
+  it('Put back of a file that is held again keeps the pages that have come', async () => {
+    restore('unsure');
+    await visit(3);
+    const had = pagesShown();
+    expect([had > 0, pagesAsked()]).toEqual([true, had]);
+    await click('Put back');
+    await pass(2000);
+    expect([text('.gal-bar .pill'), pagesShown(), pagesAsked()]).toEqual(['Held', had, had]);
+  });
+
+  it('Put back of one that may be explicit asks for no page by itself', async () => {
+    restore('explicit');
+    await visit(3);
+    await click('Put back');
+    await pass(2000);
+    expect([text('.gal-bar .pill'), pagesAsked()]).toEqual(['Held', 0]);
+  });
+
+  it('approved with a question left, and gone later, is just no longer there', async () => {
+    await visit(1);
+    srv.instead[`POST /owner/files/${fileId(1)}`] = () => {
+      srv.held = srv.held.filter((h) => h.id !== fileId(1));
+      srv.files.set(fileId(1), { ...srv.files.get(fileId(1))!, state: 'asking' });
+      return json(200, { state: 'asking' });
+    };
+    await click('Approve');
+    await pass(61_000);
+    srv.files.delete(fileId(1));
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    await settle();
+    await pass(1000);
+    expect(text('main h1')).toBe('This file is no longer in the gallery.');
+  });
+
+  it('what became of one file is not said of another that is gone', async () => {
+    await visit(3);
+    await click('Take down for good');
+    await confirm('Take down for good');
+    srv.files.delete(fileId(1));
+    await act(async () => go({ page: 'file', id: fileId(1) }));
+    await pass(1000);
+    expect(text('main h1')).toBe('This file is no longer in the gallery.');
+  });
+
+  it('what was allowed for the pages of one file does not go for the next, not for one render', async () => {
+    await visit(3);
+    given.length = 0;
+    await act(async () => go({ page: 'file', id: fileId(2) }));
+    await pass(2000);
+    const next = given.filter(([id]) => id === fileId(2)).map(([, withheld]) => withheld);
+    expect([next.length > 0, next.includes(false)]).toEqual([true, false]);
   });
 });
 
