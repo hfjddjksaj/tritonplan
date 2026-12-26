@@ -26,6 +26,8 @@ export interface FileView {
 
 /** How often it is asked whether Claude is done with a file that is open. */
 const CHECKING_MS = 5_000;
+/** The longest between two times of asking, while no answer comes. */
+const SLOWEST_MS = 60_000;
 
 /**
  * The file at an address. What is there stays on screen while it is asked for again, also when the session has ended
@@ -61,18 +63,25 @@ export function useFile(id: string): {
     if (old) forget(path);
   }, [old, path]);
   const checking = file?.state === 'checking';
+  const lastFailure = useRef(failed);
+  lastFailure.current = failed;
   useEffect(() => {
     if (!checking) return;
     let timer: ReturnType<typeof setTimeout>;
+    let apart = CHECKING_MS;
     const wait = () => {
+      const failure = lastFailure.current;
+      apart = failure ? Math.min(apart * 2, SLOWEST_MS) : CHECKING_MS;
+      // A refusal for too many requests says for how long.
+      const ms = failure?.status === 429 ? Math.max(apart, (failure.retryAfter ?? 0) * 1000) : apart;
       timer = setTimeout(() => {
         if (document.visibilityState !== 'hidden') again();
         wait();
-      }, CHECKING_MS);
+      }, ms);
     };
     wait();
     return () => clearTimeout(timer);
-  }, [checking, again]);
+  }, [checking, failed, again]);
 
   const expired = useRef(session.expired);
   expired.current = session.expired;

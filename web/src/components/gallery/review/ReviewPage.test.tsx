@@ -63,7 +63,8 @@ const toast = () => text('.toast')?.trim() ?? null;
 const dialog = () => el('[role="dialog"]');
 const rows = () => all('.gal-item');
 const badge = () => text('.topbar .tab__badge');
-const buttons = (root: ParentNode = el('.gal-acts')!) => controls(root).map((b) => `${b.getAttribute('aria-label') ?? b.textContent}${(b as HTMLButtonElement).disabled ? ' (off)' : ''}`);
+const buttons = (root: ParentNode = el('.gal-acts')!) => controls(root).map((b) => `${b.getAttribute('aria-label') ?? b.textContent}${off(b) ? ' (off)' : ''}`);
+const off = (b: Element) => b.getAttribute('aria-disabled') === 'true';
 const decisions = () => srv.sent.map(({ id, action }) => `${String(action)} ${Number(String(id).slice(-12))}`);
 const pagesAsked = () => srv.calls.filter((c) => c.includes('/pages/'));
 /** What is asked from now on. */
@@ -230,6 +231,18 @@ describe('the held files', () => {
     expect([text('.gal-bar .pill'), buttons()]).toEqual([pill, names.map((name) => `${name} (off)`)]);
     await pass(1000);
     expect(buttons()).toEqual(names);
+  });
+
+  it('the button that was pressed keeps the focus while there is news, and hears nothing meanwhile', async () => {
+    await visit('/gallery/review');
+    srv.change(1, { reason: 'personal' });
+    await click('Approve');
+    const button = named('Approve')!;
+    expect([toast(), off(button), document.activeElement === button]).toEqual([CHANGED, true, true]);
+    await click('Approve');
+    expect(decisions()).toEqual([]);
+    await pass(1000);
+    expect([off(button), document.activeElement === button]).toEqual([false, true]);
   });
 
   it('one that is held no longer has its state in front of the buttons that fit it', async () => {
@@ -956,7 +969,7 @@ describe('the same document elsewhere', () => {
     expect(decisions()).toEqual(['block 1', 'block 21']);
     expect([listed().map(([, where]) => where), text('.mappop__meta')]).toEqual([['MATH 20D, Winter 2027, Marcus Oyelaran'], 'The same slides are still in the gallery in one other place. Take that one down too?']);
     // The other one has come to where the button was.
-    expect(first().disabled).toBe(true);
+    expect(off(first())).toBe(true);
     await act(async () => { first().click(); });
     await pass(1000);
     expect(decisions()).toHaveLength(2);
@@ -986,7 +999,7 @@ describe('the same document elsewhere', () => {
       () => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })),
     ];
     await pass(250);
-    expect((named('Leave them') as HTMLButtonElement).disabled).toBe(true);
+    expect(off(named('Leave them')!)).toBe(true);
     for (const way of ways) await act(async () => way());
     expect([dialog() !== null, listed().length, at()]).toEqual([true, 2, open(1)]);
     await pass(250);

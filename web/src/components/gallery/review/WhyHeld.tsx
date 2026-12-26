@@ -1,5 +1,5 @@
 /** Over the pages of a file: why it is held, and, where it may have explicit images, how one comes to see them. */
-import { UNLISTED, whyHeld } from '../../../lib/gallery/owner';
+import { pressable, UNLISTED, whyHeld } from '../../../lib/gallery/owner';
 import { Eye } from '../../icons';
 import type { Owned } from './owned';
 import '../../../styles/review.css';
@@ -31,11 +31,10 @@ export function WhyHeld({ owned: { file, held, unlisted, explicit, seen, locked,
               <button
                 type="button"
                 className="btn btn--sm"
-                disabled={locked}
-                onClick={() => {
+                {...pressable(locked, () => {
                   show();
                   onShow();
-                }}
+                })}
               >
                 <Eye size={14} aria-hidden="true" /> Show pages
               </button>

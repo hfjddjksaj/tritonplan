@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, useRef } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { resetAnswersForTests } from '../../../lib/gallery/answers';
+import { forget, resetAnswersForTests } from '../../../lib/gallery/answers';
 import { useFile } from '../../../lib/gallery/file';
 import { fileId, heldFile, layOut, pass, startReview, type Review } from '../../../test/gallery-review';
-import { ANA, click, controls, named } from '../../../test/gallery-uploads';
+import { ANA, click, controls, json, named } from '../../../test/gallery-uploads';
 import { Pages } from '../Pages';
 import { SessionContext, type Session } from '../session';
 import { useOwned } from './owned';
@@ -38,6 +38,7 @@ const open = async (n: number) => {
 };
 const pagesOf = (n: number) => srv.calls.filter((c) => c.includes(`${fileId(n)}/pages/`)).length;
 const approve = () => named('Approve') as HTMLButtonElement;
+const off = () => approve().getAttribute('aria-disabled') === 'true';
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
@@ -58,10 +59,10 @@ afterEach(() => {
 
 it('nothing allowed for one file, or begun with it, is there with the next, nor when one comes back', async () => {
   await open(1);
-  expect([approve().disabled, pagesOf(1)]).toEqual([true, 0]);
+  expect([off(), pagesOf(1)]).toEqual([true, 0]);
   await click('Show pages');
   await pass(1000);
-  expect(approve().disabled).toBe(false);
+  expect(off()).toBe(false);
   const shown = pagesOf(1);
   expect(shown).toBeGreaterThan(0);
   await click('Refuse');
@@ -70,7 +71,7 @@ it('nothing allowed for one file, or begun with it, is there with the next, nor 
   expect(document.querySelector('[role="dialog"]')).toBeNull();
   await open(1);
   await pass(5000);
-  expect([approve().disabled, named('Show pages') !== undefined, pagesOf(1)]).toEqual([true, true, shown]);
+  expect([off(), named('Show pages') !== undefined, pagesOf(1)]).toEqual([true, true, shown]);
 });
 
 it('asks for the list itself: a file that is like another says so, and can be approved', async () => {
@@ -85,4 +86,54 @@ it('one that is in the gallery has nothing over its pages', async () => {
   srv.end(2, 'shown');
   await open(2);
   expect([container.querySelector('.gal-why'), controls(container.querySelector('.gal-acts')!).length]).toEqual([null, 3]);
+});
+
+/** Another tab, or the server, has it checked again. */
+function checkAgain(n: number) {
+  srv.held = srv.held.filter((h) => h.id !== fileId(n));
+  srv.files.set(fileId(n), { ...srv.files.get(fileId(n))!, state: 'checking', reason: null });
+}
+const asksFor = (n: number) => srv.calls.filter((c) => c === `GET /files/${fileId(n)}`).length;
+
+it('one that was checked again and is held once more is said to be held for what it is held for now', async () => {
+  await open(2);
+  expect(container.textContent).toContain('looks like an exam or homework');
+  checkAgain(2);
+  await act(async () => forget('/files/'));
+  await pass(1000);
+  expect(container.textContent).toContain('Claude is checking it.');
+  srv.held = [heldFile(2, { reason: 'personal' })];
+  srv.files.set(fileId(2), { ...srv.files.get(fileId(2))!, state: 'held', reason: 'personal' });
+  await pass(5000);
+  await pass(1000);
+  expect(container.textContent).toContain("may show students' personal information");
+  expect(container.textContent).not.toContain('exam');
+  expect(off()).toBe(false);
+});
+
+it('while it is being checked, a refusal for too many requests is waited out, and other failures are asked about ever more rarely', async () => {
+  checkAgain(2);
+  await open(2);
+  const call = `GET /files/${fileId(2)}`;
+  srv.instead[call] = () => json(429, { error: 'rate_limited', retryAfter: 600 });
+  await pass(5000);
+  const refused = asksFor(2);
+  await pass(590_000);
+  expect(asksFor(2)).toBe(refused);
+  await pass(15_000);
+  expect(asksFor(2)).toBe(refused + 1);
+
+  srv.instead[call] = () => json(502, null);
+  await pass(600_000);
+  const failing = asksFor(2);
+  await pass(300_000);
+  // No more than once a minute in the long run, and never given up.
+  expect(asksFor(2) - failing).toBeGreaterThanOrEqual(4);
+  expect(asksFor(2) - failing).toBeLessThanOrEqual(6);
+
+  delete srv.instead[call];
+  await pass(60_000);
+  const answering = asksFor(2);
+  await pass(20_000);
+  expect(asksFor(2) - answering).toBeGreaterThanOrEqual(3);
 });

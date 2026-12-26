@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { GalleryKind } from '@triton/shared';
 import { useLock } from '../../../hooks/useLock';
 import { fileFrom, fileName, failedText } from '../../../lib/gallery/copy';
-import { CHANGED, ownerPost, stillElsewhere, whatHappened, type Did, type Elsewhere, type OwnerAction } from '../../../lib/gallery/owner';
+import { CHANGED, ownerPost, pressable, stillElsewhere, whatHappened, type Did, type Elsewhere, type OwnerAction } from '../../../lib/gallery/owner';
 import { Dialog } from '../../Dialog';
 import { Message } from '../../Field';
 import { useSession } from '../session';
@@ -92,11 +92,7 @@ export function AlsoDialog({ action, kind, files, explicit, onChanged, onClose }
               className={`btn btn--sm${look}`}
               aria-label={`${button}: ${fileName(file)}, ${fileFrom(file)}`}
               aria-busy={out === file.id || undefined}
-              disabled={locked || (out !== null && out !== file.id)}
-              onClick={(e) => {
-                e.currentTarget.focus();
-                void act(file);
-              }}
+              {...pressable(locked || (out !== null && out !== file.id), () => void act(file))}
             >
               {button}
             </button>
@@ -105,7 +101,7 @@ export function AlsoDialog({ action, kind, files, explicit, onChanged, onClose }
       </ul>
       {error && <Message tone="error">{error}</Message>}
       <div className="mappop__actions">
-        <button type="button" className="btn" disabled={tooSoon || out !== null} onClick={close}>Leave them</button>
+        <button type="button" className="btn" {...pressable(tooSoon || out !== null, close)}>Leave them</button>
       </div>
     </Dialog>
   );

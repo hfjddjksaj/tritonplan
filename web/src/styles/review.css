@@ -77,6 +77,11 @@
 .gal-moremenu .menu__row[aria-disabled] {
   opacity: 0.5;
 }
+:is(.gal-acts, .gal-foot, .gal-why, .gal-also, .mappop__actions) .btn[aria-disabled] {
+  opacity: 0.5;
+  cursor: default;
+  transform: none;
+}
 :is(.gal-acts, .gal-foot, .gal-recheck, .mappop__actions, .gal-also) .btn[aria-busy] {
   opacity: 0.6;
 }

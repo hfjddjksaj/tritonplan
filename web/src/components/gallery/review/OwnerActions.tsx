@@ -15,7 +15,7 @@ import { ask, forget, hold } from '../../../lib/gallery/answers';
 import { failedText, fileName, REFUSED } from '../../../lib/gallery/copy';
 import type { FileView } from '../../../lib/gallery/file';
 import {
-  asksFirst, buttonsFor, CHANGED, gist, ownerPost, QUEUE, stillElsewhere, UNLISTED, wentAsAsked, whatHappened,
+  asksFirst, buttonsFor, CHANGED, gist, ownerPost, pressable, QUEUE, stillElsewhere, UNLISTED, wentAsAsked, whatHappened,
   type Did, type OwnerAction, type OwnerQueue,
 } from '../../../lib/gallery/owner';
 import { Dots } from '../icons';
@@ -202,11 +202,7 @@ function Actions({ owned: { file, held, unlisted, explicit, seen, locked }, what
         className={`btn${phone ? '' : ' btn--sm'}${look}`}
         title={title}
         aria-busy={out === action || undefined}
-        disabled={locked || (out !== null && out !== action) || (action === 'approve' && (unlisted || !seen))}
-        onClick={(e) => {
-          e.currentTarget.focus(); // before the others go off
-          press(action);
-        }}
+        {...pressable(locked || (out !== null && out !== action) || (action === 'approve' && (unlisted || !seen)), () => press(action))}
       >
         {label}
       </button>
@@ -297,8 +293,7 @@ function More({ actions, phone, busy, disabled, onPick }: {
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         aria-busy={busy || undefined}
-        disabled={disabled}
-        onClick={() => { if (!busy) setOpen((o) => !o); }}
+        {...pressable(disabled, () => { if (!busy) setOpen((o) => !o); })}
         onKeyDown={(e) => { if (open) onKey(e); }}
       >
         <Dots size={phone ? 18 : 15} />

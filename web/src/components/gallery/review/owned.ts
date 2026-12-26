@@ -38,9 +38,11 @@ export function useOwned(id: string, { file: answer, gone, sure }: ReturnType<ty
   const { value: queue } = useAnswer<OwnerQueue>(owner ? QUEUE : null);
   const of = answer?.id ?? id;
   const row = queue?.held.find((f) => f.id === of);
-  // What was said of it stays with it once it is out of the list.
+  // What was said of it stays with it once it is out of the list, but not once it is no longer held: it may come to be
+  // held again, for something else.
+  const over = answer?.state !== undefined && answer.state !== 'held';
   const [last, setLast] = useState(row);
-  if (row ? row !== last : last && last.id !== of) setLast(row);
+  if (over ? last : row ? row !== last : last && last.id !== of) setLast(over ? undefined : row);
   const known = row ?? last;
 
   const file = useMemo((): FileView | null => {

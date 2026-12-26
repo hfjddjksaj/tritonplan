@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { useLock } from '../../../hooks/useLock';
 import { Dialog } from '../../Dialog';
 import { Message } from '../../Field';
+import { pressable } from '../../../lib/gallery/owner';
 import { DIALOG_LOCK_MS } from './ConfirmAction';
 
 const TITLE = 'If anyone in it could be under 18';
@@ -42,11 +43,7 @@ export function MinorsDialog({ hidden, busy, error, onHide, onClose }: {
             type="button"
             className="btn btn--primary"
             aria-busy={busy || undefined}
-            disabled={locked}
-            onClick={(e) => {
-              e.currentTarget.focus();
-              onHide();
-            }}
+            {...pressable(locked, onHide)}
           >
             Hide this file
           </button>

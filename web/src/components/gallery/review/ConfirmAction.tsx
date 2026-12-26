@@ -1,5 +1,5 @@
 /** Before a file is deleted: what that means. Of one that may show somebody under 18, that it must not be. */
-import type { OwnerAction } from '../../../lib/gallery/owner';
+import { pressable, type OwnerAction } from '../../../lib/gallery/owner';
 import { useLock } from '../../../hooks/useLock';
 import { Dialog } from '../../Dialog';
 import { Message } from '../../Field';
@@ -51,11 +51,7 @@ export function ConfirmAction({ action, explicit, out, error, onAct, onClose }: 
       type="button"
       className={`btn${look}`}
       aria-busy={out === does || undefined}
-      disabled={locked || (out !== null && out !== does)}
-      onClick={(e) => {
-        e.currentTarget.focus(); // before the others go off
-        onAct(does);
-      }}
+      {...pressable(locked || (out !== null && out !== does), () => onAct(does))}
     >
       {label}
     </button>
@@ -67,7 +63,7 @@ export function ConfirmAction({ action, explicit, out, error, onAct, onClose }: 
       <div className="mappop__actions">
         {action === 'refuse' && act('hide', 'Hide it instead')}
         {act(action, button, ' btn--danger')}
-        {action !== 'refuse' && <button type="button" className="btn" disabled={out !== null} onClick={onClose}>Cancel</button>}
+        {action !== 'refuse' && <button type="button" className="btn" {...pressable(out !== null, onClose)}>Cancel</button>}
       </div>
     </Dialog>
   );

@@ -1,4 +1,5 @@
 /** What the gallery's owner decides about a file: which files wait and why, what can be done with one, and what is said of it. */
+import type { MouseEvent } from 'react';
 import { quarterLabel, type GalleryKind } from '@triton/shared';
 import { apiPost, NO_ANSWER, type ApiResult } from '../cloud/api';
 import { pluralize } from '../format';
@@ -30,6 +31,19 @@ export interface OpenReport {
   sentOn: string;
   file: { course: string; quarter: string; kind: GalleryKind; title: string | null; state: FileState };
 }
+
+/**
+ * A button that is not to be pressed yet. Not by `disabled`, which would take the focus from the one that has just been
+ * pressed. Every button of the owner's that waits for something is one of these.
+ */
+export const pressable = (off: boolean, press: () => void) => ({
+  'aria-disabled': off || undefined,
+  onClick: (e: MouseEvent<HTMLButtonElement>) => {
+    if (off) return;
+    e.currentTarget.focus(); // a click does not give it everywhere
+    press();
+  },
+});
 
 /** Where the answer below is. */
 export const QUEUE = '/owner/queue';
