@@ -341,6 +341,6 @@ describe('the strip at the foot of a phone’s heading', () => {
   it('has more room for a holiday’s, which stands higher, and none with the skin off', () => {
     expect(strip('all').hasAttribute('data-tall')).toBe(true);
     expect(strip('seasons').hasAttribute('data-tall')).toBe(false);
-    expect(strip('off').childNodes.length).toBe(0); // gallery.css: empty, it takes no room
+    expect(strip('off').childNodes.length).toBe(0); // gallery.css: empty, it is only the space between the words and the list
   });
 });

@@ -1,6 +1,7 @@
 // A quarter as a small picture, for the gallery's album: a whole scene of its season, put together from pieces of the
 // skins and a little different every year. A function of the quarter alone, so everybody sees the same one. Only the
 // gallery has a use for it, and it brings all four seasons along: load it with import(), never from the planner.
+import { seasonOfQuarter } from '../../gallery/quarters';
 import { fence, pumpkin, MUSHROOM, MUSH_PAL } from './autumn';
 import {
   MAPLE, SAKURA, bole, contour, crown, fillBelow, flipped, grassBlades, heightFn, hillLine, lay, mountains, one, soft, terrain, vegOf,
@@ -39,7 +40,7 @@ const settle = (px: Px, parts: Part[]) => { for (const p of parts) if (p.type ==
 /** The picture of a quarter by its code ('FA26'), W × H art px and nowhere see-through. */
 export function quarterPic(code: string): Px {
   const term = code.slice(0, 2), year = Number(code.slice(2));
-  const season = term === 'WI' ? 'winter' : term === 'SP' ? 'spring' : term === 'FA' ? 'autumn' : 'summer';
+  const season = seasonOfQuarter(code);
   const { sky, top, body } = LOOK[season];
   // As in the skins, the order of the rolls is the picture: one more or fewer changes all that comes after it.
   const r = rng(year * 7919 + 13 + TERMS.indexOf(term) * 104729);

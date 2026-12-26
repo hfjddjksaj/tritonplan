@@ -209,6 +209,13 @@
 .gal-strip:empty {
   height: 16px;
 }
+/* Nor is a picture drawn here (skins.css). */
+@media print, (forced-colors: active) {
+  .gal-strip,
+  .gal-strip[data-tall] {
+    height: 16px;
+  }
+}
 
 /* ------------------------------------------------ a page */
 .gal-main {
