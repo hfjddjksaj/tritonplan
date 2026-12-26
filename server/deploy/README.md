@@ -363,7 +363,7 @@ the gallery merged; "on the server" means as root in its terminal.
    Then a dry run with a file of your own, which works while the gallery is off. Copy it over (your machine):
 
    ```sh
-   scp mine.pptx "$TP_SSH:/root/mine.pptx"
+   scp mine.pptx root@<ip>:/root/mine.pptx
    ```
 
    and on the server:
