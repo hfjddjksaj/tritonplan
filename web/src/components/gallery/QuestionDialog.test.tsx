@@ -436,7 +436,7 @@ describe('something else is wrong', () => {
     await type(field("Instructor's name"), 'Janet Doe');
     await click('Something else is wrong');
     await type(own('Course'), 'MATH 20E');
-    await click('Remove Dana Whitfield');
+    await click('Remove Janet Doe');
     await click('Back to the questions');
     expect(chosenRows()).toEqual(['Fall 2026the document says this']);
     expect(own("Instructor's name")).toBeNull();
@@ -466,6 +466,36 @@ describe('something else is wrong', () => {
     expect(named('Back to the questions')).toBeUndefined();
     await click('Save');
     expect(answers[0]).toMatchObject({ quarter: 'SP26', title: 'Lecture 2: Loops', instructors: ['Ada Brandt'] });
+  });
+
+  it('nor once another name than the one asked about is changed, as an answer would undo that without a word', async () => {
+    show(SYLLABUS);
+    await open();
+    await pick('Quarter', 'Fall 2026');
+    await click('Something else is wrong');
+    const box = () => dialog()!.querySelector<HTMLInputElement>('[role="combobox"]')!;
+    const back = () => named('Back to the questions') !== undefined;
+    const enter = async (name: string) => {
+      await type(box(), name);
+      await act(async () => { box().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
+    };
+    await type(box(), 'Grace Hopper'); // one more
+    expect(back()).toBe(false);
+    await enter('Grace Hopper');
+    expect([chips(), back()]).toEqual([['Jane Doe', 'Dana Whitfield', 'Grace Hopper'], false]);
+    await click('Remove Jane Doe'); // so it is in her place
+    expect(back()).toBe(true);
+    await enter('Alan Turing');
+    expect(back()).toBe(false);
+    await click('Remove Alan Turing');
+    expect(back()).toBe(true);
+    await click('Remove Dana Whitfield');
+    expect(back()).toBe(false);
+    await enter('dana whitfield');
+    expect(back()).toBe(true);
+    await enter('Alan Turing');
+    await click('Save');
+    expect(answers[0]).toMatchObject({ quarter: 'FA26', instructors: ['Grace Hopper', 'dana whitfield', 'Alan Turing'] });
   });
 
   it('a syllabus has no title, and each field says what is missing in it', async () => {

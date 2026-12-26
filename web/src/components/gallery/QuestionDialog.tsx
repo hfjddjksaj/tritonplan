@@ -25,6 +25,15 @@ interface Picks { quarter?: 'mine' | 'said'; course?: 'mine' | 'said'; name?: 'r
 /** What an answer is made of, as it stands in the whole form. */
 type Parts = PlacementDraft & { title: string };
 
+/** Whether of these names no other is changed than `missing`: gone, or one in its place. */
+function isAbout(missing: string, before: string[], { instructors, typing }: PlacementDraft): boolean {
+  const keys = [...instructors, ...(typing.trim() ? [cleanInstructor(typing) ?? typing] : [])].map(instructorKey);
+  const were = before.map(instructorKey);
+  const asked = instructorKey(missing);
+  const added = keys.filter((key) => !were.includes(key)).length;
+  return were.every((key) => key === asked || keys.includes(key)) && added <= (keys.includes(asked) ? 0 : 1);
+}
+
 export function QuestionDialog({ upload, onDone, onClose }: {
   upload: OwnUpload;
   /** There is nothing left to ask. */
@@ -81,9 +90,10 @@ export function QuestionDialog({ upload, onDone, onClose }: {
   };
   const ready = (!quarter || shown.quarter) && (!course || shown.course) && (!instructor || shown.name);
   const noName = view === 'two' && shown.name === 'change' && !chosenName;
-  /** A change that the questions have no place for. While there is one there is no way back to them. */
+  /** A change that the questions have no place for, or that an answer to them would undo. While there is one there is no way back to them. */
   const asked = [quarter && 'quarter', course && 'course', ...(instructor ? ['instructors', 'typing'] : [])];
-  const unseen = Object.keys(edits).some((part) => !asked.includes(part));
+  const unseen = Object.keys(edits).some((part) => !asked.includes(part))
+    || Boolean(instructor && !isAbout(instructor.missing, upload.instructors, draft));
 
   function change(to: Partial<Parts>) {
     setError(null);
