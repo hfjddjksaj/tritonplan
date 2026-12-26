@@ -292,8 +292,10 @@ in proportion, so that it takes no larger a share of the calendar (`SCENE` and `
 2. Clawd has a place in it, once (`art/clawd.ts`), planned with the scene and drawn to the scale of the
    people and animals there. A season has it out for a walk: one call of `clawd()`, with something of
    that time of year in its hand (`ITEMS`). On a holiday it has taken over the job of somebody in the
-   scene, written down beat by beat with `script()`: it sets off the fireworks at New Year, carries the
-   dragon at Lunar New Year, and hangs a bauble on the tree at Christmas. `clawd.test.ts` fails for a skin that is offered without it.
+   scene, written down beat by beat with `script()`: it sets off the fireworks at New Year, cuts a small
+   dragon's hair at Longtaitou, and hangs a bauble on the tree at Christmas. `clawd.test.ts` fails for a
+   skin that is offered without it. The people around it come from `art/folk.ts`: one build for all, with
+   heads, clothes and arms to choose from.
 3. Its line in the table of `calendar.ts`: name, day, and how many days before and after it the skin is
    up. All 21 planned holidays are there, the unfinished ones without art. `major` ones have all of
    their days and show with Automatic as an account starts out; the others show with "All Holidays"

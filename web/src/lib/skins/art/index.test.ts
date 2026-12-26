@@ -4,7 +4,9 @@ import { AVAILABLE, loadArt } from './index';
 
 describe('the skin art registry', () => {
   it('has the finished skins', () => {
-    expect([...AVAILABLE].sort()).toEqual(['autumn', 'christmas', 'lunar-new-year', 'new-year', 'spring', 'summer', 'winter']);
+    expect([...AVAILABLE].sort()).toEqual([
+      'autumn', 'christmas', 'flower-festival', 'laba', 'lantern-festival', 'little-new-year', 'longtaitou', 'lunar-new-year', 'new-year', 'spring', 'summer', 'winter',
+    ]);
   });
 
   it('loads each skin under its own id', async () => {
