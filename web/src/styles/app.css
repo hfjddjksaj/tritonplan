@@ -1740,6 +1740,13 @@ p {
   }
 }
 
+/* What the field's choice amounts to right now, under it. */
+.field__note {
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
 /* A MenuSelect under a field's label is as wide as a text box there. */
 .field > .msel {
   max-width: none;

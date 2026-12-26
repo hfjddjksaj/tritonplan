@@ -37,10 +37,10 @@ afterEach(() => {
 });
 
 /** The dialog over an account with these preferences. */
-function open(prefs?: UserPrefs) {
+function open(prefs?: UserPrefs, now = jan20) {
   const boot = makeTestBoot({ prefs });
   act(() => root.render(
-    <SkinProvider store={boot.prefs} seed={7} now={jan20}><AppearanceDialog onClose={onClose} /></SkinProvider>,
+    <SkinProvider store={boot.prefs} seed={7} now={now}><AppearanceDialog onClose={onClose} /></SkinProvider>,
   ));
   return boot;
 }
@@ -73,7 +73,7 @@ describe('AppearanceDialog', () => {
       'A light seasonal backdrop behind your calendar. Automatic follows the seasons and switches for holidays.',
     );
     expect(picker().getAttribute('aria-label')).toBe('Skin');
-    expect(menuShown(picker())).toBe('Automatic');
+    expect(menuShown(picker())).toBe('Automatic · Major Holidays');
     expect(menuOptions(picker()).map((o) => o.value)).toEqual(skinOptions(AVAILABLE).map((o) => o.value));
     expect([opacity()!.min, opacity()!.max, opacity()!.value, readout(opacity())]).toEqual(['30', '100', '52', '52%']);
     expect([blur()!.min, blur()!.max, blur()!.value, readout(blur())]).toEqual(['4', '20', '7', '7px']);
@@ -124,6 +124,18 @@ describe('AppearanceDialog', () => {
     expect(preview()!.querySelector('.skinlayer')!.getAttribute('data-skin')).toBe('lunar-new-year');
     await act(() => vi.advanceTimersByTimeAsync(400));
     expect(boot.sentPrefs).toEqual([{ skin: 'lunar-new-year' }]);
+  });
+
+  it('says which holiday Automatic is showing, and nothing where the choice says it already', () => {
+    const note = () => dialog().querySelector('.field__note')?.textContent;
+    open(undefined, () => new Date(2027, 11, 25));
+    expect(note()).toBe('Now showing: Christmas');
+    menuPick(picker(), 'seasons');
+    expect([note(), preview()!.querySelector('.skinlayer')!.getAttribute('data-skin')]).toEqual([undefined, 'winter']);
+    menuPick(picker(), 'all');
+    expect(note()).toBe('Now showing: Christmas');
+    menuPick(picker(), 'christmas');
+    expect(note()).toBeUndefined();
   });
 
   it('picking Off stores it and removes the preview and the sliders', () => {
@@ -191,7 +203,7 @@ describe('AppearanceDialog', () => {
 
   it('a stored skin that has no drawings here reads as what it falls back to', () => {
     open({ skin: 'halloween' });
-    expect(menuShown(picker())).toBe('Automatic');
+    expect(menuShown(picker())).toBe('Automatic · Major Holidays');
     expect(preview()!.querySelector('.skinlayer')!.getAttribute('data-skin')).toBe('winter');
   });
 });

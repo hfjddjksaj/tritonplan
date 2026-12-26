@@ -8,23 +8,25 @@ import type { Beat, Part } from './types';
 
 const CLAY = '#D77757', EYE = '#141414', LID = '#9C4A32';
 /** Every drawing of it is this large. Its feet are on the last row, the middle of its body is column MID. */
-const CELL = { w: 25, h: 21 }, MID = 10;
+export const CELL = { w: 25, h: 21 }, MID = 10;
 const HALF = 4; // the body is nine wide
 
 /* --------------------------------------------------------------- drawings */
-type Arm = 'down' | 'up' | 'out';
+type Arm = 'down' | 'up' | 'out' | 'fore' | 'over';
 /** Each arm as px from the body: [columns out, rows up from the row the arms are on]; the hand comes last. */
 const ARMS: Record<Arm, [out: number, up: number][]> = {
   down: [[1, 0], [2, 0]],
   up: [[1, 0], [1, 1], [2, 1], [2, 2], [2, 3], [2, 4]],
   out: [[1, 0], [1, 1], [2, 1], [2, 2], [3, 2], [3, 3], [4, 3], [4, 4]],
+  fore: [[1, 0], [2, 0], [3, 0], [4, 0]], // held out in front of it
+  over: [[1, 0], [2, 1], [2, 2], [2, 3], [2, 4], [1, 5], [0, 5], [-1, 5]], // over its own head
 };
 /** Something to hold up: the picture, and the pixel of it that is in the hand. */
 interface Item { px: Px; grip: [x: number, y: number] }
 /** legs: 'a' and 'b' are the two halves of a step, 'air' is off the ground. over: what is over its head. */
 export interface Pose { look?: -1 | 0 | 1; shut?: boolean; legs?: 'a' | 'b' | 'folded' | 'air'; left?: Arm; right?: Arm; over?: string[]; item?: Item }
 
-function draw({ look = 0, shut, legs, left = 'down', right = 'down', over, item }: Pose): Px {
+export function pose({ look = 0, shut, legs, left = 'down', right = 'down', over, item }: Pose): Px {
   const p = new Px(CELL.w, CELL.h), foot = CELL.h - 1, top = legs === 'folded' ? foot - 4 : foot - 6, x0 = MID - HALF, arms = top + 3;
   if (item) { // behind the hand that holds it
     const [out, up] = ARMS[right].at(-1)!;
@@ -69,8 +71,11 @@ export const BANG = ['..k..', '..k..', '..k..', '.....', '..k..'];
 const STARS = [['.....', '.....', '..a..', '.....', '.....'], ['.....', '..a..', '.aaa.', '..a..', '.....'], ['a.a.a', '.aaa.', 'aaaaa', '.aaa.', 'a.a.a']];
 
 /* ---------------------------------------------------------------- a round */
-/** What it does, written down beat by beat in the poses it takes for it, as one piece of the strip. */
-export function script<N extends string>(poses: Record<N, Pose>) {
+/**
+ * What it does, written down beat by beat in the poses it takes for it, as one piece of the strip. What a pose cannot
+ * say is painted on it: hand over the drawing, `pose({ … })` with the rest on top.
+ */
+export function script<N extends string>(poses: Record<N, Pose | Px>) {
   const names = Object.keys(poses) as N[], beats: Beat[] = [];
   let at = 0;
   return {
@@ -83,7 +88,10 @@ export function script<N extends string>(poses: Record<N, Pose>) {
     now: () => Math.round(at),
     part(): Part {
       const px = new Px(CELL.w * names.length, CELL.h), [[, x, y]] = beats;
-      names.forEach((n, i) => lay(px, draw(poses[n]), i * CELL.w, 0));
+      names.forEach((n, i) => {
+        const drawn: Pose | Px = poses[n];
+        lay(px, drawn instanceof Px ? drawn : pose(drawn), i * CELL.w, 0);
+      });
       return { type: 'act', px, cell: CELL.w, x, y, dur: Math.round(at) / 1000, beats };
     },
   };

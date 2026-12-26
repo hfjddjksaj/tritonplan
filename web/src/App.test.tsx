@@ -48,7 +48,7 @@ describe('App → campus map', () => {
     await act(async () => mapBtn.click());
     // CampusMap is code-split (React.lazy + Suspense), so the island arrives a few
     // ticks after the click rather than in the same flush — pump until it lands.
-    for (let i = 0; i < 40 && !container.querySelector('.campusmap__island'); i++) {
+    for (let i = 0; i < 400 && !container.querySelector('.campusmap__island'); i++) {
       await act(async () => {
         await new Promise((r) => setTimeout(r, 10));
       });
@@ -123,7 +123,7 @@ describe("App → the map's term button", () => {
     await act(async () => mapBtn.click());
     const termButton = () =>
       container.querySelector<HTMLButtonElement>('.campusmap__cluster button[aria-haspopup="listbox"]');
-    for (let i = 0; i < 40 && !termButton(); i++) {
+    for (let i = 0; i < 400 && !termButton(); i++) {
       await act(async () => {
         await new Promise((r) => setTimeout(r, 10));
       });

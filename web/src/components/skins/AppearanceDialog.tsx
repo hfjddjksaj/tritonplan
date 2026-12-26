@@ -1,6 +1,7 @@
 // Which skin stands behind the calendars, and how clear the course blocks over it are. Every change shows at once, on
 // the calendar behind the dialog as well as in the preview, and is saved with the account.
 import { useIsMobile } from '../../hooks/useIsMobile';
+import { SKIN_NAMES, isAutomatic, isHoliday } from '../../lib/skins/calendar';
 import { GLASS } from '../../lib/skins/look';
 import { SKIN_OPTIONS } from '../../lib/skins/options';
 import { Dialog } from '../Dialog';
@@ -17,6 +18,7 @@ export function AppearanceDialog({ onClose }: { onClose: () => void }) {
   const isMobile = useIsMobile();
   if (!state) return null;
   const { skin, appearance, setPrefs } = state;
+  const todays = skin && isHoliday(skin) && isAutomatic(appearance.skin) ? SKIN_NAMES[skin] : null;
   const tunable = skin !== null && !isMobile && glassSupported();
 
   return (
@@ -34,9 +36,10 @@ export function AppearanceDialog({ onClose }: { onClose: () => void }) {
             label="Skin"
             value={appearance.skin}
             options={SKIN_OPTIONS}
-            placeholder="Automatic" // a stored skin this version cannot draw is treated as that
+            placeholder="Automatic · Major Holidays" // a stored skin this version cannot draw is treated as that
             onChange={(choice) => setPrefs({ skin: choice })}
           />
+          {todays && <p className="field__note">Now showing: {todays}</p>}
         </div>
         {skin && <SkinPreview desktop={!isMobile} />}
         {tunable && (
