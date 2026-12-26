@@ -10,11 +10,9 @@
  * ↓/↑/Home/End move, Enter/Space pick, Escape/Tab close. Escape stops here: it must
  * close the list, not the dialog or map the list sits in.
  */
-import {
-  useCallback, useEffect, useId, useLayoutEffect, useRef, useState,
-  type KeyboardEvent as ReactKeyboardEvent, type ReactNode,
-} from 'react';
+import { useEffect, useId, useRef, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { usePopup } from '../hooks/usePopup';
 import { ArchivedMark } from './ArchivedMark';
 import { Check, ChevronDown } from './icons';
 
@@ -54,90 +52,30 @@ interface Props {
   id?: string;
 }
 
-const GAP = 6;
-const EDGE = 8;
 const MIN_WIDTH = 200;
-
-interface Place {
-  left: number;
-  width: number;
-  top?: number;
-  bottom?: number;
-  maxHeight: number;
-}
 
 export function MenuSelect({
   value, options, onChange, label, placeholder, disabled, fill = false, align = 'start', id,
 }: Props) {
-  const [open, setOpen] = useState(false);
-  const [place, setPlace] = useState<Place | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const listId = useId();
+  const { open, setOpen, close, ready, style, onKey } = usePopup(triggerRef, listRef, MIN_WIDTH, align);
 
   const current = options.find((o) => o.value === value);
   const shown = current?.short ?? current?.label ?? placeholder ?? '';
   const empty = !current || current.faint === true;
 
-  const close = useCallback((refocus: boolean) => {
-    setOpen(false);
-    if (refocus) triggerRef.current?.focus();
-  }, []);
-
-  const measure = useCallback(() => {
-    const t = triggerRef.current;
-    if (!t) return;
-    const r = t.getBoundingClientRect();
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const width = Math.min(Math.max(r.width, MIN_WIDTH), vw - EDGE * 2);
-    let left = align === 'end' ? r.right - width : r.left;
-    left = Math.max(EDGE, Math.min(left, vw - width - EDGE));
-    const below = vh - r.bottom - GAP - EDGE;
-    const above = r.top - GAP - EDGE;
-    // Open downward unless the list would get cramped there and there is more room above.
-    setPlace(
-      below >= 180 || below >= above
-        ? { left, width, top: r.bottom + GAP, maxHeight: Math.max(below, 120) }
-        : { left, width, bottom: vh - r.top + GAP, maxHeight: above },
-    );
-  }, [align]);
-
-  useLayoutEffect(() => {
-    if (!open) return;
-    measure();
-    window.addEventListener('resize', measure);
-    window.addEventListener('scroll', measure, true);
-    return () => {
-      window.removeEventListener('resize', measure);
-      window.removeEventListener('scroll', measure, true);
-    };
-  }, [open, measure]);
-
-  // On open, focus the chosen row (or the first that can be picked), once the list is placed: until then it is hidden,
-  // and a browser gives no focus to what is hidden.
-  const ready = open && place !== null;
+  // On open, focus the chosen row (or the first that can be picked), once the list is placed.
   useEffect(() => {
     if (!ready) return;
     const rows = enabledRows(listRef.current);
     (rows.find((b) => b.getAttribute('aria-selected') === 'true') ?? rows[0])?.focus();
   }, [ready]);
 
-  // A press anywhere but the button or the list closes it.
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      const t = e.target as Node;
-      if (triggerRef.current?.contains(t) || listRef.current?.contains(t)) return;
-      setOpen(false);
-    };
-    document.addEventListener('mousedown', onDown);
-    return () => document.removeEventListener('mousedown', onDown);
-  }, [open]);
-
   const pick = (o: MenuOption) => {
     if (o.disabled) return;
-    close(true);
+    close();
     if (o.value !== value) onChange(o.value);
   };
 
@@ -146,8 +84,7 @@ export function MenuSelect({
       e.preventDefault();
       setOpen(true);
     } else if (e.key === 'Escape' && open) {
-      e.stopPropagation();
-      close(true);
+      onKey(e);
     }
   };
 
@@ -160,8 +97,7 @@ export function MenuSelect({
       case 'ArrowUp': e.preventDefault(); go(at - 1); break;
       case 'Home': e.preventDefault(); go(0); break;
       case 'End': e.preventDefault(); go(rows.length - 1); break;
-      case 'Escape': e.preventDefault(); e.stopPropagation(); close(true); break;
-      case 'Tab': e.preventDefault(); close(true); break;
+      default: onKey(e);
     }
   };
 
@@ -194,7 +130,7 @@ export function MenuSelect({
             className="menu msel__list"
             role="listbox"
             aria-label={label}
-            style={place ? { position: 'fixed', ...place } : { position: 'fixed', visibility: 'hidden' }}
+            style={style}
             onKeyDown={onListKey}
           >
             {options.map((o) => (

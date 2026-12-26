@@ -16,7 +16,6 @@ const STAYS = 'Files you added to the gallery stay there, without any link to yo
 let container: HTMLDivElement;
 let root: Root;
 let requests: string[];
-let assign: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
   requests = [];
@@ -24,7 +23,7 @@ beforeEach(() => {
     requests.push(`${init?.method ?? 'GET'} ${url}`);
     return new Response('{"ok":true}', { status: 200 });
   }));
-  assign = vi.spyOn(nav, 'assign').mockImplementation(() => {});
+  vi.spyOn(nav, 'assign').mockImplementation(() => {});
   localStorage.clear();
   container = document.createElement('div');
   document.body.appendChild(container);
@@ -45,7 +44,7 @@ const press = (label: string) => act(async () => {
   for (let i = 0; i < 10; i++) await Promise.resolve();
 });
 const frame = (p: Partial<Parameters<typeof AccountMenuFrame>[0]> = {}) => act(async () => root.render(
-  <AccountMenuFrame me={me} gallery onFlash={() => {}} flush={async () => {}} outTo={() => '/'} rows={() => null} {...p} />,
+  <AccountMenuFrame me={me} gallery onFlash={() => {}} onSignOut={() => {}} rows={() => null} {...p} />,
 ));
 
 describe('AccountMenuFrame', () => {
@@ -102,13 +101,17 @@ describe('AccountMenuFrame', () => {
     expect(rowsNow()).toEqual(['Set a password', 'Sign out', 'Delete account…']);
   });
 
-  it('signing out leads where the caller says, asked once the session is over', async () => {
-    let at = '/gallery';
-    await frame({ outTo: () => at, flush: async () => { at = '/gallery/MATH-20D/FA26'; } });
+  it('signing out is what the caller makes of it, who may ask first in a dialog of its own', async () => {
+    const onSignOut = vi.fn();
+    await frame({ onSignOut, children: (dialog?: string) => dialog && <p id="own-dialog">{dialog}</p> });
     act(() => accountButton().click());
     await press('Sign out');
-    expect(requests).toEqual(['POST /api/auth/logout']);
-    expect(assign.mock.calls).toEqual([['/gallery/MATH-20D/FA26']]);
+    expect(container.querySelector('[role="menu"]')).toBeNull();
+    expect(requests).toEqual([]);
+    expect(onSignOut).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('#own-dialog')).toBeNull();
+    act(() => onSignOut.mock.calls[0]![0]('leaving'));
+    expect(container.querySelector('#own-dialog')!.textContent).toBe('leaving');
   });
 });
 

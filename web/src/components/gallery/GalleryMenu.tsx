@@ -2,6 +2,8 @@ import { useContext } from 'react';
 import { BUG_REPORT_URL } from '../../lib/brand';
 import type { Me } from '../../lib/cloud/api';
 import { isPlainClick, OpenRoute } from '../../lib/gallery/nav';
+import { signOut } from '../../lib/leave';
+import { nav } from '../../lib/nav';
 import { parseRoute, routePath, type GalleryRoute } from '../../lib/gallery/routes';
 import { AccountMenuFrame } from '../AccountMenuFrame';
 import { Bug, Palette } from '../icons';
@@ -32,8 +34,7 @@ export function GalleryMenu({ me, flush }: { me: Me; flush: () => Promise<void> 
       me={me}
       gallery
       onFlash={(text) => say(text, true)}
-      flush={flush}
-      outTo={pageForAll}
+      onSignOut={() => void signOut(flush).then(() => nav.assign(pageForAll()))}
       rows={(choose, show) => (
         <>
           {access && (

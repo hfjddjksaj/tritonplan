@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchCalendar, type CalendarState, type Me } from '../lib/cloud/api';
-import { saveBeforeLeaving } from '../lib/leave';
+import { saveBeforeLeaving, signOut } from '../lib/leave';
 import { nav } from '../lib/nav';
 import { BUG_REPORT_URL } from '../lib/brand';
 import { AccountMenuFrame } from './AccountMenuFrame';
@@ -59,8 +59,7 @@ export function AccountMenu({
       me={me}
       gallery={gallery}
       onFlash={onFlash}
-      flush={flush}
-      outTo={() => '/'}
+      onSignOut={() => void signOut(flush).then(() => nav.assign('/'))}
       onOpen={() => void refreshCalendar()}
       rows={(choose, show) => (
         <>

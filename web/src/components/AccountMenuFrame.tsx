@@ -4,8 +4,6 @@
  */
 import { useRef, useState, type ReactNode } from 'react';
 import { apiPost, type Me } from '../lib/cloud/api';
-import { signOut } from '../lib/leave';
-import { nav } from '../lib/nav';
 import { useClickAway } from '../hooks/useClickAway';
 import { ChevronDown, Key, SignOut, Trash, Unlink } from './icons';
 import { ChangePasswordDialog } from './ChangePasswordDialog';
@@ -24,8 +22,7 @@ export function AccountMenuFrame<D extends string = never>({
   me: given,
   gallery,
   onFlash,
-  flush,
-  outTo,
+  onSignOut,
   onOpen,
   rows,
   children,
@@ -34,10 +31,8 @@ export function AccountMenuFrame<D extends string = never>({
   /** There is a gallery, and files of this account may be in it. */
   gallery: boolean;
   onFlash: (msg: string) => void;
-  /** Sends unsaved edits and appearance settings now. */
-  flush: () => Promise<void>;
-  /** Where signing out leads. */
-  outTo: () => string;
+  /** Signs out and leaves the page. `show` opens one of the menu's own dialogs, to ask something first. */
+  onSignOut: (show: (d: D) => void) => void;
   onOpen?: () => void;
   /** The menu's own rows, between the head and the account's. `show(d)` is the click that opens the dialog `d`. */
   rows: (choose: Choose, show: (d: D) => () => void) => ReactNode;
@@ -50,7 +45,8 @@ export function AccountMenuFrame<D extends string = never>({
   const [open, setOpen] = useState(false);
   // The account's dialogs and the menu's own in one state, so that opening any of them closes the one before.
   const [dialog, setDialog] = useState<{ account?: 'password' | 'delete'; own?: D }>({});
-  const close = () => setDialog({});
+  const show = (own?: D) => setDialog({ own });
+  const close = () => show();
   const ref = useRef<HTMLDivElement>(null);
   useClickAway(open, ref, () => setOpen(false));
 
@@ -107,7 +103,7 @@ export function AccountMenuFrame<D extends string = never>({
               </span>
             </div>
             <div className="menu__div" role="separator" />
-            {rows(choose, (own) => choose(() => setDialog({ own })))}
+            {rows(choose, (own) => choose(() => show(own)))}
             <div className="menu__div" role="separator" />
             {me.hasPassword ? (
               <MenuRow icon={<Key size={13} />} onClick={choose(() => setDialog({ account: 'password' }))}>
@@ -123,7 +119,7 @@ export function AccountMenuFrame<D extends string = never>({
                 Disconnect Google
               </MenuRow>
             )}
-            <MenuRow icon={<SignOut size={13} />} onClick={choose(() => signOut(flush).then(() => nav.assign(outTo())))}>
+            <MenuRow icon={<SignOut size={13} />} onClick={choose(() => onSignOut(show))}>
               Sign out
             </MenuRow>
             <MenuRow icon={<Trash size={13} />} danger onClick={choose(() => setDialog({ account: 'delete' }))}>
