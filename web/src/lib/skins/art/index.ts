@@ -24,6 +24,7 @@ const ART: Partial<Record<SkinId, () => Promise<SkinArt>>> = {
   'torch-festival': () => import('./torch-festival').then((m) => m.art),
   qixi: () => import('./qixi').then((m) => m.art),
   'teachers-day': () => import('./teachers-day').then((m) => m.art),
+  'mid-autumn': () => import('./mid-autumn').then((m) => m.art),
   'double-ninth': () => import('./double-ninth').then((m) => m.art),
   halloween: () => import('./halloween').then((m) => m.art),
   thanksgiving: () => import('./thanksgiving').then((m) => m.art),

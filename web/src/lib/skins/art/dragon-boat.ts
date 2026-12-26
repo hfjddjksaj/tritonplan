@@ -280,6 +280,252 @@ function ship(c: Crew, { tail, hull }: { tail: Px; hull: Px }, team: Who[], drum
   return p;
 }
 
+/* ------------------------------------------------------------- Qu Yuan */
+const SILK = ['#83779F', '#A89CC2', '#CBC2DD', '#E9E4F2'], MIST = ['#ABA6B8', '#D3CFDB', '#F6F4F9'], CAP = ['#564E6E', '#766C92', '#A096B8'],
+  BLOOM = ['#7C4FA3', '#B07FD0', '#E0C6EE'], SLIP = ['#A98B4C', '#D9BE7C', '#F3E4B8'], CUFF = '#FFFDF6';
+/** His own lines: what is grey and lilac on him. */
+const FOLDS: [string[], string[]][] = [
+  [SILK, ['#5F5479', '#73678F', '#857A9F', '#857A9F']], [MIST, ['#837D93', '#938DA3', '#9A94AA']], [CAP, ['#413A55', '#4B4363', '#5C5376']],
+  [BLOOM, ['#5E3A80', '#7C4FA3', '#9A6BBB']], [SLIP, ['#7F6632', '#8F743B', '#9C8146']],
+];
+const HIS: Record<string, string> = {
+  h: CAP[1], H: CAP[0], i: CAP[2], y: GOLD[1], Y: GOLD[2], e: MIST[1], E: MIST[0], w: MIST[2], W: MIST[1], s: '#F6D0AE', S: '#E5B48E', c: '#F0A493',
+  k: '#2B2F3A', K: '#8A8398', r: '#B4584E', R: '#E48B7E', T: '#8FC5E3',
+};
+const FACES = {
+  reads: ['..EeeeeeeE.....', '.esssssseeE....', '.EEsssEEseeE...', '.sskssskssee...', 'sssksssksseE...', 'scsssssccsS....', '.swwwwwwwsS....', '.wwwrrwwwwW....', '..wwwwwwwwW....'],
+  shut: ['..EeeeeeeE.....', '.esssssseeE....', '.EEsssEEseeE...', '.sssssssssee...', 'sskkskkssseE...', 'scsssssccsS....', '.swwwwwwwsS....', '.wwwrrwwwwW....', '..wwwwwwwwW....'],
+  sings: [
+    '..EeeeeeeE.....', '.esEEssEEeE....', '.sssssssssee...', '.sskkskkssee...', 'ssssssssss E...'.replace(' ', 'e'), 'scsssssccsS....',
+    '.swwwwwwwsS....', '.wwrRRrwwwW....', '..wwrrwwwwW....',
+  ],
+  weeps: ['..EeeeeeeE.....', '.eEsssssEeE....', '.sEEsEEssesE...', '.sssssssssee...', 'sskkskkssseE...', 'sTssssTscsS....', '.TwwwwTwwsS....', 'TwwwrrwTwwW....', '.Twwwwwwww.....'],
+  wide: ['..EeeeeeeE.....', '.EEEsEEEeeE....', '.ssssssssee....', '.wwkswwkssee...', 'swwkswwksseE...', 'scsssssccsS....', '.swwwwwwwsS....', '.wwrrrwwwwW....', '..wrrrwwwwW....'],
+  bites: [
+    '..EeeeeeeE.....', '.eEEssEEeeE....', '.sssssssssee...', '.sskkskkssee...', 'ssssssssss.E...'.replace('.', 'e'), 'scsssssccsS....',
+    '.swwwwwwwsS....', '.wrrrrrwwwW....', '..wrrrwwwwW....',
+  ],
+  chews: [
+    '..EeeeeeeE.....', '.eEEssEEeeE....', '.sssssssssee...', '.skskskskssee..', 'ssssssssss.E...'.replace('.', 'e'), 'cccssssccccS...',
+    'csswwwwwsccS...', '.wwwrrwwwwW....', '..wwwwwwwwW....',
+  ],
+  glad: [
+    '..EeeeeeeE.....', '.eEEssEEeeE....', '.sskssskssee...', '.skskskskse....', 'ssssssssss.E...'.replace('.', 'e'), 'cccssssccsS....',
+    '.swwwwwwwsS....', '.wrRRRrwwwW....', '..wrrrwwwwW....',
+  ],
+} satisfies Record<string, string[]>;
+type Face = keyof typeof FACES;
+/** A cap that cuts through the clouds, he calls it: no brim, black lacquer in ridges, leaning back; and a beard to go with it. */
+const TALL = [
+  '......HHH.HHH..', '.....ihhhHhhhH.', '.....ihHhhHhhH.', '.....ihHhhHhH..', '.....ihHhhHhH..', '.....ihHhHhH...', '....ihHhhHhH...',
+  '....ihHhhHH....', '....ihHhHhH....', '....ihHhHH.....', '...ihhHhHH.....', '...ihhHhHhH....', '...iiiiiiiH....',
+];
+const BEARD = [
+  '..wwwwwwwwW....', '..wwwwwwwW.....', '..wwwwwwwW.....', '..wwwwwwW......', '...wwwwwW......', '...wwWwwW......', '...wwwwW.......',
+  '....wwwW.......', '....wwW........', '....wW.........', '.....W.........',
+];
+const ORCHID = ['o...o', 'Oo.oO', '.OqO.', '.oqo.', '..o..'], ORCHIDS = { o: BLOOM[1], O: BLOOM[2], q: BLOOM[0] };
+/** The line around him and what he holds. */
+const his = (c: string): string => {
+  for (const [cols, lines] of FOLDS) { const i = cols.indexOf(c); if (i >= 0) return lines[i]; }
+  return c === HIS.s || c === HIS.S || c === HIS.c ? '#B0785A' : c === HIS.T ? '' : c === CUFF ? MIST[0] : line(c);
+};
+/** 46 wide, 46 high; he sits on a chest with his legs crossed, the middle of him is column HE, his shoulders are on row 25. */
+const POET = { w: 56, h: 54, x: 31, y: 29 };
+/** Where a hand is, from the middle of his shoulders. */
+type At = [x: number, y: number];
+interface Way { face: Face; left: At; right: At; tilt?: number; hat?: number; hold?: (p: Px) => void; top?: (p: Px) => void }
+function poet({ face, left, right, tilt = 0, hat = 0, hold, top: last }: Way): Px {
+  const p = new Px(POET.w, POET.h), { x: X, y: Y } = POET, layer = (f: (q: Px) => void) => { const q = new Px(p.w, p.h); f(q); lay(p, q.outline(his), 0, 0); };
+  layer((q) => {
+    q.rect(X - 11, Y + 14, 23, 11, WOOD[2]).hline(X - 11, Y + 14, 23, WOOD[3]).hline(X - 11, Y + 18, 23, WOOD[1]).rect(X - 12, Y + 12, 25, 2, REED[2]).hline(X - 12, Y + 12, 25, REED[3]);
+  }); // what he sits on
+  layer((q) => {
+    q.line(X + 6, Y + 4, X + 12, Y - 7, CAP[0])
+      .line(X + 7, Y + 4, X + 13, Y - 7, CAP[1]).line(X + 7, Y - 3, X + 13, Y, GOLD[2]).line(X + 7, Y - 2, X + 12, Y + 1, GOLD[1])
+      .rect(X + 12, Y - 9, 3, 3, GOLD[2]).set(X + 14, Y - 7, GOLD[1]);
+  }); // the hilt of his long sword
+  layer((q) => { // the robe, over his knees
+    for (let y = 0; y < 13; y++) {
+      const hw = [4, 5, 6, 6, 6, 6, 6, 7, 9, 11, 12, 12, 11][y];
+      for (let x = -hw; x <= hw; x++) q.set(X + x + (y < 7 ? 1 : 0), Y + y, x < -hw + 3 ? SILK[3] : x > hw - 3 ? SILK[1] : SILK[2]);
+    }
+    q.line(X - 7, Y + 9, X + 1, Y + 11, SILK[0]).line(X + 8, Y + 9, X + 1, Y + 11, SILK[0]); // his legs, crossed
+    for (let i = 0; i < 6; i++) q.set(X - 3 + i * 0.6, Y + i, CUFF).set(X + 5 - i * 0.6, Y + i, CUFF).set(X - 2 + i * 0.6, Y + i, SILK[1]);
+    q.rect(X - 5, Y + 6, 13, 2, LEAF[2]).hline(X - 5, Y + 6, 13, LEAF[3]);
+    // orchids, threaded, over his shoulder
+    q.line(X + 7, Y, X + 2, Y + 7, LEAF[2]).line(X + 8, Y + 2, X + 4, Y + 8, LEAF[3]).line(X + 3, Y + 7, X + 4, Y + 12, LEAF[2]);
+    for (const [dx, dy] of [[4, -1], [3, 5]]) q.sprite(ORCHID, ORCHIDS, X + dx, Y + dy);
+  });
+  const sleeve = ([hx, hy]: At, side: -1 | 1) => layer((q) => {
+    const x0 = X + side * 5 + (side < 0 ? 1 : 0), y0 = Y + 2, x1 = X + hx, y1 = Y + hy, n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), 1);
+    for (let i = 0; i <= n; i++) {
+      const k = i / n, x = Math.round(x0 + (x1 - x0) * k), y = Math.round(y0 + (y1 - y0) * k), low = y + 2 + Math.round(5 * k ** 1.4), wd = 2;
+      for (let j = y - 1; j <= low; j++) q.rect(x - (side < 0 ? 1 : 0), j, wd, 1, k > 0.88 ? CUFF : j === y - 1 ? SILK[3] : j > low - 2 ? SILK[1] : SILK[2]);
+    }
+  });
+  const hand = ([hx, hy]: At, side: -1 | 1) => layer((q) => q.rect(X + hx + (side < 0 ? -3 : 2), Y + hy - 1, 2, 3, HIS.s));
+  sleeve(right, 1); hand(right, 1);
+  // his head
+  const hx = X - 7 + tilt, hy = Y - 9;
+  const off = hat > 1 ? hat + 2 : hat; // when it flies up, one sees the knot his hair is in, and the pin
+  if (off > 1) layer((q) => q.sprite(['.eee.', 'eeeeE', 'eeeeE', '.eeE.'], HIS, hx + 4, hy - 4));
+  layer((q) => q.sprite(FACES[face], HIS, hx, hy));
+  layer((q) => q.line(hx + 1, hy - 1, hx + 11, hy - 4, GOLD[1]).set(hx + 1, hy - 1, GOLD[2]).rect(hx + 11, hy - 5, 1, 2, GOLD[2]));
+  if (off > 1) layer((q) => q.sprite(['.eeE.', 'eeeeE'], HIS, hx + 4, hy - 4));
+  { const q = new Px(p.w, p.h).sprite(TALL, HIS, hx + (off > 1 ? 1 : 0), hy - TALL.length - off).outline(his, { only: (c) => c !== CAP[2] || off > 1 }); lay(p, q, 0, 0); }
+  layer((q) => q.sprite(BEARD, HIS, hx, Y));
+  const tie = (x0: number, y0: number, x1: number, y1: number) => p.line(hx + x0, hy + y0, hx + x1, hy + y1, CAP[0]); // two ribbons, tied under his chin
+  tie(9, -off, 9, 7); tie(9, 7, 7, 9); p.rect(hx + 6, hy + 9, 2, 2, CAP[1]); tie(8, 10, 10, 13); tie(10, 14, 10, 17); tie(5, 10, 2, 12); tie(1, 13, 1, 17);
+  sleeve(left, -1);
+  if (hold) layer(hold);
+  hand(left, -1);
+  if (last) last(p);
+  return p;
+}
+/** What he holds in the hand in front of him: strips of bamboo on two cords, `n` of them open, one end lower by `drop`. */
+const slips = (n: number, x0: number, y0: number, drop: number) => (q: Px) => {
+  for (let i = 0; i < n * 3; i++) {
+    const x = POET.x + x0 + i, y = POET.y + y0 + Math.round((drop * i) / (n * 3)), k = i % 3;
+    q.vline(x, y, 11, k === 2 ? SLIP[0] : SLIP[2]).set(x, y + 2, SLIP[1]).set(x, y + 8, SLIP[1]);
+    if (k === 1) q.set(x, y + 4, '#6B5B4A').set(x, y + 6, i % 2 ? '#6B5B4A' : null);
+  }
+  q.rect(POET.x + x0 - 3, POET.y + y0 - 1, 4, 13, SLIP[1])
+    .vline(POET.x + x0 - 2, POET.y + y0 - 1, 13, SLIP[2]).rect(POET.x + x0 - 3, POET.y + y0 + 2, 4, 1, FIVE[0])
+    .rect(POET.x + x0 - 3, POET.y + y0 + 8, 4, 1, FIVE[0]); // the end that is still rolled up
+};
+/** A zongzi on his hand; with a bite out of it once he has begun. */
+const treat = (H: number, fill: Filling, x: number, y: number, gone = 0) => (q: Px) => {
+  const p = new Px(q.w, q.h);
+  stand(p, H, POET.x + x, POET.y + y, fill);
+  for (let j = 0; j < p.h; j++) for (let i = 0; i < p.w; i++) if (Math.hypot(i - POET.x - x - 2, j - POET.y - y + H + 1) < gone) p.d[j * p.w + i] = null;
+  lay(q, p, 0, 0);
+};
+/** The five colours, from (x0, y0) to (x1, y1), hanging through. */
+const silk = (q: Px, x0: number, y0: number, x1: number, y1: number, sag: number): void => {
+  const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) + sag;
+  for (let i = 0; i <= n; i++) { const k = i / n; q.rect(POET.x + x0 + (x1 - x0) * k, POET.y + y0 + (y1 - y0) * k + Math.sin(k * Math.PI) * sag, 2, 1, FIVE[Math.floor(i / 2.5) % 5]); }
+};
+const brush = (q: Px, x: number, y: number): void => {
+  q.line(POET.x + x, POET.y + y, POET.x + x + 5, POET.y + y - 7, WOOD[0])
+    .line(POET.x + x + 1, POET.y + y, POET.x + x + 6, POET.y + y - 7, WOOD[2]).rect(POET.x + x - 1, POET.y + y, 2, 3, '#3A3644');
+};
+const spark = (q: Px, at: At[], c = GOLD[1]): void => at.forEach(([x, y]) => q.set(POET.x + x, POET.y + y - 1, c).hline(POET.x + x - 1, POET.y + y, 3, c).set(POET.x + x, POET.y + y + 1, c));
+/** All that he does: a poem and the tears it moves him to, a zongzi, a line about the zongzi. */
+const deeds = () => {
+  const poem = slips(5, -24, -8, 1), low = slips(5, -23, -3, 1), whole = treat(14, 'none', -18, 3), open = treat(14, 'date', -18, 3),
+    eaten = treat(14, 'date', -18, 3, 5), less = treat(14, 'date', -18, 3, 8), free: At = [-15, 3], rest: At = [3, 7];
+  return {
+    read0: poet({ face: 'reads', left: free, right: rest, hold: poem }), read1: poet({ face: 'shut', left: free, right: rest, hold: poem }),
+    sing0: poet({ face: 'sings', left: free, right: [11, -3], hold: poem }), sing1: poet({ face: 'sings', left: free, right: [12, -7], tilt: 1, hold: poem }),
+    weep0: poet({ face: 'weeps', left: [-14, 7], right: [8, 0], hold: low }), weep1: poet({ face: 'weeps', left: [-14, 7], right: [6, -4], tilt: -1, hold: low }),
+    start: poet({ face: 'wide', left: [-11, -3], right: [11, -3], hat: 3 }), stare: poet({ face: 'wide', left: [-10, 3], right: [9, 5], hat: 1 }),
+    got: poet({ face: 'wide', left: free, right: rest, hold: whole }), likes: poet({ face: 'reads', left: free, right: rest, hold: whole }),
+    pull0: poet({
+      face: 'reads', left: free, right: [4, 1], hold: whole, top: (p) => silk(p, -17, -4, 4, 0, 5),
+    }), pull1: poet({ face: 'glad', left: free, right: [11, -5], hold: open, top: (p) => silk(p, -12, 0, 12, -6, 7) }),
+    bite: poet({ face: 'bites', left: [-10, 2], right: rest, tilt: -1, hold: treat(14, 'date', -13, 2) }),
+    chew0: poet({ face: 'chews', left: free, right: rest, hold: eaten }), chew1: poet({ face: 'chews', left: free, right: rest, tilt: -1, hold: eaten }),
+    bliss0: poet({
+      face: 'glad', left: free, right: [7, -4], tilt: -1, hold: eaten, top: (p) => spark(p, [[-14, -17], [12, -15]]),
+    }), bliss1: poet({ face: 'glad', left: free, right: [7, -4], tilt: 1, hold: eaten, top: (p) => spark(p, [[-12, -21], [14, -11]]) }),
+    more: poet({ face: 'chews', left: free, right: rest, hold: less }),
+    there: poet({ face: 'wide', left: [-13, 6], right: [9, 6], tilt: -1 }), laugh0: poet({ face: 'glad', left: [-6, 6], right: [5, 6] }), laugh1: poet({
+      face: 'glad', left: [-6, 6], right: [5, 6], tilt: 1, hat: 1,
+    }),
+    write0: poet({
+      face: 'reads', left: [-14, 7], right: [-4, 2], tilt: -1, hold: low, top: (p) => brush(p, -13, 0),
+    }), write1: poet({ face: 'reads', left: [-14, 7], right: [-3, 5], tilt: -1, hold: low, top: (p) => brush(p, -11, 4) }),
+    think: poet({
+      face: 'shut', left: [-14, 7], right: [7, -4], tilt: 1, hold: low,
+    }), shows: poet({
+      face: 'glad', left: [-15, -3], right: rest, hold: slips(5, -24, -14, 0),
+    }), gives: poet({ face: 'glad', left: [-13, 8], right: rest, tilt: -1, hold: treat(11, 'date', -16, 8) }),
+    joy0: poet({ face: 'glad', left: [-10, -6], right: [11, -6] }), joy1: poet({ face: 'glad', left: [-11, -10], right: [12, -10], hat: 2 }),
+  };
+};
+
+/* ------------------------------------------------------------- the thief */
+const TEAL = ['#23707F', '#3D97A6', '#74C2C6', '#B5E2DE'], PALE = ['#C9E3C6', '#EDF7E2'], FIN = ['#D9674F', '#F2937A'];
+const LINED = (c: string): string => (TEAL.includes(c) || PALE.includes(c) ? '#1F6170' : FIN.includes(c) ? '#A94B39' : c === RICE[3] ? '#7FB0B4' : line(c));
+type Mug = 'looks' | 'drools' | 'nips' | 'winces' | 'sneezes' | 'tied' | 'sulks' | 'fed';
+/** The flood dragon that takes the rice: 24 wide, 18 high, looking to the left. */
+const MUG: Record<'shut' | 'open', string[]> = {
+  shut: [
+    '...............hh.......', '.....lll.......hH..f....', '...llwwwll....hH..ff....', '..llwwwwwll...hH.fF.....', '..lwwwwwwwlttttttfFf....',
+    '..lwwwwwwwltttttttF.....', '..lwwwwwwwlttttttttff...', '.tllwwwwwlltttttttttF...', 'tnttllllltttttttttttt...', 'ttttttttttttttcctttttf..',
+    'tttttttttttttcccctttTF..', '.pppppppppppttcctttTT...', '..pppppppppppptttttTT...', '....ppppppppptttttTT....',
+  ],
+  open: [
+    '...............hh.......', '.....lll.......hH..f....', '...llwwwll....hH..ff....', '..llwwwwwll...hH.fF.....', '..lwwwwwwwlttttttfFf....',
+    'n.lwwwwwwwltttttttF.....', 'tttlwwwwwwlttttttttff...', 'tttllwwwlltttttttttttF..', 'ttttttttttttttcctttttf..', '.wrrrrrrrttttccccttttF..',
+    '..rrrRRrrrttttcctttTT...', '..rRRRRRrrrttttttttTT...', '..prrrrrrppttttttttTT...', '..pppppppppptttttTTT....',
+  ],
+};
+/** 60 wide, 46 high; the river is on row 40. `down`: how far it has sunk; `n`: which way the water goes round it. */
+const THIEF = { w: 64, h: 46, x: 6, sea: 40 };
+function thief(mug: Mug | 'none', down = 0, n = 0, bow = false): Px {
+  const p = new Px(THIEF.w, THIEF.h); if (mug === 'none') return p;
+  const wide = mug === 'drools' || mug === 'sneezes', back = mug === 'winces' ? 3 : mug === 'sneezes' ? -1 : 0, hx = THIEF.x + back, hy = 8 + down - (mug === 'winces' ? 1 : 0), pal = {
+    t: TEAL[1], T: TEAL[0], l: TEAL[2], n: TEAL[0], w: RICE[3], h: GOLD[2], H: GOLD[1], f: FIN[1], F: FIN[0], p: PALE[1], c: '#F2A79A', r: CORAL[0],
+    R: CORAL[2],
+  };
+  const q = new Px(p.w, p.h);
+  for (let y = hy + 11; y < THIEF.sea; y++) { // the neck, up out of the water
+    const k = (y - hy - 11) / 20, x = Math.round(hx + 11 + Math.sin(k * 2.6) * 5 + k * 3), hw = 5; for (let i = -hw; i <= hw; i++) q.set(x + i, y, i < -1 ? PALE[(y - hy) % 3 ? 1 : 0] : i > 3 ? TEAL[0] : (y + i) % 4 === 0 && i > 0 ? TEAL[2] : TEAL[1]); if ((y - hy) % 4 < 2) q.set(x + hw + 1, y, FIN[1]).set(x + hw + 2, y, (y - hy) % 4 ? FIN[0] : null);
+  }
+  q.sprite(MUG[wide ? 'open' : 'shut'], pal, hx, hy);
+  const eye = (rows: string[], x: number, y: number) => {
+    for (let j = 3; j < 7; j++) for (let i = 3; i < 10; i++) if (rows[0] === 'lid' && q.get(hx + i, hy + j) === RICE[3]) q.set(hx + i, hy + j, TEAL[2]);
+    (rows[0] === 'lid' ? rows.slice(1) : rows).forEach((row, j) => [...row].forEach((c, i) => c !== '.'
+      && q.set(hx + x + i, hy + y + j, c === 'k' ? '#1E3A44' : c === 'w' ? RICE[3] : c === 'T' ? HIS.T : TEAL[0])));
+  };
+  if (mug === 'looks') eye(['wkk', 'kkk', 'kkk', 'kkk'], 3, 3);
+  else if (mug === 'drools') eye(['wkkk', 'kkwk', 'kkkk', 'kkkk'], 3, 3);
+  else if (mug === 'nips' || mug === 'tied') eye(['kk', 'kk', 'kk'], 3, 5);
+  else if (mug === 'winces' || mug === 'sneezes') eye(['lid', 'kk....', '..kkk.', 'kk....'], 4, 3);
+  else if (mug === 'sulks') eye(['lid', 'kkkkkk', '.kk...', '.kk...'], 3, 4);
+  else eye(['lid', '..kk..', '.k..k.', 'k....k'], 3, 3);
+  p.d = [...q.outline(LINED).d];
+  if (mug === 'drools') p.rect(hx + 2, hy + 13, 1, 4, HIS.T).set(hx + 3, hy + 16, HIS.T);
+  if (mug === 'sulks') p.rect(hx + 3, hy + 8, 2, 3, HIS.T).rect(hx + 8, hy + 8, 1, 2, HIS.T);
+  if (mug === 'fed') { const z = new Px(p.w, p.h); stand(z, 11, hx + 1, hy + 19, 'date'); lay(p, z, 0, 0); }
+  if (bow) {
+    for (let y = 0; y < 6; y++) p.set(hx + 5, hy + 8 + y, FIVE[y % 5]).set(hx + 6, hy + 8 + y, FIVE[(y + 1) % 5]);
+    lay(p, inked(['rr...yy', 'r.r.y.y', 'rrrkyyy', '..bkg..', '.b...g.', 'bb...gg'], { r: FIVE[0], y: FIVE[1], k: RICE[3], b: FIVE[2], g: FIVE[4] }), hx - 3, hy + 7);
+  }
+  // the end of its tail, a good way behind
+  const up = Math.max(0, 12 - down), t = new Px(p.w, p.h);
+  if (up) {
+    for (let i = 0; i <= up; i++) {
+      const x = hx + 42 + Math.round(Math.sin(i / 3.4 + n * 0.5) * 2.4), y = THIEF.sea - i, wd = Math.max(1, Math.round(5 - i * 0.32));
+      t.hline(x, y, wd, TEAL[1]).set(x, y, TEAL[2]);
+      if (i === up) t.sprite(['f...f', 'Ff.fF', '.fff.'], { f: FIN[1], F: FIN[0] }, x - 2, y - 3);
+    }
+    lay(p, t.outline(LINED), 0, 0);
+  }
+  // nothing of it shows below the river, and the river goes round it
+  for (let y = THIEF.sea; y < p.h; y++) for (let x = 0; x < p.w; x++) p.d[y * p.w + x] = null;
+  const mid = hx + (down > 14 ? 9 : 14); p.hline(mid - 11 - n, THIEF.sea, 9, RICE[3])
+    .hline(mid + 3 + n, THIEF.sea, 8, RICE[3]).hline(mid - 7 + n, THIEF.sea + 1, 15, JADE[4]).hline(mid - 4, THIEF.sea + 2, 7 + n * 2, RICE[3]); if (up) p.hline(hx + 38 + n, THIEF.sea, 11, RICE[3]);
+  if (mug === 'sneezes') {
+    const puff = new Px(p.w, p.h);
+    [[-2, 10, 3], [-5, 13, 3], [0, 15, 2]].forEach(([x, y, rad]) => puff.disc(hx + x + n, hy + y, rad, RICE[3]));
+    lay(p, puff.outline('#A9D2D0'), 0, 0);
+    [[-6, 7], [2, 19], [-7, 17], [-3, 5]].forEach(([x, y]) => p.set(hx + x - n, hy + y, '#8CC8D8'));
+  }
+  return p;
+}
+const pranks = () => ({
+  none: thief('none'), eyes0: thief('looks', 24, 0), eyes1: thief('looks', 24, 1), half: thief('looks', 13, 1), up0: thief('looks', 0, 0), up1: thief('looks', 1, 1), hungry0: thief('drools', 0, 0), hungry1: thief('drools', 1, 1), nips: thief('nips', 1, 0), winces0: thief('winces', 0, 1), winces1: thief('winces', -2, 0),
+  achoo0: thief('sneezes', 1, 0), achoo1: thief('sneezes', 1, 2), tied0: thief('tied', 0, 0, true), tied1: thief('tied', 1, 1, true), sulks0: thief('sulks', 1, 0, true), sulks1: thief('sulks', 2, 1, true), sinks: thief('sulks', 13, 1, true), gone: thief('sulks', 24, 0, true), begs0: thief('looks', 13, 0, true), begs1: thief('looks', 14, 1, true), fed0: thief('fed', 2, 0), fed1: thief('fed', 0, 1), fedLow: thief('fed', 14, 0),
+});
+let CAST: { poet: ReturnType<typeof deeds>; thief: ReturnType<typeof pranks> } | undefined;
+/** Both of them are the same on every strip, so they are drawn once. */
+const cast = () => (CAST ??= { poet: deeds(), thief: pranks() });
+type Deed = keyof ReturnType<typeof deeds>;
+type Prank = keyof ReturnType<typeof pranks>;
+
 /* ------------------------------------------------------------------ Clawd */
 const CLAY = '#D77757', LID = '#9C4A32', EYE = '#141414';
 /** Clawd in a zongzi leaf, tied up with a thread of five colours: eyes, claws and feet look out. `legs`: a step. */
@@ -454,9 +700,14 @@ const AHEAD = 13;
  * the leaf it was wrapped in, and now the crew keeps time with it. The boat stops a hand's breadth short: up over the
  * dragon's face and out to the tip of its nose, and the pennant is theirs. The big zongzi has been watching: when somebody
  * small in a leaf climbs out of the basket it takes it for its own, until the leaf comes off. `ashore`: how high it is when
- * it stands on the bank of a strip `w` wide.
+ * it stands on the bank of a strip `w` wide, `shelf`: on which row.
+ *
+ * Behind the basket sits Qu Yuan, the poet they once rowed out for, and is moved to tears by himself, until a zongzi lands in
+ * his hand. He told people to wrap the rice in leaves and tie it with five colours, because a flood dragon was stealing it
+ * (Wu Jun, Xu Qixie ji): here it is again, takes Clawd in its leaf for one more, gets the thread up its nose and sneezes
+ * Clawd out of the leaf. In the end it is given one, without the thread.
  */
-function racing(c: Crew, S: number, span: number, dir: 1 | -1, travel: number, seed: number, w: number, ashore: number): Part[] {
+function racing(c: Crew, S: number, span: number, dir: 1 | -1, travel: number, seed: number, w: number, ashore: number, shelf: number): Part[] {
   const r = rng(seed * 7 + 3), foot = DECK + 1;
   const as = (p: Pose | Px): Px => {
     const d = p instanceof Px ? p : pose(p);
@@ -477,7 +728,8 @@ won0: as(victor({ right: 'down' }, 0)), won1: as(victor({ right: 'out' }, 1)), w
   type Name = Parameters<typeof s.put>[0];
   type Show = [at: number, n: number];
   const way: Show[] = [[0, 0]], crew: Show[] = [], heads: Show[] = [], tools: Show[] = [], wet: Show[] = [], basket: Show[] = [[0, 0]],
-    pops: Show[] = [[0, 0]], flag: Show[] = [], joy: Show[] = [[0, 0]], fond: Show[] = [], blade: Beat[] = [];
+    pops: Show[] = [[0, 0]], flag: Show[] = [], joy: Show[] = [[0, 0]], fond: Show[] = [], poem: Show[] = [], theft: Show[] = [], blade: Beat[] = [];
+  const { poet: he, thief: it } = cast(), deed = Object.keys(he) as Deed[], prank = Object.keys(it) as Prank[];
   let u = BOW, up = 0, done = 0;
   const put = (n: Name, ms: number) => s.put(n, ms, u, foot - 1 - up);
   const take = (t: Tool, at = s.now()) => tools.push([at, TOOLS.indexOf(t)]), mood = (m: Mood, at = s.now()) => heads.push([at, MOODS.indexOf(m)]),
@@ -495,6 +747,14 @@ won0: as(victor({ right: 'down' }, 0)), won1: as(victor({ right: 'out' }, 1)), w
     if (i === 2) wash(size, s.now(), Math.min(260, ms * 0.5));
     put(`row${i as 0 | 1 | 2 | 3}`, ms * k);
   });
+  /** What the old poet does from `at` on, one thing after another, instead of what he was going to do; the thief likewise. */
+  const story = (list: Show[], names: readonly string[]) => (at: number, then: [string, number][]): void => {
+    const i = list.findIndex(([t]) => t >= at);
+    if (i >= 0) list.splice(i);
+    for (const [n, ms] of then) { list.push([at, names.indexOf(n)]); at += ms; }
+  };
+  const does = story(poem, deed) as (at: number, then: [Deed, number][]) => void, steals = story(theft, prank) as (at: number, then: [Prank, number][]) => void;
+  const loops = <N extends Deed | Prank>(n: number, list: [N, number][]): [N, number][] => Array.from({ length: n }, () => list).flat();
   mood('ahead'); sees('on');
 
   // ---- half a beat behind
@@ -507,6 +767,7 @@ won0: as(victor({ right: 'down' }, 0)), won1: as(victor({ right: 'out' }, 1)), w
   [460, 370, 300, 240, 200].forEach((ms, i) => stroke('oar', ms, 1 + (i >> 1)));
   mood('back');
   for (let i = 0; i < 15; i++) { take(i % 2 ? 'blur1' : 'blur0'); if (i % 3 === 0) wash(i < 4 ? 3 : 4, s.now(), 210); put(i % 2 ? 'pull1' : 'pull0', 78); }
+  does(0, [['read0', 1200], ['read1', 140], ['read0', 420], ...loops(3, [['sing0', 330], ['sing1', 330]]), ['read0', 520], ...loops(6, [['weep0', 420], ['weep1', 420]])]);
   const crack = s.now(); beat(push, crack, 520, true); go(Math.round(travel * 0.2), push + 600, 420);
   // ---- the paddle, and over backwards
   take('stub'); mood('wide'); look('reach', false, crack); look('rest', false, crack + 420);
@@ -516,6 +777,11 @@ won0: as(victor({ right: 'down' }, 0)), won1: as(victor({ right: 'out' }, 1)), w
   } blade.push([crack + 18 * 62, 0, 90, 0]);
   put('snap', 420); take('none');
   [2, 4, 6, 8, 10, 11, 12, 12, 12, 12, 12, 12, 11, 11, 10, 9].forEach((h, i) => { u = BOW + 1 + i; up = h; put((['t0', 't1', 't2', 't3'] as const)[(1 + (i >> 1)) % 4], 46); });
+  // over his knees it goes, and out of the basket comes something for him
+  does(crack + 380, [
+    ['start', 760], ['stare', 480], ['got', 620], ['likes', 640], ['pull0', 460], ['pull1', 760], ['bite', 380],
+    ...loops(4, [['chew0', 170], ['chew1', 170]]), ...loops(3, [['bliss0', 280], ['bliss1', 280]]),
+  ]);
   basket.push([s.now(), 2]); [1, 2, 3, 4, 0].forEach((n, i) => pops.push([s.now() + i * 95, n]));
   sees('gasp');
   for (let i = 0; i < 9; i++) { basket.push([s.now(), 2 + (i % 2)]); if (i === 3) mood('back'); put(i % 2 ? 'kick1' : 'kick0', i > 5 ? 210 : 130); }
@@ -528,20 +794,35 @@ won0: as(victor({ right: 'down' }, 0)), won1: as(victor({ right: 'out' }, 1)), w
   put('leaf', 720); put('leafShut', 130); put('leaf', 260); put('leafBack', 560); put('leafOn', 380); for (let i = 0; i < 3; i++) { put('leafUp', 130); put('leaf', 130); }
   look('rest');
   // ---- chopsticks
+  const dips = s.now(); steals(dips - 1500, [
+    ...loops(2, [['eyes0', 330], ['eyes1', 330]]), ['half', 180], ...loops(2, [['up0', 300], ['up1', 300]]),
+    ...loops(4, [['hungry0', 220], ['hungry1', 220]]),
+  ]);
   for (let i = 0; i < 4; i++) { take('sticks0'); put('leafA', 250); take('sticks1'); if (i < 3) wash(1, s.now() + 60, 160); put('leafB', 250); }
-  take('sticks0'); put('leaf', 620); put('leafShut', 130); put('leaf', 340); take('none'); put('leafUp', 420);
+  // the thief is as fond of rice as ever, takes Clawd for some, and gets the five colours up its nose
+  take('sticks0'); put('leaf', 420); take('none'); sees('gasp'); const caught = s.now(); put('leafBack', 460);
+  steals(caught, [['hungry0', 300], ['nips', 460], ['winces0', 300], ['winces1', 480]]); put('leafShut', 300); put('leafBack', 480); put('leafUp', 300);
+  does(caught - 200, [
+    ['there', 1740], ['start', 420], ...loops(5, [['laugh0', 190], ['laugh1', 190]]), ['think', 640],
+    ...loops(3, [['write0', 230], ['write1', 230], ['write0', 230], ['write1', 230], ['think', 460]]),
+  ]);
+  steals(s.now(), [['achoo0', 150], ['achoo1', 330], ['tied0', 420], ['tied1', 420], ...loops(2, [['sulks0', 330], ['sulks1', 330]]), ['sinks', 240], ['gone', 700], ['none', 0]]);
   // ---- the leaf, and now the others keep time with it
   mood('ahead'); put('leafLow', 150); sees('gasp'); sees('blink', s.now() + 1500); sees('on', s.now() + 1640); put('free', 150); take('leaf4'); put('proud', 480);
   const rest = travel - done, times = [460, 400, 360, 330, 310, 300, 300, 300],
     share = times.map((_, i) => Math.round((rest * (i + 1)) / times.length) - Math.round((rest * i) / times.length));
   times.forEach((ms, i) => { const t = s.now(); beat(t, t + ms + 20, ms, i > 0); go(share[i], t + ms * 0.45, 45); stroke('leaf', ms, Math.min(4, 2 + (i >> 1))); });
-  // ---- a hand's breadth short
+  // ---- a hand's breadth short; and the old man is not one to bear a grudge
+  const here = s.now(); does(here, [['shows', 800], ['there', 420], ['pull1', 560], ['gives', 1300], ['laugh0', 200]]);
+  steals(here + 700, [['gone', 400], ...loops(3, [['begs0', 260], ['begs1', 260]]), ...loops(8, [['fed0', 280], ['fed1', 280]]), ['fedLow', 260], ['none', 0]]);
   look('rest'); take('leaf4'); mood('wide'); put('proud', 420); put('row2', 380); take('none'); put('bang', 460); put('low', 140);
   const over = (x: number) => (x >= 31 ? 0 : x >= 24 ? Math.round((31 - x) * 2.45) : DECK - SNOUT);
   while (u > 7) { u--; up = over(u); if (u === 20) mood('ouch'); if (u === 9) mood('back'); put((u >> 1) % 2 ? 'run0' : 'run1', u > 22 ? 66 : 54); }
   put('stretch1', 340); put('stretch2', 170); put('stretch0', 240); put('stretch1', 110); u--; put('stretch2', 280); put('stretch0', 190); u--; put('stretch2', 240); put('stretch1', 160); u--; put('stretch0', 170);
   // ---- theirs
-  const won = s.now(); flag.push([won, 2]); mood('glad'); sees('glad');
+  const won = s.now(); does(won, [
+    ...loops(6, [['joy0', 240], ['joy1', 240]]), ...loops(3, [['laugh0', 200], ['laugh1', 200]]), ['shows', 1200], ['read0', 0],
+  ]); flag.push([won, 2]); mood('glad'); sees('glad');
   for (let i = 0; i < 9; i++) look(i % 2 ? 'cheers' : 'cheer', false, won + 120 + i * 280);
   for (const t of [60, 1080]) [1, 2, 3, 4, 5, 0].forEach((n, i) => joy.push([won + t + i * 115, n]));
   for (let i = 0; i < 3; i++) { put('won0', 260); put('won1', 260); } put('wonShut', 420); put('won0', 240);
@@ -583,11 +864,13 @@ won0: as(victor({ right: 'down' }, 0)), won1: as(victor({ right: 'out' }, 1)), w
   const flown: Beat[] = [[0, left(20, 11), 84, 0], ...blade.map(([t, v, y, n]): Beat => [Math.floor(t), left(v - 5, 11), Math.round(y) - 5, n])];
   const H = c.big || ashore, big = LOVES.map((l) => zongzi(H, 'date', l)), at0 = CARGO + Math.round(H * 0.54) - zmid(H);
   return [
-    c.big ? aboard(big, at0, DECK + 4 - H, fond) : act(flip(big), tidy(fond).map(([t, n]): Beat => [t, clampI(left(AHEAD + at0, big[0].w), 0, w - big[0].w), G + 5 - H, n]), dur),
+    c.big ? aboard(big, at0, DECK + 4 - H, fond) : act(flip(big), tidy(fond).map(([t, n]): Beat => [t, clampI(left(AHEAD + at0, big[0].w), 0, w - big[0].w), shelf - H, n]), dur),
+    aboard(Object.values(he), 55 - POET.x, 28, poem),
     act(flip(marks()), tidy(flag).map(([t, n]): Beat => [t, left(-1, 15), 56, n]), dur),
     aboard(LOOKS.map((l) => ship(c, frame, team, drummer, helm, l)), 0, SHIP.y, crew),
     aboard(baskets(), BASKET - 10, 61, basket), aboard(MOODS.map(head), -1, HEAD_AT - 1, heads), aboard(thrown(), BASKET - 20, 52, pops),
     act(flip(blades()), flown, dur), aboard(threads(), 3 - 20, 26, joy),
+    aboard(Object.values(it), 48 - THIEF.x, 94 - THIEF.sea, theft),
     { ...crab, x: mine[0][1], y: mine[0][2], beats: mine },
     aboard(TOOLS.map(tool), BOW - OAR.cx, DECK - OAR.foot, tools), aboard([splash(0, 0), ...[1, 2, 3, 4].flatMap((k) => [splash(k, 0), splash(k, 1)])], BOW - 12, KEEL - 25, wet),
   ];
@@ -860,29 +1143,36 @@ function bamboo(s: Scene, x: number, h: number): void {
   const b = p.bbox(), o = new Px(b.x1 - b.x0 + 3, b.y1 - b.y0 + 3); lay(o, p, 1 - b.x0, 1 - b.y0); o.outline((c) => (c === LEAF[1] ? LEAF[1] : c === LEAF[4] ? LEAF[3] : LEAF[2]));
   s.parts.push({ type: 'sway', px: o, x: x - 32 + b.x0 - 1, y: top - h - 8 + b.y0 - 1, amp: 2, dur: T(4 + r() * 2), delay: T(-r() * 5) });
 }
-/** A banana plant, 26 wide: leaves that go up, bend over and are torn by the wind. */
-function banana(s: Scene, x: number): void {
-  const { l, r } = s, tall = 10 + Math.floor(r() * 5), up = top - tall, lit = [LEAF[4], LEAF[3], LEAF[2]];
-  l.mid.rect(x - 2, up, 4, tall + 1, REED[3]).vline(x - 2, up, tall + 1, LEAF[4]).vline(x + 1, up, tall + 1, REED[2]);
-  const p = new Px(44, 44);
-  for (const [lean, len, back] of [[-0.35, 25, 1], [0.4, 24, 1], [-1.15, 21, 0], [1.2, 20, 0], [0.05, 21, 0]]) {
-    const leaf = new Px(44, 44); let X = 22, Y = 34, a = -Math.PI / 2 + lean * 0.45;
-    for (let i = 0; i <= len; i++) {
-      const k = i / len, hw = k < 0.2 ? 0 : 4 * Math.sin(Math.PI * Math.min(1, (k - 0.12) / 0.95)) ** 0.8;
-      X += Math.cos(a) * 1.05; Y += Math.sin(a) * 1.05; a += lean * 0.105 * (0.4 + k);
-      for (let j = -hw; j <= hw; j += 0.5) if (!(i % 5 === 4 && Math.abs(j) > hw * 0.6)) leaf.set(X - Math.sin(a) * j, Y + Math.cos(a) * j, Math.abs(j) < 0.4
-        ? LEAF[5]
-        : lit[Math.min(2, back + (j * (lean < 0 ? -1 : 1) > 0 ? 1 : 0))]);
-    }
-    lay(p, leaf.outline((c) => (c === LEAF[2] ? LEAF[1] : LEAF[2])), 0, 0);
+/** What the old poet's songs are full of: orchids in their long leaves, and mugwort beside them. 34 wide. */
+function orchids(s: Scene, x0: number): void {
+  const { r } = s, p = new Px(40, 34), herb = new Px(40, 34), at = r() < 0.5 ? 14 : 25, side = at < 20 ? 1 : -1;
+  for (const [dx, tall, lean] of [
+    [-1, 15, -1.5], [2, 13, 1.7], [-3, 11, -2.6], [3, 9, 2.9], [0, 17, 0.5], [1, 12, -0.8],
+  ]) for (let i = 0; i <= tall * 1.25; i++) {
+    const k = i / (tall * 1.25), x = at + dx * 0.6 + lean * 5 * k ** 1.7, y = 32 - tall * Math.sin(k * 2.1);
+    p.set(x, y, k > 0.75 ? LEAF[4] : LEAF[3]).set(x + 1, y, LEAF[2]);
   }
-  s.parts.push({ type: 'sway', px: p, x: x - 22, y: up - 33, amp: 1, dur: T(3.6 + r() * 2), delay: T(-r() * 4) });
+  for (const [x1, y1, bent] of [[-9, 9, -1], [1, 5, 1], [9, 11, 1]]) {
+    p.line(at, 28, at + x1 * 0.7, y1 + 8, REED[2]).line(at + x1 * 0.7, y1 + 8, at + x1, y1 + 3, REED[2]);
+    p.sprite(ORCHID, ORCHIDS, at + x1 - 2, y1).sprite(['.o.', 'oqO', '.o.'], ORCHIDS, at + Math.round(x1 * 0.75) + bent * 2 - 1, y1 + 7);
+  }
+  for (let n = 0; n < 3; n++) {
+    const x = at + side * (13 + n * 3) - 1, tall = 15 + ((n * 7 + Math.floor(r() * 4)) % 9);
+    for (let i = 0; i < tall; i++) {
+      const y = 32 - i, X = x + Math.round(side * (i / 9) ** 2 * 0.6);
+      herb.set(X, y, '#7F9A62');
+      if (i > 3 && i % 3 === 0) { const wd = i > tall - 5 ? 1 : 2; for (let k = 1; k <= wd; k++) herb.set(X - k, y - k + 1, '#A9BF8C').set(X + k, y - k + 1, '#C3D3AC'); }
+    }
+  }
+  lay(p, herb.outline('#6E8755'), 0, 0);
+  const o = new Px(40, 34); lay(o, p, 0, 0); o.outline(his);
+  s.parts.push({ type: 'sway', px: o, x: x0, y: top - 32, amp: 1, dur: T(3.6 + r() * 2), delay: T(-r() * 4) });
 }
 
 /* ------------------------------------------------------------ on the river */
 const BIRD = ['.oo.....', 'ookk....', '..kk....', '.kKk....', '.kkKkk..', '.kkkKkk.', '..kkkkk.', '..o.o...'],
   WINGS = ['k..oo..k', 'kkookkkk', '.kkkkkk.', '..kKkk..', '..kkkk..', '..kkkk..', '...kk...', '..o.o...'];
-/** A fisherman on a raft of bamboo with his cormorants, 48 wide; the raft is on row 28 of it. */
+/** The old fisherman, who stops his raft and hears the poet out, his cormorants with him. He looks to the left; 48 wide, the raft is on row 28 of it. */
 function raft(r: Dice): Px {
   const p = new Px(54, 40), k = { o: GOLD[1], k: '#5A665C', K: '#7E8B7F' };
   for (let x = 0; x < 48; x++) {
@@ -893,26 +1183,18 @@ function raft(r: Dice): Px {
   p.rect(18, 23, 7, 6, REED[1]).hline(18, 23, 7, REED[3]).hline(18, 26, 7, REED[2]).hline(19, 22, 5, SKY[2]); // the creel
   for (let i = 0; i < 31; i++) p.set(38 - Math.round(i * 0.12), 4 + i, i % 8 === 7 ? REED[0] : REED[2]);
   p.outline(line);
-  lay(p, person(wear(r), { head: 'straw', body: pick(r, ['shirt', 'robe'] as const), face: 'smile', left: 'hip', right: 'fore', line }), 24, 12);
+  lay(p, person(wear(r, { e: MIST[1] }), {
+    head: 'straw', body: 'robe', face: 'left', left: 'hold', right: 'fore',
+    extra: (q) => q.sprite(['wwwwww', 'wwwwW.', '.wwwW.', '.wwW..', '..w...'], { w: MIST[2], W: MIST[1] }, 3, 9),
+    line: (c) => (MIST.includes(c) ? his(c) : line(c)),
+  }), 24, 12);
   p.hline(1, 32, 9, RICE[3]).hline(14, 33, 12, JADE[4]).hline(33, 32, 16, RICE[3]);
   return p;
 }
-const BUFFALO = [
-  'h........h....................', 'hh......hh....................', '.hh....hhh...bbbbbbbbb........', '..hhbbhhh.bbblllllllllbbbb....', '...bbbbbb.bblllllllllllbbbbb..', '.bbbbbbbbbbbllllllllbbbbbbbbb.',
-  '..bkbbkbb.bbbbbbbbbbbbbbbbbbb.', '..bbbbbbBBbbbbbbbbbbbbbbbbbbbt', '..bnnnnbBBbbbbbbbbbbbbbbbbbBBt', '...nknkBBBBbbbbbbbbbbbbbbbBB.t', '...nnnn.BBBBBBBBBBBBBBBBBBB..t', '.........BBBBBBBBBBBBBBBBB....',
-];
-/** A water buffalo, up to its belly in the river, and the child who minds it. 34 wide, the water on row 25. */
-function buffalo(r: Dice): Px {
-  const p = new Px(35, 30), b = new Px(35, 30).sprite(BUFFALO, { b: '#968F80', B: '#7B7467', l: '#B0A999', h: REED[3], k: DARK, n: '#D2C1AE', t: '#7B7467' }, 2, 14)
-    .outline((c) => (c === REED[3] ? REED[0] : '#625C51'));
-  lay(p, b, 0, 0); lay(p, upTo(kid(wear(r), { head: pick(r, ['tuft', 'buns', 'bare'] as const), body: 'tee', face: 'laugh', left: 'wave', right: 'hip', line }), 13), 15, 5);
-  p.hline(1, 26, 8, RICE[3]).hline(6, 27, 14, JADE[4])  .hline(24, 26, 9, RICE[3]);
-  return p;
-}
-/** A sampan with nothing but zongzi in it, 44 wide, the water on row 33. */
+/** A sampan with nothing but zongzi in it, 44 wide, the water on row 33; and he who throws them to the poet, as it is done to this day. */
 function laden(r: Dice): Px {
   const p = new Px(48, 38), h = new Px(48, 38);
-  lay(p, person(wear(r), { head: 'straw', body: 'shirt', face: 'laugh', left: 'wave', right: 'fore', line }), 30, 13);
+  lay(p, person(wear(r), { head: 'straw', body: 'shirt', face: 'laugh', left: 'high', right: 'fore', line }), 30, 13);
   for (let i = 0; i < 30; i++) p.set(43 - Math.round(i * 0.1), 5 + i, i % 8 === 7 ? REED[0] : REED[2]);
   for (const [x, y, H, fill] of [[9, 28, 15], [28, 28, 15], [18, 29, 22, r() < 0.5 ? 'date' : 'pork']] as [number, number, number, Filling?][]) stand(p, H, x, y, fill);
   for (let x = 0; x < 44; x++) {
@@ -922,6 +1204,13 @@ function laden(r: Dice): Px {
   lay(p, h.outline(line), 0, 0);
   p.hline(3, 34, 12, RICE[3]).hline(12, 35, 18, JADE[4]).hline(30, 34, 13, RICE[3]);
   return p;
+}
+/** One on its way from his hand into the river, from the corner of the sampan's drawing. */
+function throwing(s: Scene, x: number, y: number, turn: boolean): Part[] {
+  const dur = T(3.4 + s.r() * 1.2), small = made(10), ring = one(['.w..w..w.', 'w.w.w.w.w', '.wwwwwww.'], { w: RICE[3] }), wide = one(['www....www', '...wwww...'], { w: RICE[3] });
+  return ([
+    [small, 28, 4], [small, 28, 4], [small, 17, -5], [small, 6, -5], [small, -3, 3], [small, -7, 17], [ring, -8, 30], [wide, -9, 33],
+  ] as [Px, number, number][]).map(([px, dx, dy], of): Part => ({ type: 'frame', px: turn ? flipped(px) : px, x: turn ? x + 48 - dx - px.w : x + dx, y: y + dy, of, n: 10, dur }));
 }
 const FLOWER = ['...P...', '.P.p.P.', '.PpPpP.', 'PpPyPpP', '.PpppP.', '...g...'], FROG = ['.gg..gg.', '.kg..kg.', 'gggggggg', 'glllllgg', '.gllllg.', 'gg.gg.gg'];
 /** Lotus in the shallows: leaves on stalks, a flower or a bud between them, now and then a frog. About 32 wide, the water on row 24. */
@@ -969,15 +1258,15 @@ function ducks(r: Dice): Px {
 }
 
 /* --------------------------------------------------------------- the strip */
-type Act = 'quarrel' | 'kitchen' | 'wrapping' | 'carried' | 'proud' | 'pole' | 'house' | 'sachets' | 'threads' | 'bamboo' | 'banana';
+type Act = 'quarrel' | 'kitchen' | 'wrapping' | 'carried' | 'proud' | 'pole' | 'house' | 'sachets' | 'threads' | 'bamboo' | 'orchids';
 /** How much of the bank each takes. */
-const ROOM: Record<Act, number> = { quarrel: 128, kitchen: 64, wrapping: 56, carried: 50, proud: 32, pole: 38, house: 52, sachets: 48, threads: 40, bamboo: 34, banana: 30 };
+const ROOM: Record<Act, number> = { quarrel: 128, kitchen: 64, wrapping: 56, carried: 50, proud: 32, pole: 38, house: 52, sachets: 48, threads: 40, bamboo: 34, orchids: 40 };
 /** The zongzi first, then the rest of the day; and what fills a long bank, again and again. */
 const FIRST: Act[] = ['quarrel', 'kitchen'], THEN: Act[] = ['carried', 'proud', 'pole', 'wrapping'],
-  ELSE: Act[] = ['bamboo', 'sachets', 'house', 'banana', 'threads'],
-  AGAIN: Act[] = ['bamboo', 'pole', 'house', 'banana', 'kitchen', 'carried', 'proud', 'wrapping', 'sachets', 'threads', 'bamboo'];
-type Float = 'raft' | 'buffalo' | 'laden' | 'lotus';
-const WIDE: Record<Float, number> = { raft: 60, buffalo: 42, laden: 54, lotus: 42 };
+  ELSE: Act[] = ['bamboo', 'sachets', 'house', 'orchids', 'threads'],
+  AGAIN: Act[] = ['bamboo', 'pole', 'house', 'orchids', 'kitchen', 'carried', 'proud', 'wrapping', 'sachets', 'threads', 'bamboo'];
+type Float = 'raft' | 'laden' | 'lotus';
+const WIDE: Record<Float, number> = { raft: 60, laden: 62, lotus: 42 };
 /** From the longest boat to the shortest: the widest that fits is taken. */
 const CREWS: Crew[] = [
   { n: 4, drum: true, steers: true, big: 56 }, { n: 3, drum: true, steers: true, big: 56 }, { n: 3, drum: true, steers: false, big: 54 }, { n: 2, drum: true, steers: false, big: 50 }, { n: 3, drum: false, steers: false, big: 50 }, { n: 2, drum: false, steers: false, big: 48 }, { n: 2, drum: false, steers: false, big: 42 },
@@ -992,7 +1281,7 @@ function raceStrip(w: number, seed: number): Strip {
     c = CREWS.find((k) => AHEAD + travel + longOf(k) <= most) ?? CREWS.at(-1)!, span = AHEAD + travel + longOf(c);
   const dir = r() < 0.5 ? 1 : -1, S = clampI((w - span) * (0.5 + (r() - 0.5) * 0.9), 0, w - span), v = (x: number) => (dir > 0 ? S + x : S + span - 1 - x);
   // behind the bow and behind the big zongzi nothing is going on: that is where the race is won
-  const ashore = w < 126 ? 44 : 48, calm = [v(0), v(AHEAD + travel + CARGO + 4 + Math.round((c.big || ashore) * 1.08))].sort((p, q) => p - q);
+  const tight = w < 130, ashore = tight ? 42 : 48, shelf = tight ? 49 : G + 5, calm = [v(0), v(AHEAD + travel + CARGO + 4 + Math.round((c.big || ashore) * 1.08))].sort((p, q) => p - q);
 
   // ---- who is where on the bank, in a different order each time
   const sides = [{ a: 0, b: calm[0] + 6, acts: [] as Act[] }, { a: calm[1] - 4, b: w, acts: [] as Act[] }];
@@ -1002,7 +1291,7 @@ function raceStrip(w: number, seed: number): Strip {
     side?.acts.push(what);
     return side !== undefined;
   };
-  if (w < 230) settle(pick(r, ['bamboo', 'banana']));
+  if (w < 230) settle(pick(r, ['bamboo', 'orchids']));
   else { const then = shuffled(r, THEN), rest = shuffled(r, ELSE); [...FIRST, then[0], rest[0], then[1], rest[1], rest[2], then[2], rest[3], then[3], rest[4]].forEach(settle); }
   while (w >= 230 && shuffled(r, AGAIN).filter(settle).length > 0);
   for (const { a, b, acts } of sides) {
@@ -1020,8 +1309,14 @@ function raceStrip(w: number, seed: number): Strip {
       else if (what === 'sachets') sachets(s, x + 2);
       else if (what === 'threads') threading(s, x + 2, r() < 0.5);
       else if (what === 'bamboo') bamboo(s, x + 16, 50 + Math.floor(r() * 12));
-      else banana(s, x + 14);
+      else orchids(s, x);
     });
+  }
+
+  if (!c.big && tight) { // no room for it beside the poet, so it stands over him, on a scaffold
+    const m = clampI(v(AHEAD + CARGO + Math.round(ashore * 0.54)), zmid(ashore), w - zmid(ashore));
+    for (const x of [-24, -9, 7, 22]) post(l.mid, m + x, shelf, top); l.back.line(m - 22, shelf + 3, m - 8, top - 1, REED[2])
+      .line(m + 8, shelf + 3, m + 22, top - 1, REED[2]); rod(l.front, m - 28, shelf - 2, 57);
   }
 
   // ---- the river, and the bank along the back of it
@@ -1053,19 +1348,19 @@ function raceStrip(w: number, seed: number): Strip {
   for (const side of beside) {
     let room = side.b - side.a - 6;
     for (const k of [
-      ...(side === cargo ? ['laden' as Float] : []), ...shuffled(r, ['raft', 'buffalo', 'lotus', 'lotus'] as Float[]),
-      ...shuffled(r, ['lotus', 'raft', 'lotus', 'buffalo', 'lotus'] as Float[]),
-      ...shuffled(r, ['raft', 'buffalo', 'lotus', 'laden', 'lotus'] as Float[]),
+      ...(side === cargo ? ['laden' as Float] : []), ...shuffled(r, ['raft', 'lotus', 'lotus'] as Float[]),
+      ...shuffled(r, ['lotus', 'raft', 'lotus', 'lotus'] as Float[]), ...shuffled(r, ['raft', 'lotus', 'laden', 'lotus'] as Float[]),
     ]) if (room >= WIDE[k] * 1.15) { side.on.push(k); room -= WIDE[k] * 1.15; }
     const xs = spread(r, side.on.map((k) => WIDE[k]), side.a, side.b, 0.3);
     side.on.forEach((k, i) => {
-      const x = xs[i] + 3, y = 84 + Math.floor(r() * 7), turn = r() < 0.5;
+      const y = 84 + Math.floor(r() * 7), turn = k === 'raft' ? side === beside[0] : r() < 0.5, x = xs[i] + (k === 'laden' && !turn ? 10 : 3);
       if (k === 'lotus') { lotus(s, x, y + 3); return; }
-      const [p, wl] = k === 'raft' ? [raft(r), 31] : k === 'buffalo' ? [buffalo(r), 25] : [laden(r), 33];
+      const [p, wl] = k === 'raft' ? [raft(r), 31] : [laden(r), 33];
       river.push({ type: 'bob', px: turn ? flipped(p) : p, x, y: y - wl, dur: T(3.6 + r() * 2.4), delay: T(-r() * 3) });
+      if (k === 'laden') river.push(...throwing(s, x, y - wl, turn));
     });
   }
-  // ---- in front of all of it: leaves flat on the water, a flower here and there, glints, and ducks that have had enough
+  // ---- in front of all of it: leaves flat on the water, a flower here and there, glints, and where it is wide enough ducks that have had enough
   for (let i = 0, n = Math.max(2, Math.round(w / 64)); i < n; i++) {
     let x = clampI(((i + r() * 0.8) * w) / n, 2, w - 14);
     for (let k = 0, all = 1 + Math.floor(r() * 3); k < all && x < w - 13; k++) {
@@ -1083,7 +1378,7 @@ function raceStrip(w: number, seed: number): Strip {
     y: LINE + 4 + Math.floor(r() * 26), dur: T(2.4 + r() * 3), delay: T(-r() * 4),
   });
   const flock: Part[] = [];
-  for (let i = 0; i < Math.max(1, Math.round(w / 800)); i++) {
+  if (w >= 420) for (let i = 0; i < Math.max(1, Math.round(w / 800)); i++) {
     const p = ducks(r), x = clampI(w * (0.1 + r() * 0.7), 0, Math.max(0, w - 68));
     flock.push({
       type: 'cross', px: dir > 0 ? flipped(p) : p, x, y: RACE_H - 26, from: dir > 0 ? w - x + 4 : -x - 70, to: dir > 0 ? -x - 70 : w - x + 4, rise: 0,
@@ -1092,13 +1387,13 @@ function raceStrip(w: number, seed: number): Strip {
   }
 
   const high = c.big || ashore, spot = v(AHEAD + (travel >> 1) + CARGO + Math.round(high * 0.54)),
-    warm = c.big ? spot : clampI(spot, zmid(high), w - zmid(high)), foot = c.big ? DECK + 4 : G + 5; // it has just come out of the pot
+    warm = c.big ? spot : clampI(spot, zmid(high), w - zmid(high)), foot = c.big ? DECK + 4 : shelf; // it has just come out of the pot
   for (const [dx, drift, dur] of [[-5, -7, 5.6], [4, 8, 6.4]]) smoke(late, warm + dx, foot - Math.round(high * 0.8), {
     rise: Math.round(high * 0.62), drift, n: 4, dur, cols: ['#DDECE0', '#CFE4D5'],
   });
 
-  const race = racing(c, S, span, dir, travel, seed, w, ashore), nose = AHEAD + (travel >> 1) - 2,
-    box = boxOf(w, RACE_H, Math.min(v(nose), v(nose + 83)), HEAD_AT - 2, Math.max(v(nose), v(nose + 83)), KEEL + 2);
+  const race = racing(c, S, span, dir, travel, seed, w, ashore, shelf), nose = AHEAD + (travel >> 1) - 2,
+    box = boxOf(w, RACE_H, Math.min(v(nose), v(nose + 83)), HEAD_AT - 16, Math.max(v(nose), v(nose + 83)), KEEL + 2);
   return { px, landmark: box[0] + 42, box, parts: [...parts, ...late, ...river, ...race, ...flock] };
 }
 
