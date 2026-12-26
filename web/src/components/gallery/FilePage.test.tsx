@@ -916,6 +916,44 @@ describe('on a phone', () => {
     expect(el('.topbar')).not.toBeNull();
   });
 
+  it('it is there from the start, not the top bar first; the way back is to the course one came from, or to all of them', async () => {
+    const bars: string[] = [];
+    const watcher = new MutationObserver(() => {
+      const now = el('.topbar') ? 'top' : el('.gal-bar') ? el('.gal-bar .gal-bar__back')!.getAttribute('href')! : 'none';
+      if (bars.at(-1) !== now) bars.push(now);
+    });
+    watcher.observe(document.body, { childList: true, subtree: true, attributes: true });
+    await openFile(DECK);
+    expect(bars.filter((b) => b !== 'none')).toEqual(['/gallery', '/gallery/MATH-20D/WI27']);
+
+    await click('Back to the course');
+    bars.length = 0;
+    resetAnswersForTests(); // so that not even its list says anything about the next one
+    await openAnother(SYLLABUS);
+    watcher.disconnect();
+    expect(bars.filter((b) => b !== 'none').at(-1)).toBe('/gallery/MATH-20D/WI27');
+    expect(bars).not.toContain('/gallery');
+    expect(bars.slice(bars.indexOf('/gallery/MATH-20D'))).not.toContain('top');
+  });
+
+  it('a file that has gone while it was open: the top bar is back', async () => {
+    await openFile(DECK);
+    srv.files = [];
+    aMinuteLater();
+    await backToTheTab();
+    expect(heading()).toBe('This file is no longer in the gallery.');
+    expect(el('.topbar')).not.toBeNull();
+  });
+
+  it('nor does it stay away when the file cannot be had', async () => {
+    srv.instead[`/files/${DECK}`] = () => json(502, null);
+    await openFile(DECK);
+    expect(el('.topbar')).not.toBeNull();
+    delete srv.instead[`/files/${DECK}`];
+    await click('Try again');
+    expect([el('.topbar'), heading()]).toEqual([null, 'Lecture 1: Models']);
+  });
+
   it('the number floats over the pages, and opens a dialog to type another', async () => {
     await openFile(DECK);
     await scrollTo(topOf(2, 219, 8));

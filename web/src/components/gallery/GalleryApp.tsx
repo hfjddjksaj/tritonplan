@@ -23,7 +23,7 @@ import { SkinProvider } from '../skins/SkinProvider';
 import { Toast } from '../Toast';
 import { CourseRail } from './CourseList';
 import { CoursePage } from './CoursePage';
-import { FilePage, type FilePlace } from './FilePage';
+import { FilePage, type Filed } from './FilePage';
 import { GalleryTopbar } from './GalleryTopbar';
 import { Home } from './Home';
 import { ReportDialog, type Reported } from './ReportDialog';
@@ -140,7 +140,7 @@ function Gallery({
   const [waved, setWaved] = useState<GalleryRoute | null>(null);
   const gate = access ? null : asked?.on === at ? asked : isForUcsd(at) && waved !== at ? ask(at, at) : null;
   /** Where the open file belongs, from its page (`FilePage`). */
-  const [filed, setFiled] = useState<FilePlace | null | undefined>(undefined);
+  const [filed, setFiled] = useState<Filed>(undefined);
   // Where one is once the check is closed. Nobody goes on reading a file without the right to it: its course is for all.
   const behind: GalleryRoute = at.page !== 'file' ? route : filed && !instead ? { page: 'course', ...filed } : HOME;
   const close = () => {
@@ -214,11 +214,11 @@ function Gallery({
         <OpenRoute.Provider value={open}>
           <SceneryContext.Provider value={place}>
             <div className="app gal-top">
-              {/* On a phone the file's own bar takes its place. */}
-              {!(isMobile && (reading ? filed : route.page === 'review' && route.id)) && (
+              {/* On a phone a file's own bar takes its place, from the start. */}
+              {!(isMobile && (reading ? filed !== false && filed !== null : route.page === 'review' && route.id)) && (
                 <GalleryTopbar
                   route={route}
-                  course={'course' in route ? route.course : filed?.course ?? null}
+                  course={'course' in route ? route.course : filed ? filed.course : null}
                   flush={look.prefs.flush}
                   onSignIn={() => setSigningIn(true)}
                 />

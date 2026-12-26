@@ -46,14 +46,15 @@ const OwnerFile = lazy(() => import('./review/OwnerFile').catch(() => ({ default
 
 /** What the rest of the gallery wants to know of an open file. */
 export type FilePlace = Pick<Place, 'course' | 'quarter'>;
+/** That, or undefined: it is not known yet. false: there is no file to show. null: nor is there a course to show. */
+export type Filed = FilePlace | false | null | undefined;
 
 export function FilePage({ id, phone, from, onPlace, onReport }: {
   id: string;
   phone: boolean;
   /** The course one has looked at last. What there is of it is known already, and says most of what is to be said of its files. */
   from: string | null;
-  /** Where the file belongs. undefined: it is not known, or there is no file to show. null: nor is there a course to show. */
-  onPlace: (place: FilePlace | null | undefined) => void;
+  onPlace: (place: Filed) => void;
   onReport: (file: Reported) => void;
 }): JSX.Element {
   const { access, owner } = useSession();
@@ -78,11 +79,12 @@ export function FilePage({ id, phone, from, onPlace, onReport }: {
   }, [course, gone, replaced]);
 
   const quarter = place?.quarter;
+  const none = gone || failed !== null;
   const lost = gone && !course;
   useLayoutEffect(() => {
-    onPlace(place ? { course: place.course, quarter: place.quarter } : lost ? null : undefined);
+    onPlace(place ? { course: place.course, quarter: place.quarter } : lost ? null : none ? false : undefined);
     return () => onPlace(undefined);
-  }, [onPlace, place?.course, quarter, lost]);
+  }, [onPlace, place?.course, quarter, lost, none]);
   useSceneryOf(quarter ?? (gone || failed ? null : undefined));
   useTitle(place && fileTitle(place));
 
@@ -103,7 +105,7 @@ export function FilePage({ id, phone, from, onPlace, onReport }: {
   const [ended, setEnded] = useState<{ id: string; line: string } | null>(null);
   const [pillSlot, setPillSlot] = useState<HTMLSpanElement | null>(null);
   // The reason says whether it may be explicit. Only then is the state part of it: of another file the pages that are
-  // there stay while it changes hands.
+  // there stay when the owner hides it or puts it back.
   const pagesOf = !file ? '' : `${file.id} ${file.reason === 'explicit' ? `explicit ${file.state}` : file.reason}`;
   // Nothing that may be explicit comes up unasked, not even for the owner, who alone can open it, and of a held file only
   // the list says whether it may be.
@@ -123,7 +125,7 @@ export function FilePage({ id, phone, from, onPlace, onReport }: {
   return (
     <>
       {!phone && !lost && <FileRail course={course} id={standing ?? id} quarter={quarter ?? null} />}
-      {gone || failed ? (
+      {none ? (
         <main key="none" className="gal-main">
           <Card title={failed ? failedText(failed) : ended?.id === id ? ended.line : FILE_GONE} ready={!failed}>
             {failed
@@ -133,43 +135,41 @@ export function FilePage({ id, phone, from, onPlace, onReport }: {
         </main>
       ) : (
         <main key="file" className="gal-view" aria-busy={!file}>
-          {(place || !phone) && (
-            <div className="gal-bar">
-              {place && (
-                <>
-                  {phone && (
-                    <GalleryLink
-                      to={{ page: 'course', course: place.course, quarter: place.quarter }}
-                      className="btn btn--ghost gal-bar__back"
-                      aria-label="Back to the course"
-                    >
-                      <ChevronLeft size={20} />
-                    </GalleryLink>
-                  )}
-                  <div className="gal-bar__what">
-                    <PageHeading atOnce ready={here !== null} className="gal-bar__title">{fileName(place)}</PageHeading>
-                    <p className="gal-bar__meta">{owner && phone && <span ref={setPillSlot} />}{fileFrom(place)}</p>
-                  </div>
-                  {!phone && here && <PageNumber key={standing} {...here} onGo={goTo} />}
-                  {owner && file ? (
-                    <Suspense fallback={report}>
-                      <OwnerFile
-                        id={id}
-                        opened={opened}
-                        slot={slot}
-                        pillSlot={phone ? pillSlot : undefined}
-                        jump={jump}
-                        of={pagesOf}
-                        onAllow={setAllowed}
-                        onEnded={(line) => setEnded({ id, line })}
-                        report={report}
-                      />
-                    </Suspense>
-                  ) : report}
-                </>
-              )}
-            </div>
-          )}
+          <div className="gal-bar">
+            {phone && (
+              <GalleryLink
+                to={place ? { page: 'course', course: place.course, quarter: place.quarter } : near ? { page: 'course', course: near, quarter: null } : { page: 'home' }}
+                className="btn btn--ghost gal-bar__back"
+                aria-label={near ? 'Back to the course' : 'All courses'}
+              >
+                <ChevronLeft size={20} />
+              </GalleryLink>
+            )}
+            {place && (
+              <>
+                <div className="gal-bar__what">
+                  <PageHeading atOnce ready={here !== null} className="gal-bar__title">{fileName(place)}</PageHeading>
+                  <p className="gal-bar__meta">{owner && phone && <span ref={setPillSlot} />}{fileFrom(place)}</p>
+                </div>
+                {!phone && here && <PageNumber key={standing} {...here} onGo={goTo} />}
+                {owner && file ? (
+                  <Suspense fallback={report}>
+                    <OwnerFile
+                      id={id}
+                      opened={opened}
+                      slot={slot}
+                      pillSlot={phone ? pillSlot : undefined}
+                      jump={jump}
+                      of={pagesOf}
+                      onAllow={setAllowed}
+                      onEnded={(line) => setEnded({ id, line })}
+                      report={report}
+                    />
+                  </Suspense>
+                ) : report}
+              </>
+            )}
+          </div>
           {owner && <div ref={setSlot} className="gal-slot" />}
           {file && <Pages file={file} withheld={withheld} onCurrent={onCurrent} onStopped={onStopped} jump={jump} />}
           {phone && here && (
