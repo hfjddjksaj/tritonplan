@@ -410,7 +410,7 @@ describe('Approve', () => {
     expect(why()).toBe(`Held: looks like an exam or homework. ${USUAL}`);
     await click('Approve');
     expect(decisions()).toEqual(['approve 9']);
-    expect(text('.gal-rail .gal-none')).toBe('1 more come up once these are done.');
+    expect(text('.gal-rail .gal-none')).toBe('1 more comes up once these are done.');
   });
 });
 

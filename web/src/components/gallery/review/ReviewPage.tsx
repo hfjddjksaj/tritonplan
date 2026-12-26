@@ -106,7 +106,7 @@ export default function ReviewPage({ tab, id, phone }: { tab: ReviewTab; id: str
                 {held.map((file) => <Row key={file.id} file={file} open={file.id === id} />)}
               </ul>
             )}
-            {tab === 'held' && beyond > 0 && <p className="gal-none">{beyond} more come up once these are done.</p>}
+            {tab === 'held' && beyond > 0 && <p className="gal-none">{beyond} more {beyond === 1 ? 'comes' : 'come'} up once these are done.</p>}
             {nothing && (phone || id !== null) && <p className="gal-none">{nothing}</p>}
           </div>
         </div>
