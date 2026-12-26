@@ -20,8 +20,9 @@ export const accountInitial = (me: Me): string => me.email.charAt(0).toUpperCase
 /** What a row does when it is picked: the menu closes, then `fn` runs. */
 export type Choose = (fn: () => void | Promise<void>) => () => void;
 
-export function AccountMenuFrame({
-  me: initial,
+/** `D` names the dialogs of the menu's own rows. */
+export function AccountMenuFrame<D extends string = never>({
+  me: given,
   gallery,
   onFlash,
   flush,
@@ -39,16 +40,18 @@ export function AccountMenuFrame({
   /** Where signing out leads. */
   outTo: () => string;
   onOpen?: () => void;
-  /** The menu's own rows, between the head and the account's. */
-  rows: (choose: Choose) => ReactNode;
-  /** The menu's own dialogs. */
-  children?: ReactNode;
+  /** The menu's own rows, between the head and the account's. `show(d)` is the click that opens the dialog `d`. */
+  rows: (choose: Choose, show: (d: D) => () => void) => ReactNode;
+  /** The menu's own dialog that is open, if one is. */
+  children?: (dialog: D | undefined, close: () => void) => ReactNode;
 }) {
-  // Local copy: disconnecting Google changes what the menu may offer, and the
-  // page's `me` is only read once.
-  const [me, setMe] = useState(initial);
+  // Whose Google was disconnected here: the menu stops offering it, though `given` was read before.
+  const [googleOff, setGoogleOff] = useState<string | null>(null);
+  const me = googleOff === given.email ? { ...given, hasGoogle: false } : given;
   const [open, setOpen] = useState(false);
-  const [dialog, setDialog] = useState<'password' | 'delete' | null>(null);
+  // The account's dialogs and the menu's own in one state, so that opening any of them closes the one before.
+  const [dialog, setDialog] = useState<{ account?: 'password' | 'delete'; own?: D }>({});
+  const close = () => setDialog({});
   const ref = useRef<HTMLDivElement>(null);
   useClickAway(open, ref, () => setOpen(false));
 
@@ -65,7 +68,7 @@ export function AccountMenuFrame({
   async function disconnectGoogle() {
     const r = await apiPost('/api/account/google/unlink', {});
     if (r.ok) {
-      setMe((m) => ({ ...m, hasGoogle: false }));
+      setGoogleOff(me.email);
       onFlash('Google is disconnected from your account.');
     } else {
       onFlash(failureText(r, r.error === 'needs_password' ? { 400: 'Set a password first, so you can still sign in.' } : {}));
@@ -113,10 +116,10 @@ export function AccountMenuFrame({
               </span>
             </div>
             <div className="menu__div" role="separator" />
-            {rows(choose)}
+            {rows(choose, (own) => choose(() => setDialog({ own })))}
             <div className="menu__div" role="separator" />
             {me.hasPassword ? (
-              <MenuRow icon={<Key size={13} />} onClick={choose(() => setDialog('password'))}>
+              <MenuRow icon={<Key size={13} />} onClick={choose(() => setDialog({ account: 'password' }))}>
                 Change password
               </MenuRow>
             ) : (
@@ -132,17 +135,15 @@ export function AccountMenuFrame({
             <MenuRow icon={<SignOut size={13} />} onClick={choose(signOut)}>
               Sign out
             </MenuRow>
-            <MenuRow icon={<Trash size={13} />} danger onClick={choose(() => setDialog('delete'))}>
+            <MenuRow icon={<Trash size={13} />} danger onClick={choose(() => setDialog({ account: 'delete' }))}>
               Delete account…
             </MenuRow>
           </div>
         )}
       </div>
-      {dialog === 'password' && (
-        <ChangePasswordDialog onClose={() => setDialog(null)} onFlash={onFlash} />
-      )}
-      {children}
-      {dialog === 'delete' && <DeleteAccountDialog me={me} gallery={gallery} onClose={() => setDialog(null)} />}
+      {dialog.account === 'password' && <ChangePasswordDialog onClose={close} onFlash={onFlash} />}
+      {children?.(dialog.own, close)}
+      {dialog.account === 'delete' && <DeleteAccountDialog me={me} gallery={gallery} onClose={close} />}
     </>
   );
 }

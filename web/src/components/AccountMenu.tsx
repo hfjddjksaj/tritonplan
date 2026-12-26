@@ -29,7 +29,6 @@ export function AccountMenu({
   /** Sends unsaved edits and appearance settings now. */
   flush: () => Promise<void>;
 }) {
-  const [dialog, setDialog] = useState<'calendar' | 'share' | null>(null);
   const [cal, setCal] = useState<CalendarState | null>(null);
   const skin = useSkin();
 
@@ -55,20 +54,20 @@ export function AccountMenu({
   }
 
   return (
-    <AccountMenuFrame
+    <AccountMenuFrame<'calendar' | 'share'>
       me={me}
       gallery={gallery}
       onFlash={onFlash}
       flush={flush}
       outTo={() => '/'}
       onOpen={() => void refreshCalendar()}
-      rows={(choose) => (
+      rows={(choose, show) => (
         <>
-          <MenuRow icon={<Calendar size={13} />} onClick={choose(() => setDialog('calendar'))}>
+          <MenuRow icon={<Calendar size={13} />} onClick={show('calendar')}>
             Calendar subscription
             {calendarDot && <span className="menu__dot" aria-label="needs attention" />}
           </MenuRow>
-          <MenuRow icon={<Link size={13} />} onClick={choose(() => setDialog('share'))}>
+          <MenuRow icon={<Link size={13} />} onClick={show('share')}>
             Share with friends
           </MenuRow>
           {skin?.canEdit && (
@@ -86,16 +85,13 @@ export function AccountMenu({
         </>
       )}
     >
-      {dialog === 'calendar' && (
-        <CalendarDialog
-          terms={terms}
-          onClose={() => setDialog(null)}
-          onFlash={onFlash}
-          onChanged={() => void refreshCalendar()}
-        />
-      )}
-      {dialog === 'share' && (
-        <ShareFriendsDialog plans={sharePlans} onClose={() => setDialog(null)} onCopied={onFlash} />
+      {(dialog, close) => (
+        <>
+          {dialog === 'calendar' && (
+            <CalendarDialog terms={terms} onClose={close} onFlash={onFlash} onChanged={() => void refreshCalendar()} />
+          )}
+          {dialog === 'share' && <ShareFriendsDialog plans={sharePlans} onClose={close} onCopied={onFlash} />}
+        </>
       )}
     </AccountMenuFrame>
   );

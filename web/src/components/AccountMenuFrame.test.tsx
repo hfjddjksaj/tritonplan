@@ -54,7 +54,7 @@ describe('AccountMenuFrame', () => {
     await frame({
       onOpen,
       rows: (choose) => <MenuRow icon={null} onClick={choose(own)}>Your uploads</MenuRow>,
-      children: <p id="own-dialog" />,
+      children: () => <p id="own-dialog" />,
     });
     expect(container.querySelector('#own-dialog')!.closest('.menu-wrap')).toBeNull();
     expect(onOpen).not.toHaveBeenCalled();
@@ -71,6 +71,24 @@ describe('AccountMenuFrame', () => {
     expect(onOpen).toHaveBeenCalledTimes(1); // closing is not opening
   });
 
+  it('shows the account it is given now; only a Google disconnected here is remembered, for that account', async () => {
+    const both = { ...me, hasGoogle: true };
+    const rowsNow = () => [...container.querySelectorAll('[role="menuitem"]')].map((el) => el.textContent);
+    await frame({ me: both });
+    act(() => accountButton().click());
+    await press('Disconnect Google');
+    act(() => accountButton().click());
+    expect(rowsNow()).toEqual(['Change password', 'Sign out', 'Delete account…']);
+    await frame({ me: { ...both } }); // the caller's own copy may be older than the click
+    expect(rowsNow()).toEqual(['Change password', 'Sign out', 'Delete account…']);
+    await frame({ me: { email: 'other@ucsd.edu', hasPassword: true, hasGoogle: true } });
+    expect(container.querySelector('.menu__email')!.textContent).toBe('other@ucsd.edu');
+    expect(accountButton().textContent).toBe('O');
+    expect(rowsNow()).toEqual(['Change password', 'Disconnect Google', 'Sign out', 'Delete account…']);
+    await frame({ me: { email: 'other@ucsd.edu', hasPassword: false, hasGoogle: true } });
+    expect(rowsNow()).toEqual(['Set a password', 'Sign out', 'Delete account…']);
+  });
+
   it('signing out leads where the caller says, asked once the session is over', async () => {
     let at = '/gallery';
     await frame({ outTo: () => at, flush: async () => { at = '/gallery/MATH-20D/FA26'; } });
@@ -78,6 +96,45 @@ describe('AccountMenuFrame', () => {
     await press('Sign out');
     expect(requests).toEqual(['POST /api/auth/logout']);
     expect(assign.mock.calls).toEqual([['/gallery/MATH-20D/FA26']]);
+  });
+});
+
+describe('one dialog at a time', () => {
+  const dialogs = () => [...document.body.querySelectorAll('[role="dialog"]')].map((d) => d.getAttribute('aria-label'));
+  const OWN = [['Share with friends', 'Share with friends'], ['Calendar subscription', 'Calendar subscription']] as const;
+  const ACCOUNT = [['Change password', 'Change password'], ['Delete account…', 'Delete account']] as const;
+  const pairs = OWN.flatMap((o) => ACCOUNT.flatMap((a) => [[o, a], [a, o]] as const));
+
+  beforeEach(async () => {
+    const boot = makeTestBoot();
+    await act(async () => root.render(
+      <AccountMenu
+        me={me} terms={boot.terms ?? { version: 1, activeTermKey: '', terms: {} }} sharePlans={[]}
+        onFlash={() => {}} flush={async () => {}}
+      />,
+    ));
+    boot.engine.dispose();
+  });
+
+  // The backdrop stops the mouse; by keyboard the account button is still there.
+  it.each(pairs.map(([a, b]) => [a[0], b[0], a[1], b[1]]))('%s, then %s: the second replaces the first', async (first, second, one, two) => {
+    act(() => accountButton().click());
+    await press(first);
+    expect(dialogs()).toEqual([one]);
+    act(() => accountButton().click());
+    expect(dialogs()).toEqual([one]); // looking into the menu closes nothing
+    await press(second);
+    expect(dialogs()).toEqual([two]);
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+    expect(dialogs()).toEqual([]);
+  });
+
+  it.each(['Share with friends', 'Change password'])('a row without a dialog leaves %s open', async (name) => {
+    act(() => accountButton().click());
+    await press(name);
+    act(() => accountButton().click());
+    await press('Import from old TritonPlan');
+    expect(dialogs()).toEqual([name]);
   });
 });
 
