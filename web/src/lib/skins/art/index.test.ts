@@ -5,9 +5,9 @@ import { AVAILABLE, loadArt } from './index';
 describe('the skin art registry', () => {
   it('has the finished skins', () => {
     expect([...AVAILABLE].sort()).toEqual([
-      'april-fools', 'autumn', 'childrens-day', 'christmas', 'flower-festival', 'laba', 'lantern-festival',
-      'little-new-year', 'longtaitou', 'lunar-new-year', 'mothers-day', 'new-year', 'spring', 'summer', 'sun-god',
-      'winter',
+      'april-fools', 'autumn', 'childrens-day', 'christmas', 'dragon-boat', 'fathers-day', 'flower-festival', 'laba',
+      'lantern-festival', 'little-new-year', 'longtaitou', 'lunar-new-year', 'mothers-day', 'new-year', 'qixi',
+      'spring', 'summer', 'sun-god', 'teachers-day', 'torch-festival', 'winter',
     ]);
   });
 
