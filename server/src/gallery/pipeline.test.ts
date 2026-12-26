@@ -12,7 +12,7 @@ import { createSession } from '../auth/sessions';
 import { createUser } from '../auth/users';
 import { openDb } from '../db/db';
 import { galleryDigestMail } from '../mail/templates';
-import { testDeps } from '../test-helpers';
+import { jpegBytes, testDeps } from '../test-helpers';
 import { arrivalsOf } from './arriving';
 import { galleryFiles } from './files';
 import { knownCourses } from './known-courses';
@@ -58,7 +58,9 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-const jpeg = (note: string, bytes = 0) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from(note), Buffer.alloc(bytes)]);
+const jpeg = (note: string, bytes = 0) => jpegBytes(1700, 2200, Buffer.concat([Buffer.from(note), Buffer.alloc(bytes)]));
+/** Each page of a conversion has a size of its own. */
+const pageImage = (n: number) => jpegBytes(1000 + n, 2000 + n, `page ${n}`);
 const words = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => `w${from + i}`).join(' ');
 /** Names its instructor, and neither a course nor a quarter, so there is nothing to ask. */
 const TEXT = `Professor Doe ${words(0, 398)}`;
@@ -111,7 +113,7 @@ function setup(over: Partial<Deps> = {}) {
     const out = join(queueDir, 'out', id);
     mkdirSync(out);
     const all: Record<string, Buffer | string | null> = { 'result.json': result ?? JSON.stringify({ ok: true, pages, modifiedAt }), 'text.txt': text };
-    for (let n = 1; n <= pages; n++) all[`p-${String(n).padStart(4, '0')}.jpg`] = jpeg(`page ${n}`);
+    for (let n = 1; n <= pages; n++) all[`p-${String(n).padStart(4, '0')}.jpg`] = pageImage(n);
     for (let n = 1; n <= Math.ceil(pages / 12); n++) all[`s-${String(n).padStart(3, '0')}.jpg`] = jpeg(`sheet ${n}`);
     for (const [name, content] of Object.entries({ ...all, ...more })) if (content !== null) writeFileSync(join(out, name), content);
   };
@@ -149,12 +151,13 @@ describe('a file that is fine', () => {
     expect(row(id)).toMatchObject({ state: 'shown', reason: null, question: null, pages: 14 });
     expect(onDisk(id)).toEqual(['pages']);
     expect(print(id)).toMatchObject({ sha256: `sha of ${id}`, words: 400 });
+    expect(JSON.parse(row(id)!.sizes!)).toEqual(Array.from({ length: 14 }, (_, i) => [1001 + i, 2001 + i]));
 
     const app = createApp(deps);
     const reader = createUser(deps.db, { email: 'reader@ucsd.edu', verified: true }, clock.t).id;
     const headers = { Cookie: `tp_session=${createSession(deps.db, reader, clock.t)}` };
     const page = await app.request(`/api/gallery/files/${id}/pages/14`, { headers });
-    expect([page.status, Buffer.from(await page.arrayBuffer())]).toEqual([200, jpeg('page 14')]);
+    expect([page.status, Buffer.from(await page.arrayBuffer())]).toEqual([200, pageImage(14)]);
     expect(listCourses(deps.db)).toEqual([{ course: 'MATH 20D', syllabi: 1, slides: 0, quarters: ['WI26'] }]);
     expect(error).not.toHaveBeenCalled();
   });
@@ -194,6 +197,9 @@ describe('a result the converter would not write (Review Focus 3)', () => {
     ['a page over 10 MB', { files: { 'p-0002.jpg': jpeg('', 10_000_000) } }],
     ['a page missing', { files: { 'p-0002.jpg': null } }],
     ['a page under another name', { files: { 'p-0002.jpg': null, '..x.jpg': jpeg('x') } }],
+    ['a page without a frame header', { files: { 'p-0002.jpg': Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 2]) } }],
+    ['a page 0 pixels wide', { files: { 'p-0002.jpg': jpegBytes(0, 2200) } }],
+    ['a page 0 pixels high', { files: { 'p-0002.jpg': jpegBytes(1700, 0) } }],
     ['a sheet that is no picture', { files: { 's-001.jpg': '<html>' } }],
     ['a sheet over 3 MB', { files: { 's-001.jpg': jpeg('', 3_000_000) } }],
     ['no text', { files: { 'text.txt': null } }],
@@ -631,7 +637,7 @@ describe('the review', () => {
     expect(review).not.toHaveBeenCalled();
     expect(read).toEqual([]);
     expect(outcome(id)).toEqual(['held', 'unsure']);
-    expect(log.mock.calls.flat().join('\n')).toMatch(new RegExp(`${id}.*12500020`));
+    expect(log.mock.calls.flat().join('\n')).toMatch(new RegExp(`${id}.*12500075`));
   });
 
   test('a sheet missing: unsure without a call, and the pages are kept', async () => {
@@ -1307,7 +1313,7 @@ describe('after a restart', () => {
     await tick(deps, pass());
     expect(outcome(id)).toEqual(['shown', null]);
     expect(readdirSync(files.pagesDir(id))).toEqual(['p-0001.jpg', 'p-0002.jpg']);
-    expect(readFileSync(files.page(id, 1))).toEqual(jpeg('page 1'));
+    expect(readFileSync(files.page(id, 1))).toEqual(pageImage(1));
   });
 
   test('results nobody waits for are deleted', async () => {

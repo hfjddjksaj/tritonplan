@@ -8,6 +8,10 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { crc32, deflateRawSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { createUser } from '../auth/users';
+import { importFinished } from '../gallery/import';
+import { getFile, insertFile, setState } from '../gallery/store';
+import { testDeps } from '../test-helpers';
 import { convertOne } from './job';
 import { createRun } from './run';
 
@@ -149,6 +153,28 @@ describe.skipIf(!installed)('with the real tools (runs only where soffice and pd
     const images = ['p-0001.jpg', 'p-0002.jpg', 'p-0003.jpg', 'p-0004.jpg'].slice(0, pages);
     expect(readdirSync(out()).sort()).toEqual([...images, 'result.json', 's-001.jpg', 'text.txt']);
     for (const image of [...images, 's-001.jpg']) expect(readFileSync(out(image)).subarray(0, 3)).toEqual(Buffer.from([0xff, 0xd8, 0xff]));
+  });
+
+  test('the gallery stores the size of every page as ImageMagick reads it', async () => {
+    const deps = testDeps();
+    const filesDir = join(queue, 'files');
+    deps.config.gallery.filesDir = filesDir;
+    deps.config.gallery.queueDir = queue;
+    const uploaderId = createUser(deps.db, { email: 'up@ucsd.edu', verified: true }, deps.now()).id;
+    const labels = { course: 'MARI 118', quarter: 'FA26', kind: 'slides' as const, instructors: ['Jane Doe'], title: null };
+    const id = insertFile(deps.db, { ...labels, ext: 'pptx', bytes: 1000, uploaderId }, deps.now());
+    setState(deps.db, id, ['uploading'], 'converting', {}, deps.now());
+    mkdirSync(join(filesDir, id), { recursive: true });
+    const path = join(queue, 'busy', `${id}.pptx`);
+    copyFileSync(fixture('deck.pptx'), path);
+    await convertOne({ id, ext: 'pptx', path }, queue, createRun(new AbortController().signal));
+    const pages = [1, 2, 3, 4].map((n) => join(queue, 'out', id, `p-000${n}.jpg`));
+    const said = spawnSync('identify', ['-format', '%w %h\n', ...pages]).stdout.toString();
+
+    await importFinished(deps);
+    const sizes = JSON.parse(getFile(deps.db, id)!.sizes!) as [number, number][];
+    expect(sizes.map((size) => size.join(' '))).toEqual(said.trim().split('\n'));
+    deps.db.close();
   });
 
   test('locked.pdf needs a password', async () => {

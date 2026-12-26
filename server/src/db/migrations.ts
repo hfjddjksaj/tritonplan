@@ -83,4 +83,6 @@ CREATE TABLE gallery_reports (id TEXT PRIMARY KEY,
   reason TEXT NOT NULL, message TEXT NOT NULL, contact TEXT, created_at TEXT NOT NULL, closed_at TEXT);
 CREATE TABLE gallery_banned (who_sha256 TEXT PRIMARY KEY, created_at TEXT NOT NULL); -- sha256 of 'email:<normalized>' or 'google:<sub>'
 `,
+  // [[width, height], …], one pair per page, so that the reader can leave room for a page before it has come.
+  `ALTER TABLE gallery_files ADD COLUMN sizes TEXT;`,
 ];

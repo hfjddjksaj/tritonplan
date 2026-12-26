@@ -152,9 +152,47 @@ describe('opening a file', () => {
   test('describes a file, with its state and reason for the owner only', async () => {
     const { add, get, owner, ucsd } = setup();
     const id = add();
-    const file = { id, course: 'MATH 20D', quarter: 'WI26', kind: 'syllabus', title: 'Outline', instructors: ['Jane Doe'], pages: 2, addedOn: '2026-01-15' };
+    const file = { id, course: 'MATH 20D', quarter: 'WI26', kind: 'syllabus', title: 'Outline', instructors: ['Jane Doe'], pages: 2, sizes: [], addedOn: '2026-01-15' };
     expect(await answer(await get(`/files/${id}`, ucsd))).toEqual([200, file]);
     expect(await answer(await get(`/files/${id}`, owner))).toEqual([200, { ...file, state: 'shown', reason: 'looks odd' }]);
+  });
+
+  test('says how large each page is, as stored', async () => {
+    const { deps, add, get, ucsd } = setup();
+    const id = add();
+    deps.db.prepare('UPDATE gallery_files SET sizes = ? WHERE id = ?').run('[[1700,2200],[2000,1125]]', id);
+    expect(await (await get(`/files/${id}`, ucsd)).json()).toMatchObject({ sizes: [[1700, 2200], [2000, 1125]] });
+  });
+
+  test('a file merged away answers with the one that stands, however many merges ago', async () => {
+    const { deps, add, get, owner, ucsd } = setup();
+    const c = add();
+    const [a, b] = [add('merged', null), add('merged', null)];
+    const into = deps.db.prepare('UPDATE gallery_files SET merged_into = ? WHERE id = ?');
+    into.run(b, a);
+    into.run(c, b);
+    deps.db.prepare("UPDATE gallery_files SET course = 'CSE 12', quarter = 'FA25', title = 'Older' WHERE id <> ?").run(c);
+    const standing = await (await get(`/files/${c}`, ucsd)).json();
+    for (const id of [a, b]) {
+      expect(await answer(await get(`/files/${id}`, ucsd))).toEqual([200, standing]);
+      expect(standing).toMatchObject({ id: c, course: 'MATH 20D', quarter: 'WI26', title: 'Outline', pages: 2 });
+      for (const who of [ucsd, owner]) expect((await get(`/files/${id}/pages/1`, who)).status).toBe(404);
+    }
+    setState(deps.db, c, ['shown'], 'hidden', {}, now);
+    for (const id of [a, b, c]) {
+      expect(await answer(await get(`/files/${id}`, ucsd))).toEqual([404, { error: 'not_found' }]);
+      expect(await (await get(`/files/${id}`, owner)).json()).toMatchObject({ id: c, state: 'hidden' });
+    }
+  });
+
+  test('merges that lead nowhere, or in a circle, are 404', async () => {
+    const { deps, add, get, owner } = setup();
+    const [a, b, lost] = [add('merged', null), add('merged', null), add('merged', null)];
+    const into = deps.db.prepare('UPDATE gallery_files SET merged_into = ? WHERE id = ?');
+    into.run(b, a);
+    into.run(a, b);
+    into.run('1b4e28ba-2fa1-41d2-883f-0016d3cca427', lost);
+    for (const id of [a, b, lost]) expect((await get(`/files/${id}`, owner)).status).toBe(404);
   });
 
   test('a page is its image, not to be kept or sniffed', async () => {

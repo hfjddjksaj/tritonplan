@@ -33,7 +33,7 @@ describe('a file row', () => {
     expect(getFile(db, id)).toEqual({
       id, kind: 'slides', course: 'MATH 20D', quarter: 'WI26', title: 'Lecture 1',
       state: 'uploading', reason: null, question: null, confirmed: 0, merged_into: null,
-      ext: 'pptx', bytes: 99, pages: null, doc_modified_at: null, uploader_id: uploaderId,
+      ext: 'pptx', bytes: 99, pages: null, sizes: null, doc_modified_at: null, uploader_id: uploaderId,
       created_at: '2026-01-15T12:00:00.000Z', updated_at: '2026-01-15T12:00:00.000Z',
       instructors: [{ key: 'zed young', name: 'Zed Young' }, { key: 'jane doe', name: 'Jane Q Doe' }],
     });

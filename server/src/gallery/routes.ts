@@ -47,6 +47,18 @@ export function galleryRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
     return visible ? { ...file, pages: file.pages } : null;
   };
 
+  /** The file asked for, or the one that stands in the place of a file merged away, however many merges ago. */
+  const standing = (id: string): string => {
+    const passed = new Set<string>();
+    let file = isFileId(id) ? getFile(db, id) : null;
+    while (file?.state === 'merged' && !passed.has(file.id)) {
+      passed.add(file.id);
+      id = file.merged_into!;
+      file = getFile(db, id);
+    }
+    return id;
+  };
+
   r.get('/courses', publicBudget, (c) => c.json({ courses: listCourses(db) }));
 
   r.get('/courses/:slug', publicBudget, (c) => {
@@ -71,13 +83,15 @@ export function galleryRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
 
   r.get('/files/:id', requireUser(deps, limiter), ucsdOnly, (c) => {
     const userId = c.get('userId');
-    const file = visibleFile(userId, c.req.param('id'));
+    // An old link finds what took the file's place; its pages are asked for under the new id.
+    const file = visibleFile(userId, standing(c.req.param('id')));
     if (!file) return notFound(c);
     const { id, course, quarter, kind, title, pages, state, reason } = file;
     return c.json({
       id, course, quarter, kind, title,
       instructors: file.instructors.map((i) => i.name),
       pages,
+      sizes: file.sizes ? (JSON.parse(file.sizes) as [number, number][]) : [],
       addedOn: file.created_at.slice(0, 10),
       ...(isOwner(db, userId, config) && { state, reason }),
     });

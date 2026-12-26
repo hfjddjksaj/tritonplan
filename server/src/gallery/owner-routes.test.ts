@@ -7,7 +7,7 @@ import { createSession } from '../auth/sessions';
 import { sha256Hex } from '../auth/tokens';
 import { createUser } from '../auth/users';
 import { openDb, type Db } from '../db/db';
-import { testDeps } from '../test-helpers';
+import { jpegBytes, testDeps } from '../test-helpers';
 import { galleryFiles } from './files';
 import { sweep, tick } from './pipeline';
 import type { ReviewResult } from './review';
@@ -99,7 +99,7 @@ function setup(over: Partial<Deps> = {}, people?: People) {
       mkdirSync(out);
       writeFileSync(join(out, 'result.json'), JSON.stringify({ ok: true, pages: 1, modifiedAt: null }));
       writeFileSync(join(out, 'text.txt'), text);
-      for (const name of ['p-0001.jpg', 's-001.jpg']) writeFileSync(join(out, name), Buffer.from([0xff, 0xd8, 0xff, 0xe0]));
+      for (const name of ['p-0001.jpg', 's-001.jpg']) writeFileSync(join(out, name), jpegBytes());
       await tick(deps, async () => result);
     }
     return id;

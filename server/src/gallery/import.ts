@@ -11,6 +11,7 @@ import type { Deps } from '../app';
 import type { FailReason } from '../convert/job';
 import { tx } from '../db/db';
 import { galleryFiles, isFileId } from './files';
+import { jpegSize } from './jpeg';
 import { knownCourses } from './known-courses';
 import { findMismatch } from './mismatch';
 import { printOf, TEXT_BYTES } from './prints';
@@ -159,12 +160,18 @@ async function take(deps: Deps, id: string, from: string, stop?: AbortSignal): P
       stop?.throwIfAborted();
     }
     let copied = 0;
-    const copy = (to: string, limit: number) =>
+    const copy = (to: string, limit: number, look?: (head: Buffer) => void) =>
       withFile(source(to), limit, stop, async (file) => {
-        copied += await copyJpeg(file, to, limit, buffer, stop);
+        copied += await copyJpeg(file, to, limit, buffer, stop, look);
       });
+    const sizes: [number, number][] = [];
+    const measure = (head: Buffer) => {
+      const size = jpegSize(head);
+      if (!size) throw new NoPages('broken');
+      sizes.push(size);
+    };
     for (const page of pages) {
-      if (!(await copy(page, PAGE_BYTES))) throw new NoPages('broken');
+      if (!(await copy(page, PAGE_BYTES, measure))) throw new NoPages('broken');
       if (copied > PAGES_BYTES) throw tooHeavy(copied); // they have grown since they were weighed
       stop?.throwIfAborted();
     }
@@ -195,7 +202,7 @@ async function take(deps: Deps, id: string, from: string, stop?: AbortSignal): P
     const labels = { ...file, instructors: file.instructors.map((i) => i.name) };
     const question = file.confirmed ? null : findMismatch(text, labels, subjects);
     tx(db, () => {
-      const set = { pages: result.pages, doc_modified_at: result.modifiedAt, question: question && JSON.stringify(question) };
+      const set = { pages: result.pages, sizes: JSON.stringify(sizes), doc_modified_at: result.modifiedAt, question: question && JSON.stringify(question) };
       if (!setState(db, id, ['converting'], 'checking', set, deps.now())) return;
       db.prepare('UPDATE gallery_prints SET words = ?, shingles = ? WHERE file_id = ?').run(words, shingles && new Uint8Array(shingles.buffer), id);
     });
@@ -239,15 +246,28 @@ async function syncToDisk(pages: string[], pagesDir: string, stop?: AbortSignal)
   }
 }
 
-/** Copies from the open file, so that what was checked is what is stored. Returns how much it was. */
-async function copyJpeg(from: FileHandle, to: string, limit: number, buffer: Buffer, stop?: AbortSignal): Promise<number> {
+/**
+ * Copies from the open file, so that what was checked is what is stored. Returns how much it was. `look` is given the
+ * start of it, as much as the buffer holds.
+ */
+async function copyJpeg(
+  from: FileHandle,
+  to: string,
+  limit: number,
+  buffer: Buffer,
+  stop?: AbortSignal,
+  look?: (head: Buffer) => void,
+): Promise<number> {
   const target = await open(to, 'w');
   try {
     let size = 0;
     for (;;) {
       stop?.throwIfAborted();
       const chunk = await fill(buffer, from, stop);
-      if (size === 0 && !chunk.subarray(0, JPEG.length).equals(JPEG)) throw new NoPages('broken');
+      if (size === 0) {
+        if (!chunk.subarray(0, JPEG.length).equals(JPEG)) throw new NoPages('broken');
+        look?.(chunk);
+      }
       if (chunk.length === 0) return size;
       size += chunk.length;
       if (size > limit) throw new NoPages('broken'); // it has grown since it was opened

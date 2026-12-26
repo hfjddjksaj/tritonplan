@@ -69,6 +69,28 @@ test('accounts and plans from before the gallery schema survive it', () => {
   }
 });
 
+test('a gallery file from before page sizes comes through, with none', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tp-db-'));
+  let db: Db | undefined;
+  try {
+    const path = join(dir, 'a.db');
+    const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite');
+    const before = new DatabaseSync(path);
+    for (const sql of MIGRATIONS.slice(0, 7)) before.exec(sql);
+    before.exec('PRAGMA user_version = 7');
+    before.exec(`INSERT INTO gallery_files (id, kind, course, quarter, state, ext, bytes, pages, created_at, updated_at)
+      VALUES ('f1', 'syllabus', 'CSE 100', 'WI27', 'shown', 'pdf', 1, 3, 'now', 'now')`);
+    const row = { ...before.prepare('SELECT * FROM gallery_files').get() };
+    before.close();
+
+    db = openDb(path);
+    expect(db.prepare('SELECT * FROM gallery_files').all()).toEqual([{ ...row, sizes: null }]);
+  } finally {
+    db?.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('deleting an account keeps its gallery files, with no uploader', () => {
   const db = openDb(':memory:');
   db.exec("INSERT INTO users (id, email, created_at) VALUES ('u1', 'a@ucsd.edu', 'now')");
