@@ -3,10 +3,12 @@
  * load does not carry it. Here is what every page of it stands in: the account, the look, the scenery, the top bar, the
  * sign-in card, the UCSD check in front of what is not for everybody, and the toast.
  */
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { courseSlug } from '@triton/shared';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { usePrefsSaved } from '../../hooks/usePrefsSaved';
+import { PRODUCT_NAME } from '../../lib/brand';
+import { undeferPlanAdds } from '../../lib/bridge';
 import type { Account } from '../../lib/cloud/api';
 import { useAnswer } from '../../lib/gallery/answers';
 import { failedText } from '../../lib/gallery/copy';
@@ -29,15 +31,25 @@ import { Scene, SceneryContext } from './Scene';
 import { createDesk, DeskContext, SessionContext, useAccount, type Session, type Visit } from './session';
 import { UcsdGate, type NotPassed, type Wanted } from './UcsdGate';
 import { UploadPage } from './UploadPage';
+import { useWaitingAdds, WaitingAdds } from './WaitingAdds';
 import '../../styles/gallery.css';
 
 /** One person sees it, so nobody else loads it. */
 const ReviewPage = lazy(() => import('./review/ReviewPage'));
 
-/** `onClosed`: there is no gallery. Told once, with the account that was read to find out, before anything has shown. */
+/**
+ * `onClosed`: the planner is to open in the place of the gallery, on this page, for the account that was read here. Told
+ * once: before anything has shown, as there is no gallery, or because a course for the planner is in this page alone.
+ */
 export default function GalleryApp({ onClosed }: { onClosed: (account: Account) => void }): JSX.Element {
   const [desk] = useState(createDesk);
-  const { visit, retry, ...account } = useAccount(onClosed, desk.clear);
+  const waiting = useWaitingAdds(desk);
+  const toPlanner = (account: Account) => {
+    undeferPlanAdds();
+    document.title = PRODUCT_NAME;
+    onClosed(account);
+  };
+  const { visit, retry, ...account } = useAccount(toPlanner, desk.clear);
   // Read before anything is on screen, so that no page is shown at an address with it, nor any link made of one.
   const returned = useRef<Returned | null>(null);
   useEffect(() => { returned.current ??= takeReturned(); }, []);
@@ -55,7 +67,9 @@ export default function GalleryApp({ onClosed }: { onClosed: (account: Account) 
     case 'open':
       return (
         <DeskContext.Provider value={desk}>
-          <Gallery visit={visit} returned={returned.current!} fill={desk.fill} {...account} />
+          <Gallery visit={visit} returned={returned.current!} fill={desk.fill} {...account}>
+            <WaitingAdds {...waiting} onHere={() => toPlanner({ me: visit.me, gallery: true })} />
+          </Gallery>
         </DeskContext.Provider>
       );
   }
@@ -87,11 +101,14 @@ function Gallery({
   expired,
   settled,
   signedIn,
+  children,
 }: {
   visit: Extract<Visit, { kind: 'open' }>;
   returned: Returned;
   /** Puts the course of an address into the upload form. */
   fill: (course: string) => void;
+  /** Between the top bar and the page. */
+  children: ReactNode;
 } & Omit<ReturnType<typeof useAccount>, 'visit' | 'retry'>) {
   const at = useRoute();
   const address = routePath(at);
@@ -206,6 +223,7 @@ function Gallery({
                   onSignIn={() => setSigningIn(true)}
                 />
               )}
+              {children}
               <div className="gal-body">
                 {browsing && <CourseRail current={route.page === 'course' ? route.course : null} place={list} />}
                 {scenery && scenery !== 'strip' && <Scene quarter={scenery.quarter} />}

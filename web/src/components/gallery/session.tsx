@@ -279,6 +279,8 @@ export function createDesk() {
     own,
     now: () => now,
     isOver: () => over,
+    /** `Desk.halfDone`, for whoever asks while nothing is being shown. */
+    isHalfDone: () => isBegun(now.form, now.old),
     subscribe(fn: () => void) {
       listeners.add(fn);
       return () => { listeners.delete(fn); };

@@ -139,13 +139,18 @@ export function isBookedMessage(data: unknown): data is BookedMessage {
  * extensions leave it alone; an older one still drains its queue into whatever planner tab it
  * finds. Those clicks are parked in localStorage, which the student's own planner, in any tab,
  * picks up on its next load.
+ *
+ * To every extension the gallery (/gallery…) is a planner tab like any other, and gets the clicks
+ * when it is the first one found. It parks them in the same way, and wants to know of each, to lead
+ * to the planner or say where the course is. If there turns out to be no gallery, the planner opens
+ * in the same page load and takes them back.
  */
 
 export type BridgeKind = 'courses' | 'plan-add' | 'booked' | 'appt-times';
 
 /** Queued plan-adds mirror here so they survive the sign-in page navigation (same tab). */
 export const PENDING_ADDS_KEY = 'triton-planner:pending-adds:v1';
-/** Plan-adds that reached a shared plan's page, waiting for the next load of the student's own planner. */
+/** Plan-adds that reached a shared plan's page or the gallery, waiting for the next load of the student's own planner. */
 export const DEFERRED_ADDS_KEY = 'triton-planner:deferred-adds:v1';
 
 /** Queue cap for `plan-add`: keeps the latest N, so a student who never signs in does not grow memory without bound. */
@@ -165,14 +170,18 @@ function classify(data: unknown): BridgeKind | null {
   return null;
 }
 
-interface Queued { kind: BridgeKind; data: unknown }
+/** `fresh`: posted during this page load, and nobody has been told of it yet. */
+interface Queued { kind: BridgeKind; data: unknown; fresh?: boolean }
 /** `keep`: hears plan-adds without taking them (the signed-out planner). */
 interface Subscriber { kinds: ReadonlySet<BridgeKind>; handler: (data: unknown) => void; keep: boolean }
 
+/** `stored`: the browser has it for the planner. If not, this page alone does. */
+type Heard = (add: PlanAddMessage, stored: boolean) => void;
+
 let hubInstalled = false;
 let hubListener: ((event: MessageEvent) => void) | null = null;
-/** This page is a shared plan's: plan-adds go to DEFERRED_ADDS_KEY instead of the queue. */
-let deferring = false;
+/** This page is no planner: plan-adds go to DEFERRED_ADDS_KEY instead of the queue, and this hears of each. */
+let deferring: Heard | null = null;
 /** Undelivered plan-adds, in arrival order. */
 let queue: Queued[] = [];
 /** The latest snapshot of each kind this page load, delivered or not. */
@@ -207,8 +216,8 @@ function readAdds(storage: () => Storage, key: string): PlanAddMessage[] {
   }
 }
 
-function restorePendingAdds(): void {
-  const own = readAdds(() => sessionStorage, PENDING_ADDS_KEY);
+/** Takes the deferred plan-adds into the queue, after `own`, which this tab had before. */
+function restorePendingAdds(own: PlanAddMessage[] = []): void {
   const deferred = readAdds(() => localStorage, DEFERRED_ADDS_KEY);
   try { localStorage.removeItem(DEFERRED_ADDS_KEY); } catch { /* blocked: nothing was deferred either */ }
   // Restored entries go first: they arrived before anything posted on this page load.
@@ -218,7 +227,7 @@ function restorePendingAdds(): void {
   if (deferred.length > 0) persistPendingAdds();
 }
 
-/** Append plan-adds to the deferred list (another shared tab may have left some). False when storage refuses. */
+/** Append plan-adds to the deferred list (another such tab may have left some). False when storage refuses. */
 function deferAdds(adds: unknown[]): boolean {
   try {
     const kept = readAdds(() => localStorage, DEFERRED_ADDS_KEY);
@@ -230,15 +239,30 @@ function deferAdds(adds: unknown[]): boolean {
 }
 
 /**
- * This page is a shared plan's: every plan-add queued so far, and every later one this page load,
- * is parked in localStorage for the student's own planner. Nobody on this page subscribes to them.
+ * This page is a shared plan's or the gallery's: every plan-add queued so far, and every later one this
+ * page load, is parked in localStorage for the student's own planner. Nobody on this page subscribes to them.
+ * `heard` is told of each that was posted during this page load, before this call or after it, once it is
+ * parked; never of one that an earlier page left.
  */
-export function deferPlanAdds(): void {
-  deferring = true;
-  if (queue.length > 0 && deferAdds(queue.map((q) => q.data))) {
+export function deferPlanAdds(heard: Heard = () => {}): void {
+  deferring = heard;
+  const held = queue;
+  const stored = held.length > 0 && deferAdds(held.map((q) => q.data));
+  if (stored) {
     queue = [];
     persistPendingAdds();
   }
+  for (const q of held) {
+    if (!q.fresh) continue;
+    q.fresh = false;
+    heard(q.data as PlanAddMessage, stored);
+  }
+}
+
+/** The planner opens on this page after all, in this page load: it gets what was parked, and what comes from here on. */
+export function undeferPlanAdds(): void {
+  deferring = null;
+  restorePendingAdds();
 }
 
 /** Returns false when the handler threw, so replay can keep the message for the next subscriber. */
@@ -269,7 +293,7 @@ function enqueue(item: Queued): void {
 export function installBridgeHub(): void {
   if (hubInstalled) return;
   hubInstalled = true;
-  restorePendingAdds();
+  restorePendingAdds(readAdds(() => sessionStorage, PENDING_ADDS_KEY));
   hubListener = (event: MessageEvent) => {
     // The extension's content script posts from this page's own window/origin; anything
     // else (iframes, other windows) is untrusted.
@@ -278,9 +302,13 @@ export function installBridgeHub(): void {
     if (!data || typeof data !== 'object' || (data as { source?: unknown }).source !== BRIDGE_SOURCE) return;
     const kind = classify(data);
     if (!kind) return;
-    if (isSnapshot(kind)) latest.set(kind, data);
     const targets = [...subscribers].filter((s) => s.kinds.has(kind));
-    if (!isSnapshot(kind) && !targets.some((s) => !s.keep) && !(deferring && deferAdds([data]))) enqueue({ kind, data });
+    if (isSnapshot(kind)) latest.set(kind, data);
+    else if (!targets.some((s) => !s.keep)) {
+      const stored = deferring !== null && deferAdds([data]);
+      if (!stored) enqueue({ kind, data, fresh: !deferring });
+      deferring?.(data as PlanAddMessage, stored);
+    }
     for (const s of targets) deliver(s.handler, data);
   };
   window.addEventListener('message', hubListener);
@@ -332,7 +360,7 @@ export function resetBridgeHubForTests(): void {
   if (hubListener) window.removeEventListener('message', hubListener);
   hubListener = null;
   hubInstalled = false;
-  deferring = false;
+  deferring = null;
   queue = [];
   latest.clear();
   warnedEviction = false;

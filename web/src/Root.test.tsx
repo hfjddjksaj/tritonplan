@@ -1538,6 +1538,83 @@ describe("Root: the gallery's addresses", () => {
     expect(accountPlanner()).not.toBeNull();
     expect(window.location.pathname).toBe('/gallery/MATH-20D');
   });
+
+  describe('a course added at TSS while one is there', () => {
+    const course = makeCourse('CSE-100|2026|2', 'CSE-100');
+    async function addAtTss() {
+      window.dispatchEvent(new MessageEvent('message', {
+        data: { source: BRIDGE_SOURCE, type: 'plan-add', version: 1, payload: { course, selectedOptionId: course.options[0]!.id } },
+        source: window, origin: window.location.origin,
+      }));
+      await settle();
+    }
+    /** The browser goes there. */
+    async function visit(path: string) {
+      reload();
+      installBridgeHub();
+      await mountAndLoad(path);
+    }
+    const savedCourses = () => Object.values(srv.state.plans).flatMap((p) => (p.data as NamedPlan).plan.entries.map((e) => e.course.courseCode));
+    beforeEach(() => {
+      installBridgeHub();
+      srv.me = 'in';
+      srv.gallery = true;
+      srv.state = snapshotOf(mine());
+    });
+
+    it('is in the planner that the page leads to, once and for good', async () => {
+      await mountAndLoad('/gallery/MATH-20D');
+      await addAtTss();
+      expect(navSpy.mock.calls).toEqual([['/']]);
+      await visit('/');
+      await letSyncRun();
+      expect(courseCodes()).toEqual(['CSE-8A', 'CSE-100']);
+      expect(savedCourses()).toEqual(['CSE-8A', 'CSE-100']);
+      // Back, and there again.
+      await visit('/gallery/MATH-20D');
+      expect(navSpy.mock.calls).toEqual([['/']]);
+      await visit('/');
+      expect(courseCodes()).toEqual(['CSE-8A', 'CSE-100']);
+    });
+
+    it('signed out, the planner shows it; Back does not lead there again, and it is in the plan after signing in', async () => {
+      srv.me = 'out';
+      await mountAndLoad('/gallery/MATH-20D');
+      await addAtTss();
+      await visit('/');
+      expect(courseCodes()).toEqual(['CSE-100']);
+      await visit('/gallery/MATH-20D');
+      expect(navSpy.mock.calls).toEqual([['/']]);
+      expect(container.querySelector('.received')).toBeNull();
+      srv.me = 'in';
+      await visit('/');
+      await letSyncRun();
+      expect(savedCourses()).toEqual(['CSE-8A', 'CSE-100']);
+    });
+
+    it('no gallery: one that waited since an earlier page is in the planner that opens here', async () => {
+      await mount(`/s/${CODE}`);
+      await addAtTss();
+      expect(localStorage.getItem(DEFERRED_ADDS_KEY)).not.toBeNull();
+      srv.gallery = false;
+      await visit('/gallery/MATH-20D');
+      expect(courseCodes()).toEqual(['CSE-8A', 'CSE-100']);
+      expect(callsTo('GET', '/api/me')).toHaveLength(1);
+      expect(navSpy).not.toHaveBeenCalled();
+    });
+
+    it('a browser that stores nothing: the planner opens in this page and has it', async () => {
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked'); });
+      await mountAndLoad('/gallery/MATH-20D');
+      await addAtTss();
+      expect(navSpy).not.toHaveBeenCalled();
+      await act(async () => container.querySelector<HTMLAnchorElement>('.received a')!.click());
+      await settle();
+      expect(window.location.pathname).toBe('/');
+      expect(courseCodes()).toEqual(['CSE-8A', 'CSE-100']);
+      expect(container.querySelector('.brandsw')).not.toBeNull();
+    });
+  });
 });
 
 describe('Root: email links', () => {

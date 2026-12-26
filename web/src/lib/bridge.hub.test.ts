@@ -10,6 +10,7 @@ import {
   postForgetCourses,
   resetBridgeHubForTests,
   subscribeBridge,
+  undeferPlanAdds,
 } from './bridge';
 import { makeCourse } from './fixtures';
 
@@ -358,5 +359,81 @@ describe('bridge hub', () => {
     const ids: string[] = [];
     subscribeBridge(['plan-add'], (d) => ids.push(idOf(d)));
     expect(ids).toEqual(['A']);
+  });
+});
+
+describe('deferring for a page that wants to know (the gallery)', () => {
+  /** What was heard, with whether the browser had it by then. */
+  const listener = () => {
+    const heard: [string, boolean][] = [];
+    return { heard, hear: (add: unknown, stored: boolean) => { heard.push([idOf(add), stored && deferredIds().includes(idOf(add))]); } };
+  };
+  const refuse = () => {
+    const setItem = Storage.prototype.setItem;
+    return vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (key === DEFERRED_ADDS_KEY) throw new Error('full');
+      setItem.call(this, key, value);
+    });
+  };
+  const queued = () => {
+    const ids: string[] = [];
+    subscribeBridge(['plan-add'], (d) => ids.push(idOf(d)))();
+    return ids;
+  };
+
+  it('tells of each add of this page load, posted before the call or after it, once it is stored', () => {
+    const { heard, hear } = listener();
+    installBridgeHub();
+    post(planAdd('A'));
+    post(coursesMsg('x'));
+    deferPlanAdds(hear);
+    expect(heard).toEqual([['A', true]]);
+    post(planAdd('B'));
+    post(bookedMsg);
+    expect(heard).toEqual([['A', true], ['B', true]]);
+    expect(deferredIds()).toEqual(['A', 'B']);
+  });
+
+  it('never of one that an earlier page left, in this tab or for any', () => {
+    sessionStorage.setItem(PENDING_ADDS_KEY, JSON.stringify([planAdd('S')]));
+    localStorage.setItem(DEFERRED_ADDS_KEY, JSON.stringify([planAdd('D')]));
+    const { heard, hear } = listener();
+    installBridgeHub();
+    post(planAdd('A'));
+    deferPlanAdds(hear);
+    expect(heard).toEqual([['A', true]]);
+    expect(deferredIds()).toEqual(['S', 'D', 'A']);
+  });
+
+  it('called again (StrictMode), says nothing twice, whatever became of the add', () => {
+    const { heard, hear } = listener();
+    installBridgeHub();
+    refuse();
+    post(planAdd('A'));
+    deferPlanAdds(hear);
+    post(planAdd('B'));
+    deferPlanAdds(hear);
+    expect(heard).toEqual([['A', false], ['B', false]]);
+    expect(queued()).toEqual(['A', 'B']); // the browser would not take them, so this page still has them
+  });
+
+  it('taken back, the planner of this page gets what is parked, what was refused, and what comes after', () => {
+    localStorage.setItem(DEFERRED_ADDS_KEY, JSON.stringify([planAdd('D')]));
+    const { heard, hear } = listener();
+    installBridgeHub();
+    deferPlanAdds(hear);
+    post(planAdd('A'));
+    const refusing = refuse();
+    post(planAdd('B'));
+    refusing.mockRestore();
+    expect(deferredIds()).toEqual(['D', 'A']);
+    undeferPlanAdds();
+    expect(localStorage.getItem(DEFERRED_ADDS_KEY)).toBeNull();
+    post(planAdd('C'));
+    expect(heard).toHaveLength(2);
+    // Until the planner is there they are this tab's, and outlive a sign-in like any other.
+    expect((JSON.parse(sessionStorage.getItem(PENDING_ADDS_KEY)!) as unknown[]).map(idOf)).toEqual(['D', 'A', 'B', 'C']);
+    expect(queued()).toEqual(['D', 'A', 'B', 'C']);
+    expect(sessionStorage.getItem(PENDING_ADDS_KEY)).toBeNull();
   });
 });

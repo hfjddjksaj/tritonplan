@@ -3,7 +3,7 @@ import { act, StrictMode } from 'react';
 import type { Root } from 'react-dom/client';
 import { vi } from 'vitest';
 import GalleryApp from '../components/gallery/GalleryApp';
-import type { Me } from '../lib/cloud/api';
+import type { Account, Me } from '../lib/cloud/api';
 import type { OwnUpload } from '../lib/gallery/own-uploads';
 
 export const SAM: Me = { email: 'sam@ucsd.edu', hasPassword: true, hasGoogle: false };
@@ -90,9 +90,9 @@ export function startServer() {
   return srv;
 }
 
-export async function openGallery(root: Root, path: string) {
+export async function openGallery(root: Root, path: string, onClosed: (account: Account) => void = () => {}) {
   window.history.replaceState(null, '', path);
-  await act(async () => { root.render(<StrictMode><GalleryApp onClosed={() => {}} /></StrictMode>); });
+  await act(async () => { root.render(<StrictMode><GalleryApp onClosed={onClosed} /></StrictMode>); });
   await settle();
 }
 

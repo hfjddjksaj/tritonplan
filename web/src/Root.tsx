@@ -80,7 +80,7 @@ export default function Root() {
   const [entry] = useState(readEntry);
   const [received, setReceived] = useState(false);
   const onReceived = useCallback(() => setReceived(true), []);
-  // Who this is, asked by the gallery to find that there is none.
+  // Who this is, as the gallery has read it: there is none, or it has left this page to the planner.
   const [closed, setClosed] = useState<Account>();
 
   useEffect(() => dropRetiredState(), []);
