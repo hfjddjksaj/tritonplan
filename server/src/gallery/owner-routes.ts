@@ -2,11 +2,9 @@
 
 import { randomUUID } from 'node:crypto';
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
-import { getCookie } from 'hono/cookie';
 import { z } from 'zod';
 import type { GalleryPlacement } from '@triton/shared';
 import type { Deps } from '../app';
-import { readSession, SESSION_COOKIE, sessionCookie } from '../auth/sessions';
 import { clientIp, requireUser, type AppEnv } from '../http/guard';
 import type { RateLimiter } from '../http/rate-limit';
 import { galleryReportMail } from '../mail/templates';
@@ -36,22 +34,14 @@ export function reportRoutes(deps: Deps, limiter: RateLimiter, publicBudget: Mid
   const r = new Hono<AppEnv>();
   const { db, config } = deps;
 
-  /** A report needs no session; one that is there says whether the owner sends it. */
-  const asksAsOwner = (c: Context) => {
-    const token = getCookie(c, SESSION_COOKIE);
-    const session = token ? readSession(db, token, deps.now()) : null;
-    if (!token || !session) return false;
-    if (session.refreshed) c.header('Set-Cookie', sessionCookie(token, config), { append: true });
-    return isOwner(db, session.userId, config);
-  };
-
   r.post('/:id/report', publicBudget, smallBody, async (c) => {
     const parsed = reportBody.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: 'invalid_request' }, 400);
     const { reason, message } = parsed.data;
     const contact = parsed.data.contact || null;
-    // Of a file merged away, the one people see in its place is meant.
-    const file = standingFile(db, c.req.param('id'), () => asksAsOwner(c));
+    // Of a file merged away, the one people see in its place is meant. No exception for the owner: nobody has to report
+    // a copy that was never shown, and without one no session is read, so every id takes the same way.
+    const file = standingFile(db, c.req.param('id'), () => false);
     if (file?.state !== 'shown') return notFound(c);
     // Counted only now, so that a message that was too long does not use one up.
     const hit = limiter.hit(`gallery:report:${clientIp(c)}`, REPORTS_PER_HOUR, HOUR);

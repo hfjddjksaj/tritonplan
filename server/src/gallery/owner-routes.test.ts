@@ -182,7 +182,7 @@ describe('an old link to a file merged away', () => {
   test.each([
     ['on arrival', TEXT],
     ['after its conversion', NEARLY],
-  ])('tells only the owner of a copy merged %s, which was never shown', async (_when, text) => {
+  ])('leads only the owner on from a copy merged %s, which was never shown', async (_when, text) => {
     const s = setup();
     const other = s.signIn('other@ucsd.edu');
     const there = await s.upload(text === TEXT ? TEXT : longer);
@@ -190,14 +190,25 @@ describe('an old link to a file merged away', () => {
     expect(s.row(copy)).toMatchObject({ state: 'merged', merged_into: there, shown_at: null });
     // Still being worked on, as far as anybody else can tell.
     const working = await s.send(`Doe ${words(3000, 3400)}`, { quarter: 'WI25' });
-    for (const id of [copy, working]) {
-      for (const who of [other, s.reader]) expect(await answer(s.get(`/files/${id}`, who))).toEqual(NOT_FOUND);
-      for (const who of [undefined, other, s.reader]) expect(await answer(s.report(id, {}, { who }))).toEqual(NOT_FOUND);
+    /** All of an answer, to a session old enough to be renewed: a header must not tell the two apart either. */
+    const whole = async (ask: () => Response | Promise<Response>) => {
+      s.clock.t = new Date(s.clock.t.getTime() + 2 * 24 * HOUR);
+      const res = await ask();
+      return [res.status, Object.fromEntries(res.headers), await res.json()];
+    };
+    for (const ask of [
+      (id: string) => s.get(`/files/${id}`, other),
+      (id: string) => s.report(id, {}, { who: other }),
+      (id: string) => s.report(id, {}, { who: s.owner }),
+      (id: string) => s.report(id),
+    ]) {
+      const still = await whole(() => ask(working));
+      expect([still[0], still[2]]).toEqual(NOT_FOUND);
+      expect(await whole(() => ask(copy))).toEqual(still);
     }
+    for (const id of [copy, working]) expect(await answer(s.get(`/files/${id}`, s.reader))).toEqual(NOT_FOUND);
     expect(s.all('gallery_reports')).toEqual([]);
     expect(await opens(s, copy, s.owner)).toBe(there);
-    expect(await answer(s.report(copy, {}, { who: s.owner }))).toEqual([200, { ok: true }]);
-    expect(s.all('gallery_reports').map((r) => r.file_id)).toEqual([there]);
   });
 });
 
