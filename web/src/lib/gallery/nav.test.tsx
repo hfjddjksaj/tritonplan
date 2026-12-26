@@ -344,6 +344,15 @@ describe('a change of page', () => {
     expect(scroller().scrollTop).toBe(0);
   });
 
+  it('another kind of page in its place begins at its top, and takes the focus from nobody', () => {
+    act(() => go(MATH));
+    scroller().scrollTop = 120;
+    act(() => container.querySelector('input')!.focus());
+    act(() => go(UPLOADS, 'replace'));
+    expect(scroller().scrollTop).toBe(0);
+    expect(document.activeElement).toBe(container.querySelector('input'));
+  });
+
   describe('a heading that is there before what stands under it', () => {
     function Early({ ready }: { ready: boolean }) {
       const route = useRoute();
@@ -371,6 +380,22 @@ describe('a change of page', () => {
       render(<Early ready={false} />);
       render(<Early ready />);
       expect(scroller().scrollTop).toBe(50);
+    });
+
+    it('its position is not for another kind of page that comes in its place, but for another address of its own', async () => {
+      await travel(-1);
+      short();
+      act(() => go({ ...MATH, quarter: 'SP26' }, 'replace'));
+      render(<Early ready />);
+      expect(scroller().scrollTop).toBe(120);
+
+      act(() => go(WINTER));
+      render(<Early ready={false} />);
+      await travel(-1);
+      scroller().scrollTop = 60; // as far down as there is anything yet
+      act(() => go(UPLOADS, 'replace'));
+      render(<Early ready />);
+      expect(scroller().scrollTop).toBe(0);
     });
 
     it('left before that, the page is still found where one was', async () => {

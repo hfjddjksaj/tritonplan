@@ -66,18 +66,24 @@ export function useRoute(): GalleryRoute {
 
 /**
  * Opens a page. `'replace'` is for an address that turns out to have another form (the newest quarter, the file that took
- * a file's place): it adds no step to go back to, and moves neither the focus nor the page.
+ * a file's place): it adds no step to go back to, and moves neither the focus nor the page. Another kind of page in the
+ * place of this one begins where any other does.
  */
 export function go(route: GalleryRoute, how: 'push' | 'replace' = 'push'): void {
+  const before = here();
   const path = routePath(route);
-  if (path === routePath(here())) return;
+  if (path === routePath(before)) return;
+  const from = document.activeElement;
+  const top = route.page === 'home' ? leftAt(route) : 0;
   if (how === 'replace') {
     rewrite(path);
+    // Who is still to have the focus is not changed by it.
+    if (route.page !== before.page) arriving = { from, met: true, ...arriving, top };
   } else {
-    leave(here());
+    leave(before);
     entry = Math.random().toString(36).slice(2);
     window.history.pushState({ gallery: entry }, '', path);
-    arriving = { from: document.activeElement, top: route.page === 'home' ? leftAt(route) : 0 };
+    arriving = { from, top };
   }
   tell();
 }
