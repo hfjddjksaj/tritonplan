@@ -36,6 +36,9 @@ function News({ items, rows }: { items: readonly QueueItem[]; rows: readonly Own
   return <div className="sr-only" role="status">{news.lines.map((line, i) => <p key={`${news.n} ${i}`}>{line}</p>)}</div>;
 }
 
+/** The id of the heading over the list, which whoever shows it gives to one that can have the focus: it goes there when the button it was on is gone. */
+export const OWN_HEADING = 'own-uploads';
+
 /** `onAnswer`: they want to answer the question about this file. */
 export function OwnUploads({ onAnswer }: { onAnswer: (upload: OwnUpload) => void }): JSX.Element {
   const { queue, own } = useDesk();
@@ -50,13 +53,13 @@ export function OwnUploads({ onAnswer }: { onAnswer: (upload: OwnUpload) => void
   for (const { key, id } of seen.current.values()) if (rows?.some((r) => r.id === id)) seen.current.delete(key);
   const arrived = rows ? [...seen.current.values()].filter(({ key }) => !items.some((item) => item.key === key)) : [];
   const list = useRef<HTMLUListElement>(null);
-  const focusNext = useFocusNext(list, '.gal-up__cancel', () => list.current!);
+  const focusNext = useFocusNext(list, '.gal-up__cancel', () => document.getElementById(OWN_HEADING)!);
 
   return (
     <>
       <News items={items} rows={rows} />
       {thanks && <p className="msg msg--notice">{thanks}</p>} {/* no `Message`: News has read it out */}
-      <ul ref={list} className="gal-list gal-ups" tabIndex={-1}>
+      <ul ref={list} className="gal-list gal-ups">
         {items.map((item, i) => (
           <Row key={item.key} {...item.placement}>
             <OnItsWay

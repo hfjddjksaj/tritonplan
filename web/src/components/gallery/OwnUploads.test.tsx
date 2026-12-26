@@ -175,7 +175,7 @@ describe('what is still on its way', () => {
     expect(rows()).toEqual([]);
   });
 
-  it('the focus stays in the list when the button it was on goes', async () => {
+  it('the focus stays in the list when the button it was on goes, and is on its heading once there is none left', async () => {
     await open();
     await add('A', 'B', 'C');
     await settle();
@@ -187,7 +187,7 @@ describe('what is still on its way', () => {
     await click('Try again to upload A');
     expect(document.activeElement).toBe(named('Cancel A'));
     await click('Cancel A');
-    expect(document.activeElement).toBe(container.querySelector('.gal-ups'));
+    expect([document.activeElement!.tagName, document.activeElement!.textContent]).toEqual(['H1', 'Your uploads']);
   });
 
   it('one that will not do is only to be taken away', async () => {

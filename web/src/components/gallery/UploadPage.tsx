@@ -15,7 +15,7 @@ import { Message } from '../Field';
 import { ChevronRight } from '../icons';
 import { FilesField } from './FilesField';
 import { ChevronLeft, Page, Slide } from './icons';
-import { OwnUploads } from './OwnUploads';
+import { OWN_HEADING, OwnUploads } from './OwnUploads';
 import { PlacementFields } from './PlacementFields';
 import { QuestionDialog } from './QuestionDialog';
 import { useDesk, useQuestions, useSession, type UploadForm } from './session';
@@ -71,7 +71,7 @@ export function UploadPage({ at, phone }: { at: 'upload' | 'uploads'; phone: boo
       <>
         <main className="gal-main gal-main--plain">
           <GalleryLink to={{ page: 'upload', course: null }} className="gal-back"><ChevronLeft size={15} /> New upload</GalleryLink>
-          <PageHeading className="gal-title">Your uploads</PageHeading>
+          <PageHeading id={OWN_HEADING} className="gal-title">Your uploads</PageHeading>
           <OwnUploads onAnswer={answer} />
         </main>
         {question}
@@ -99,7 +99,9 @@ export function UploadPage({ at, phone }: { at: 'upload' | 'uploads'; phone: boo
       <aside className="rail gal-rail" aria-label="Your uploads">
         <div className="rail__head">
           <div className="rail__title-row">
-            {at === 'uploads' ? <PageHeading className="rail__title">Your uploads</PageHeading> : <h2 className="rail__title">Your uploads</h2>}
+            {at === 'uploads'
+              ? <PageHeading id={OWN_HEADING} className="rail__title">Your uploads</PageHeading>
+              : <h2 id={OWN_HEADING} className="rail__title" tabIndex={-1}>Your uploads</h2>}
             <span className="rail__count">last 30 days</span>
           </div>
         </div>
@@ -147,8 +149,8 @@ function useQuestion(at: string, halfDone: boolean) {
     void own.refresh(true);
     if (!here.current || now.current?.upload !== upload) return; // left, or closed, while the answer was on its way
     flushSync(() => setAsked(null));
-    // The button the focus would go back to is about to go.
-    (document.querySelector<HTMLElement>('.gal-ups') ?? document.querySelector<HTMLElement>('h1'))!.focus({ preventScroll: true });
+    // The button the focus would go back to is about to go. A phone's form has no list beside it.
+    (document.getElementById(OWN_HEADING) ?? document.querySelector('h1'))!.focus({ preventScroll: true });
   }
 
   return {

@@ -128,7 +128,8 @@ describe('the questions', () => {
     expect(dialog()).toBeNull();
     expect(lists()).toBe(before + 1);
     expect(container.querySelector('.gal-up__status')!.textContent).toBe("We're getting it ready");
-    expect(document.activeElement).toBe(container.querySelector('.gal-ups'));
+    expect(document.activeElement).toBe(container.querySelector('h1'));
+    expect(document.activeElement!.textContent).toBe('Your uploads');
   });
 
   it('says which slides it is about, and sends their title with the course the document names', async () => {
@@ -521,6 +522,25 @@ describe('something else is wrong', () => {
     await click('Save');
     expect(problems()).toEqual(['Give each file a title, like Lecture 3.']);
     expect(answers).toEqual([]);
+  });
+
+  it('beside the form the focus goes to the heading of the list as well, and to that of the page where there is no list', async () => {
+    show(SLIDES);
+    await open('/gallery/upload');
+    show();
+    await click('Something else is wrong');
+    await click("Don't add this file");
+    expect([document.activeElement!.tagName, document.activeElement!.textContent]).toEqual(['H2', 'Your uploads']);
+
+    act(() => root.unmount());
+    root = createRoot(container);
+    resetAnswersForTests();
+    onAPhone();
+    show(SLIDES);
+    await open('/gallery/upload');
+    await pick('Course', 'CSE 12');
+    await click('Save');
+    expect([document.activeElement!.tagName, document.activeElement!.textContent]).toEqual(['H1', 'Upload a syllabus or slides']);
   });
 
   it("Don't add this file deletes it without asking again, and the row is gone", async () => {

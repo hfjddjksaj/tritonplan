@@ -765,9 +765,6 @@
 .gal-rail .msg {
   margin: 2px 0 6px;
 }
-.gal-ups:focus {
-  outline: none; /* it only has it once the last button is gone */
-}
 .gal-up {
   display: flex;
   gap: 8px;
