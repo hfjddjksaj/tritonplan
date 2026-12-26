@@ -8,6 +8,7 @@ const ART: Partial<Record<SkinId, () => Promise<SkinArt>>> = {
   spring: () => import('./spring').then((m) => m.art),
   summer: () => import('./summer').then((m) => m.art),
   autumn: () => import('./autumn').then((m) => m.art),
+  'new-year': () => import('./new-year').then((m) => m.art),
   'lunar-new-year': () => import('./lunar-new-year').then((m) => m.art),
   christmas: () => import('./christmas').then((m) => m.art),
 };

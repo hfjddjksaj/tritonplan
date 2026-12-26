@@ -289,8 +289,8 @@ in proportion, so that it takes no larger a share of the calendar (`SCENE` and `
 2. Clawd has a place in it, once (`art/clawd.ts`), planned with the scene and drawn to the scale of the
    people and animals there. A season has it out for a walk: one call of `clawd()`, with something of
    that time of year in its hand (`ITEMS`). On a holiday it has taken over the job of somebody in the
-   scene, written down beat by beat with `script()`: it carries the dragon at Lunar New Year, and hangs
-   a bauble on the tree at Christmas. `clawd.test.ts` fails for a skin that is offered without it.
+   scene, written down beat by beat with `script()`: it sets off the fireworks at New Year, carries the
+   dragon at Lunar New Year, and hangs a bauble on the tree at Christmas. `clawd.test.ts` fails for a skin that is offered without it.
 3. Its id and name in `calendar.ts`, with its window: fixed days, or a dated anchor for each year.
    Lunar dates are looked up, never computed, because browsers disagree by a day in some years. The
    ten planned skins are already there, the unfinished ones without art. A test checks every anchor

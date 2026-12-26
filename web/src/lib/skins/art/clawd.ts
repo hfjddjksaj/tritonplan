@@ -12,12 +12,14 @@ const CELL = { w: 25, h: 21 }, MID = 10;
 const HALF = 4; // the body is nine wide
 
 /* --------------------------------------------------------------- drawings */
-type Arm = 'down' | 'up' | 'out';
+type Arm = 'down' | 'up' | 'out' | 'fore' | 'over';
 /** Each arm as px from the body: [columns out, rows up from the row the arms are on]; the hand comes last. */
 const ARMS: Record<Arm, [out: number, up: number][]> = {
   down: [[1, 0], [2, 0]],
   up: [[1, 0], [1, 1], [2, 1], [2, 2], [2, 3], [2, 4]],
   out: [[1, 0], [1, 1], [2, 1], [2, 2], [3, 2], [3, 3], [4, 3], [4, 4]],
+  fore: [[1, 0], [2, 0], [3, 0], [4, 0]], // held out in front of it
+  over: [[1, 0], [2, 1], [2, 2], [2, 3], [2, 4], [1, 5], [0, 5], [-1, 5]], // over its own head
 };
 /** Something to hold up: the picture, and the pixel of it that is in the hand. */
 interface Item { px: Px; grip: [x: number, y: number] }
