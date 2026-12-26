@@ -9,6 +9,7 @@ import { resetLocalAppearanceForTests } from '../../lib/skins/local';
 import { fileId, heldFile, layOut, pass, startReview, type Review } from '../../test/gallery-review';
 import { click, controls, json, named, onAPhone, openGallery, settle } from '../../test/gallery-uploads';
 import './review/OwnerFile';
+import './review/ReviewPage';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -132,6 +133,52 @@ describe('for the owner', () => {
     await visit(3);
     expect([text('.gal-bar__meta .pill'), document.querySelectorAll('.gal-bar .pill').length]).toEqual(['In the gallery', 1]);
     expect(text('.gal-bar__meta')).toMatch(/^In the galleryCSE 12, /);
+  });
+
+  describe('on a phone, what its bar cuts off', () => {
+    /** What the bar has room for, and how much its two lines have to say. */
+    let room: number;
+    beforeEach(() => {
+      onAPhone();
+      room = 1000;
+      const inBar = (e: HTMLElement) => e.matches('.gal-bar__title, .gal-bar__meta');
+      vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
+        return inBar(this) ? room : this.matches('.gal-pages') ? 390 : 0;
+      });
+      vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(function (this: Element) {
+        return inBar(this as HTMLElement) ? Math.max(room, this.textContent!.length * 6) : 0;
+      });
+    });
+    const whole = () => [...document.querySelectorAll('.gal-whole > *')].map((e) => e.textContent);
+
+    it('stands over the pages, whole; where there is room, nothing does', async () => {
+      await visit(3);
+      expect(whole()).toEqual([]);
+      room = 200; // the state and the course with everybody who taught it need more
+      await click('Hide');
+      await pass(1000);
+      expect(whole()).toEqual(['CSE 12, Fall 2026, Theo Lindqvist']);
+      expect(el('.gal-whole')!.closest('.gal-slot')).not.toBeNull();
+      expect(el('.gal-whole')!.getAttribute('aria-hidden')).toBe('true'); // the bar has said it
+      srv.files.set(fileId(1), { ...srv.files.get(fileId(1))!, title: 'A title that is far too long for the bar of a phone' });
+      await act(async () => go({ page: 'file', id: fileId(1) }));
+      await pass(1000);
+      expect(whole()).toEqual(['A title that is far too long for the bar of a phone', 'CSE 12, Fall 2026, Theo Lindqvist']);
+    });
+
+    it('is the same on the page where the owner decides, with the kind and the pages', async () => {
+      room = 200;
+      await openGallery(root, `/gallery/review/${fileId(1)}`);
+      await pass(2000);
+      expect(whole()).toEqual(['CSE 12 slides, Fall 2026, Theo Lindqvist, 8 pages']);
+    });
+
+    it('is nothing to anybody else, who has the bar alone', async () => {
+      room = 20;
+      srv.owner = false;
+      await visit(3);
+      expect(whole()).toEqual([]);
+    });
   });
 
   it('after Hide the focus is on the name of the file, so that the keys scroll', async () => {

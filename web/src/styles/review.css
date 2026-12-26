@@ -186,6 +186,20 @@
 }
 
 @media (max-width: 760px) {
+  /* It goes on from the bar, under its words. */
+  .gal-whole {
+    padding: 8px 16px 10px 54px;
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: var(--text-muted);
+    overflow-wrap: anywhere;
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+  }
+  .gal-whole__name {
+    font-weight: 600;
+    color: var(--ink);
+  }
   .gal-tabs .tab {
     height: 38px;
     font-size: 14px;

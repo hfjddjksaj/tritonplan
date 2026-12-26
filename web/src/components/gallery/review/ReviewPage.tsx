@@ -24,6 +24,7 @@ import { useOwned } from './owned';
 import { OwnerActions } from './OwnerActions';
 import { ReportList, ReportNotes } from './Reports';
 import { StatePill } from './StatePill';
+import { WholeLabel } from './WholeLabel';
 import { WhyHeld } from './WhyHeld';
 import '../../../styles/review.css';
 
@@ -300,6 +301,7 @@ function Pane({ tab, id, phone, queue, queueFailed, askQueue, onDecided }: {
         </>
       ) : owned && view && (
         <>
+          <WholeLabel name={fileName(view)} from={about(view)} />
           {/* The button goes. */}
           <WhyHeld owned={owned} onShow={() => jump.current?.(1)} onWhatToDo={() => whatToDo.current!()} />
           {notes(view.id)}

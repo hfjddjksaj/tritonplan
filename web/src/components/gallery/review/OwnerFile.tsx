@@ -5,10 +5,12 @@
 import { useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import type { useFile } from '../../../lib/gallery/file';
+import { fileFrom, fileName } from '../../../lib/gallery/copy';
 import { whatHappened } from '../../../lib/gallery/owner';
 import { useOwned } from './owned';
 import { OwnerActions } from './OwnerActions';
 import { StatePill } from './StatePill';
+import { WholeLabel } from './WholeLabel';
 import { WhyHeld } from './WhyHeld';
 import type { OwnerFileProps } from '../FilePage';
 
@@ -33,7 +35,10 @@ export default function OwnerFile({ id, opened, slot, pillSlot, jump, of, onAllo
         }}
       />
       {slot && createPortal(
-        <WhyHeld owned={owned} onShow={() => jump.current?.(1)} onWhatToDo={() => whatToDo.current!()} />,
+        <>
+          <WholeLabel name={fileName(owned.file)} from={fileFrom(owned.file)} />
+          <WhyHeld owned={owned} onShow={() => jump.current?.(1)} onWhatToDo={() => whatToDo.current!()} />
+        </>,
         slot,
       )}
     </>
