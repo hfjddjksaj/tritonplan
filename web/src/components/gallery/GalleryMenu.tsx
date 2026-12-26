@@ -8,9 +8,13 @@ import { Bug, Palette } from '../icons';
 import { MenuRow } from '../MenuRow';
 import { AppearanceDialog } from '../skins/AppearanceDialog';
 import { Upload } from './icons';
+import { SceneryContext } from './Scene';
 import { useSession } from './session';
 
 const UPLOADS: GalleryRoute = { page: 'uploads' };
+
+const APPEARANCE =
+  "A light seasonal backdrop. Automatic follows the seasons and switches for holidays; on a course's page it follows the quarter you're looking at.";
 
 /** Signing out stays in the gallery, and on the page if that is for everybody. */
 function pageForAll(): string {
@@ -22,6 +26,7 @@ function pageForAll(): string {
 export function GalleryMenu({ me, flush }: { me: Me; flush: () => Promise<void> }) {
   const { access, say } = useSession();
   const open = useContext(OpenRoute);
+  const { season } = useContext(SceneryContext);
   return (
     <AccountMenuFrame<'appearance'>
       me={me}
@@ -54,7 +59,7 @@ export function GalleryMenu({ me, flush }: { me: Me; flush: () => Promise<void> 
         </>
       )}
     >
-      {(dialog, close) => dialog === 'appearance' && <AppearanceDialog onClose={close} />}
+      {(dialog, close) => dialog === 'appearance' && <AppearanceDialog place="gallery" meta={APPEARANCE} season={season} onClose={close} />}
     </AccountMenuFrame>
   );
 }

@@ -1,7 +1,8 @@
 // Which skin stands behind the calendars, and how clear the course blocks over it are. Every change shows at once, on
-// the calendar behind the dialog as well as in the preview, and is saved with the account.
+// the calendar behind the dialog as well as in the preview, and is saved with the account. The gallery has the same
+// dialog for the same choice, without what is about course blocks.
 import { useIsMobile } from '../../hooks/useIsMobile';
-import { SKIN_NAMES, isAutomatic, isHoliday } from '../../lib/skins/calendar';
+import { SKIN_NAMES, isAutomatic, isHoliday, type SeasonId } from '../../lib/skins/calendar';
 import { GLASS } from '../../lib/skins/look';
 import { SKIN_OPTIONS } from '../../lib/skins/options';
 import { Dialog } from '../Dialog';
@@ -9,17 +10,31 @@ import { MenuSelect } from '../MenuSelect';
 import { Slider } from '../Slider';
 import { glassSupported } from './glass';
 import { SkinPreview } from './SkinPreview';
-import { useSkin } from './SkinProvider';
+import { skinFor, useSkin } from './SkinProvider';
 
 const percent = (fill: number) => Math.round(fill * 100);
 
-export function AppearanceDialog({ onClose }: { onClose: () => void }) {
+export function AppearanceDialog({
+  onClose,
+  place,
+  meta = 'A light seasonal backdrop behind your calendar. Automatic follows the seasons and switches for holidays.',
+  season,
+}: {
+  onClose: () => void;
+  place?: 'planner' | 'gallery';
+  /** What a skin is, where it is not the planner's: the gallery's sentence comes with the gallery's code. */
+  meta?: string;
+  /** The season Automatic shows on the page behind the dialog, where that is not today's skin. */
+  season?: SeasonId | null;
+}) {
   const state = useSkin();
   const isMobile = useIsMobile();
   if (!state) return null;
-  const { skin, appearance, setPrefs } = state;
+  const { appearance, setPrefs } = state;
+  const skin = skinFor(state, season);
+  const inGallery = place === 'gallery';
   const todays = skin && isHoliday(skin) && isAutomatic(appearance.skin) ? SKIN_NAMES[skin] : null;
-  const tunable = skin !== null && !isMobile && glassSupported();
+  const tunable = skin !== null && !isMobile && !inGallery && glassSupported();
 
   return (
     <Dialog
@@ -27,7 +42,7 @@ export function AppearanceDialog({ onClose }: { onClose: () => void }) {
       className="skindlg"
       onClose={onClose}
       title="Appearance"
-      meta="A light seasonal backdrop behind your calendar. Automatic follows the seasons and switches for holidays."
+      meta={meta}
     >
       <div className="fields">
         <div className="field">
@@ -41,7 +56,7 @@ export function AppearanceDialog({ onClose }: { onClose: () => void }) {
           />
           {todays && <p className="field__note">Now showing: {todays}</p>}
         </div>
-        {skin && <SkinPreview desktop={!isMobile} />}
+        {skin && <SkinPreview desktop={!isMobile} still={inGallery} season={season} />}
         {tunable && (
           <div className="field" role="group" aria-label="Course blocks">
             <span className="field__label">Course blocks</span>

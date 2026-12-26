@@ -9,7 +9,7 @@ import type { Critter, Part, ParticleSet, SkinArt, Strip } from './types';
 
 const FROND = ['#2F8044', '#49A246', '#7CCB5A', '#B4E57E'];
 /** A palm rooted at (x, pb), leaning left (dir 1) or right (-1); its fronds are a piece of their own. */
-function palm(px: Px, parts: Part[], r: Dice, x: number, pb: number, dir: 1 | -1, trunkH: number): void {
+export function palm(px: Px, parts: Part[], r: Dice, x: number, pb: number, dir: 1 | -1, trunkH: number): void {
   const tr = ['#8E6740', '#B88A5A', '#D6AE7C'];
   let crownX = x, crownY = pb;
   for (let i = 0; i < trunkH; i++) {
@@ -43,7 +43,7 @@ function palm(px: Px, parts: Part[], r: Dice, x: number, pb: number, dir: 1 | -1
   c.disc(lx - 1, ly + 3, 2.1, '#6B4A3A'); c.disc(lx + 3, ly + 4, 2.1, '#8E6740'); c.set(lx - 2, ly + 2, '#A9805A');
   sway(parts, cut(c, crownX - lx, crownY - ly, soft)!, r, { top: trunkH > 30 ? 2 : 1, dur: T(2.8 + r() * 1.6) });
 }
-function sandcastle(px: Px, x0: number, sb: number): void {
+export function sandcastle(px: Px, x0: number, sb: number): void {
   const sand = ['#C79F58', '#E0BE78', '#F2D896', '#FBE9B7'];
   px.rect(x0 + 1, sb - 5, 22, 6, sand[1]); px.hline(x0 + 1, sb - 5, 22, sand[2]); px.vline(x0 + 22, sb - 5, 6, sand[0]);
   const tower = (x: number, wd: number, hgt: number) => {
@@ -55,7 +55,7 @@ function sandcastle(px: Px, x0: number, sb: number): void {
   px.rect(x0 + 10, sb - 3, 3, 4, '#8E6740'); px.set(x0 + 11, sb - 4, '#8E6740');
   px.vline(x0 + 11, sb - 22, 7, '#6B4A3A'); px.rect(x0 + 12, sb - 22, 4, 3, '#E8504A'); px.set(x0 + 15, sb - 21, '#F58A7A');
 }
-function umbrella(px: Px, x: number, base: number): void {
+export function umbrella(px: Px, x: number, base: number): void {
   px.vline(x, base - 16, 17, '#8A6248');
   for (let dy = 0; dy < 7; dy++) {
     const half = Math.round(Math.sqrt(1 - ((6 - dy) / 7) ** 2) * 10);
@@ -68,10 +68,10 @@ function umbrella(px: Px, x: number, base: number): void {
   for (let i = 0; i < 11; i++) { px.set(x + 4 + i, base, i % 4 < 2 ? '#5BB7D8' : '#E9F6FB'); px.set(x + 4 + i, base - 1, i % 4 < 2 ? '#7FD0E8' : '#FFFFFF'); }
 }
 const SAND_SET = new Set(['#FBE9B7', '#F2D896', '#E3C27A', '#D4B26C', '#E8CC8A', '#F5E2AC', '#C79F58', '#E0BE78']);
-const BOAT = ['....m....', '...wm....', '..wwmW...', '.wwwmWW..', 'wwwwmWWW.', '....m....', 'hhhhhhhhh', '.HHHHHHH.'];
-const BOAT_PAL = { m: '#6B4A3A', w: '#FFFFFF', W: '#DCE7F2', h: '#E0574A', H: '#A8322E' };
-const CRAB = ['rr.....rr', 'r.r...r.r', '..rk.kr..', '.rrrrrrr.', 'rrRRRRRrr', '.rrrrrrr.', 'r.r...r.r'];
-const CRAB_PAL = { r: '#E0574A', R: '#F58A7A', k: '#2B2F3A' };
+export const BOAT = ['....m....', '...wm....', '..wwmW...', '.wwwmWW..', 'wwwwmWWW.', '....m....', 'hhhhhhhhh', '.HHHHHHH.'];
+export const BOAT_PAL = { m: '#6B4A3A', w: '#FFFFFF', W: '#DCE7F2', h: '#E0574A', H: '#A8322E' };
+export const CRAB = ['rr.....rr', 'r.r...r.r', '..rk.kr..', '.rrrrrrr.', 'rrRRRRRrr', '.rrrrrrr.', 'r.r...r.r'];
+export const CRAB_PAL = { r: '#E0574A', R: '#F58A7A', k: '#2B2F3A' };
 const SHELLS: [string[], Record<string, string>][] = [
   [['..o..', 'ooOoo', '.oOo.', '.o.o.'], { o: '#F08A5C', O: '#F9B48E' }],
   [['.pp.', 'pPpp', 'pppp'], { p: '#F7C9D6', P: '#FFFFFF' }],

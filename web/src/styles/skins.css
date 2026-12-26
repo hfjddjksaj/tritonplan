@@ -382,6 +382,10 @@
     animation: none !important;
   }
 }
+/* The same where a scene is to stand still for everybody. It has no particles then, and may still fade in. */
+[data-still] .skinlayer__strip * {
+  animation: none !important;
+}
 
 /* =============================================================== the creature */
 /* A layer over the course cards, laid on them by their own list (.rail__cards, which is its containing block). Last

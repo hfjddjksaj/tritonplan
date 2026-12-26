@@ -2,7 +2,7 @@
 // change either.
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AVAILABLE } from '../../lib/skins/art';
-import { resolveSkin, type SkinId } from '../../lib/skins/calendar';
+import { resolveSkin, type SeasonId, type SkinId } from '../../lib/skins/calendar';
 import { guestSeed, readLocalPrefs } from '../../lib/skins/local';
 import { glassInk, readAppearance, type Appearance } from '../../lib/skins/look';
 import { fixedPrefsStore, type PrefsPatch, type PrefsStore } from '../../lib/skins/store';
@@ -93,3 +93,7 @@ export function NoSkin({ children }: { children: ReactNode }) {
 export function useSkin(): SkinState | null {
   return useContext(SkinContext) ?? null;
 }
+
+/** What is drawn on a page with a season of its own (null: it has none): that instead of today's, never of one that was chosen. */
+export const skinFor = ({ skin, appearance }: SkinState, season?: SeasonId | null): SkinId | null =>
+  season && skin && skin !== appearance.skin ? season : skin;

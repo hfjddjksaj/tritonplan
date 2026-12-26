@@ -8,12 +8,12 @@ import {
 import { ITEMS, clawd } from './clawd';
 import type { Critter, Part, ParticleSet, SkinArt, Strip } from './types';
 
-const SNOWMAN = [
+export const SNOWMAN = [
   '...KKK....', '...KKK....', '..KKKKK...', '...wwb....', '..wkwkb...', '..wwooo...', '..wwwbb...',
   '.rrrrrr...', 's.wwwbRs..', '.swwwwbs..', '.wwkwwbb..', '.wwwwwbb..', '.wwkwwbb..', '..wwwbb...',
 ];
-const SNOWMAN_PAL = { K: '#2B2F3A', w: '#FBFDFF', b: '#C6D6EC', k: '#2B2F3A', o: '#F08A2C', r: '#D9483B', R: '#A8322E', s: '#6B4A3A' };
-const SNOW = ['#FFFFFF', '#EEF4FB', '#CADAEF'];
+export const SNOWMAN_PAL = { K: '#2B2F3A', w: '#FBFDFF', b: '#C6D6EC', k: '#2B2F3A', o: '#F08A2C', r: '#D9483B', R: '#A8322E', s: '#6B4A3A' };
+export const SNOW = ['#FFFFFF', '#EEF4FB', '#CADAEF'];
 const PINE_GREENS = ['#346A5F', '#44897A', '#63AC92'];
 const PINE_SNOW = ['#D5E2F2', '#F4F8FD', '#FEFEFF'];
 const BARKS = ['#8A6248', '#6B4A3A'];
@@ -22,7 +22,7 @@ const pineSize = (s: number): PineSize => (s > 0.62 ? { tiers: 5, tierH: 9, base
 
 interface PineOptions extends Partial<PineSize> { shrink?: number; greens?: string[]; snow?: string[] }
 /** A snow-laden conifer, tiers `from` up to `to` (0 is the lowest, and brings the trunk with it). */
-function pineInto(px: Px, cx: number, baseY: number, { tiers = 4, tierH = 8, baseHalf = 9, shrink = 2, greens = PINE_GREENS, snow = PINE_SNOW, trunkH = 3 }: PineOptions, from = 0, to = tiers): void {
+export function pineInto(px: Px, cx: number, baseY: number, { tiers = 4, tierH = 8, baseHalf = 9, shrink = 2, greens = PINE_GREENS, snow = PINE_SNOW, trunkH = 3 }: PineOptions, from = 0, to = tiers): void {
   if (from === 0) for (let i = 0; i < trunkH; i++) { px.set(cx - 1, baseY - i, BARKS[0]); px.set(cx, baseY - i, BARKS[1]); }
   let yb = baseY - trunkH;
   for (let t = 0; t < tiers; t++) {
@@ -59,7 +59,7 @@ function pineTop(cx: number, baseY: number, size: PineSize): Piece {
 }
 
 /** The cabin, its left wall at `cx0`, standing on `base`. Says where its smoke comes out. */
-function cabin(px: Px, cx0: number, base: number): { chimney: [number, number] } {
+export function cabin(px: Px, cx0: number, base: number): { chimney: [number, number] } {
   const cw = 32, wallH = 15;
   const logs = ['#6A452E', '#8C5E3D', '#A9774E'];
   for (let j = 0; j < wallH; j++) px.hline(cx0, base - j, cw, logs[j % 3]);
@@ -101,7 +101,7 @@ function cabin(px: Px, cx0: number, base: number): { chimney: [number, number] }
 }
 
 /** The colours of living things: they get the softer line. */
-const VEG_WINTER = new Set([...PINE_GREENS, ...PINE_SNOW, ...BARKS]);
+export const VEG_WINTER = new Set([...PINE_GREENS, ...PINE_SNOW, ...BARKS]);
 function winterStrip(w: number, seed: number): Strip {
   const h = STRIP_H;
   const r = rng(seed);

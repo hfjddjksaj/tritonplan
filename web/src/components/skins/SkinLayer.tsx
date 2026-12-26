@@ -1,18 +1,18 @@
 // The seasonal scene behind a calendar or the sign-in card: a far backdrop and a ground strip with small moving pieces
 // along the bottom of what its host shows, and sparse particles over the whole of it. It draws the skin SkinProvider
 // names, at the width it finds itself with, and takes no press but the one on its landmark, where its host allows it and
-// the student has an account: that opens the Appearance dialog. Where it sits and how its pieces move is
-// styles/skins.css.
+// the student has an account: that opens the Appearance dialog. It can also stand quite still, as under reduced motion
+// and with nothing in the air. Where it sits and how its pieces move is styles/skins.css.
 import { memo, useLayoutEffect, useMemo, useRef, type CSSProperties } from 'react';
 import { loadArt } from '../../lib/skins/art';
 import type { Beat, Part, SkinArt, Strip } from '../../lib/skins/art/types';
-import type { SkinId } from '../../lib/skins/calendar';
+import type { SeasonId, SkinId } from '../../lib/skins/calendar';
 import type { Speck } from '../../lib/skins/field';
-import { ART_SCALE, LAYER_OPACITY, sceneFit } from '../../lib/skins/look';
+import { ART_SCALE, GROUND_FIT_H, LAYER_OPACITY, sceneFit } from '../../lib/skins/look';
 import { tip } from '../Tooltip';
 import { Pic, useLoaded, useSettledSize } from './drawing';
 import { SkinBoundary } from './SkinBoundary';
-import { useSkin } from './SkinProvider';
+import { skinFor, useSkin } from './SkinProvider';
 
 /** What it takes to draw a skin: its art, and the way its particles are scattered. */
 interface Kit {
@@ -163,30 +163,32 @@ function Landmark({ box: [x, y, w, h], onPress }: { box: Strip['box']; onPress: 
 }
 
 /** Memoised: its host may render every minute, and the scene has a hundred-odd pieces to go over each time. */
-const Layer = memo(function Layer({ skin, seed, onLandmark }: {
+const Layer = memo(function Layer({ skin, seed, still, ground, onLandmark }: {
   skin: SkinId;
   seed: number;
+  still?: boolean;
+  ground?: boolean;
   /** Pressing the landmark does this; without it there is nothing to press. */
   onLandmark?: () => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const size = useSettledSize(root);
   // The width to compose at, in art px, and how large to show it; null: no room for a scene.
-  const { artW, zoom } = (size && sceneFit(size.w, size.windowH)) ?? { artW: null, zoom: 1 };
+  const { artW, zoom } = (size && sceneFit(size.w, ground ? GROUND_FIT_H : size.windowH)) ?? { artW: null, zoom: 1 };
   const kit = useLoaded(loadKit, skin, artW !== null);
   // The scene is a function of (skin, seed, width) alone; the particles also of the height they cover.
   const scene = useMemo(
-    () => (kit && artW !== null ? { strip: kit.art.strip(artW, seed), back: kit.art.backdrop(artW, seed) } : null),
-    [kit, artW, seed],
+    () => (kit && artW !== null ? { strip: kit.art.strip(artW, seed), back: ground ? null : kit.art.backdrop(artW, seed) } : null),
+    [kit, artW, seed, ground],
   );
   const specks = useMemo(
-    () => (kit && size && artW !== null ? kit.scatter(kit.art.particles, seed, size.w, size.h) : null),
-    [kit, size, artW, seed],
+    () => (!still && kit && size && artW !== null ? kit.scatter(kit.art.particles, seed, size.w, size.h) : null),
+    [still, kit, size, artW, seed],
   );
 
   return (
-    <div ref={root} className="skinlayer" data-skin={skin}>
-      {scene && specks && size && (
+    <div ref={root} className="skinlayer" data-skin={skin} data-still={still || undefined}>
+      {scene && (
         <>
           <div
             className="skinlayer__scene"
@@ -197,7 +199,7 @@ const Layer = memo(function Layer({ skin, seed, onLandmark }: {
             }}
           >
             <div className="skinlayer__pics" aria-hidden="true">
-              <Pic className="skinlayer__back" px={scene.back} style={{ opacity: LAYER_OPACITY.backdrop }} />
+              {scene.back && <Pic className="skinlayer__back" px={scene.back} style={{ opacity: LAYER_OPACITY.backdrop }} />}
               {/* Keyed by what it was composed from: a new scene's pieces all start their loops together. */}
               <div key={`${artW}/${seed}`} className="skinlayer__strip" style={{ opacity: LAYER_OPACITY.strip }}>
                 <Pic px={scene.strip.px} />
@@ -208,17 +210,19 @@ const Layer = memo(function Layer({ skin, seed, onLandmark }: {
             </div>
             {onLandmark && <Landmark box={scene.strip.box} onPress={onLandmark} />}
           </div>
-          <div
-            className="skinlayer__field"
-            aria-hidden="true"
-            style={styled({ opacity: LAYER_OPACITY.particles, '--skin-field-h': `${size.h}px` })}
-          >
-            {specks.map((speck, i) => (
-              <span key={i} data-mode={speck.mode} style={floating(speck)}>
-                <Pic px={speck.px} />
-              </span>
-            ))}
-          </div>
+          {specks && size && (
+            <div
+              className="skinlayer__field"
+              aria-hidden="true"
+              style={styled({ opacity: LAYER_OPACITY.particles, '--skin-field-h': `${size.h}px` })}
+            >
+              {specks.map((speck, i) => (
+                <span key={i} data-mode={speck.mode} style={floating(speck)}>
+                  <Pic px={speck.px} />
+                </span>
+              ))}
+            </div>
+          )}
         </>
       )}
     </div>
@@ -230,13 +234,28 @@ const Layer = memo(function Layer({ skin, seed, onLandmark }: {
  * SkinProvider or with the skin off. `landmark` marks a host where pressing the scene's landmark opens the Appearance
  * dialog, for a student who can save a choice.
  */
-export function SkinLayer({ landmark = false }: { landmark?: boolean }): JSX.Element | null {
+export function SkinLayer({ landmark, still, ground, season }: {
+  landmark?: boolean;
+  /** Nothing in it moves, floats or can be pressed. */
+  still?: boolean;
+  /** Only the ground strip, at the size it has in a small phone's window: for a band across a page. */
+  ground?: boolean;
+  /** What Automatic shows here instead of today's skin. */
+  season?: SeasonId | null;
+}): JSX.Element | null {
   const state = useSkin();
-  if (!state?.skin) return null;
+  const skin = state && skinFor(state, season);
+  if (!skin) return null;
   // Keyed by skin: a new one starts clean, whatever became of the last.
   return (
-    <SkinBoundary key={state.skin}>
-      <Layer skin={state.skin} seed={state.seed} onLandmark={landmark && state.canEdit ? state.openAppearance : undefined} />
+    <SkinBoundary key={skin}>
+      <Layer
+        skin={skin}
+        seed={state.seed}
+        still={still}
+        ground={ground}
+        onLandmark={landmark && !still && state.canEdit ? state.openAppearance : undefined}
+      />
     </SkinBoundary>
   );
 }

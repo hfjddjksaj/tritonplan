@@ -8,6 +8,7 @@ export const BACKDROP_H = 196; // art px
 // A scene has its full size in a window `fullAt` CSS px high, and shrinks with the calendar in a lower one: a window
 // has `around` px of bars and margins that are not calendar. Whole eighths, and never less than one CSS px per art px.
 export const SCENE = { fullAt: 900, around: 176, zoomStep: 1 / 8, zoomMin: 1 / 2 } as const;
+export const GROUND_FIT_H = 640; // the window a ground strip on its own is always sized for: 1.25 CSS px per art px
 export const LAYER_OPACITY = { backdrop: 0.6, strip: 0.55, particles: 1, critter: 0.6 } as const;
 // From blurMin up, a block's words stay above the design's readability line at every fill, over every skin.
 export const GLASS = { fill: 0.52, blur: 7, fillMin: 0.3, fillMax: 1, blurMin: 4, blurMax: 20 } as const;

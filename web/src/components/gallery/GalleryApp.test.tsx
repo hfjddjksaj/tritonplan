@@ -11,6 +11,7 @@ import { LOCAL_PREFS_KEY, readLocalPrefs, resetLocalAppearanceForTests, seedOf, 
 import { menuPick, menuSelects } from '../../test/menu-select';
 import { useSkin, type SkinState } from '../skins/SkinProvider';
 import GalleryApp from './GalleryApp';
+import { useSceneryOf } from './Scene';
 import { useSession, type Session } from './session';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -27,12 +28,17 @@ let courses: string;
 /** What somebody has typed into a page and not sent. */
 let draft: string;
 let setDraft: (text: string) => void;
+/** What a page says about the quarter it shows. */
+let sayQuarter: (quarter: string | null | undefined) => void;
 vi.mock('./GalleryTopbar', async (importOriginal) => {
   const mod = await importOriginal<typeof import('./GalleryTopbar')>();
   function Spy() {
     session = useSession();
     skin = useSkin();
     [draft, setDraft] = useState('');
+    const [quarter, setQuarter] = useState<string | null | undefined>(undefined);
+    sayQuarter = setQuarter;
+    useSceneryOf(quarter);
     const read = (a: { value: { of?: string } | null; failed: { status: number } | null }) => a.value?.of ?? (a.failed ? String(a.failed.status) : '…');
     uploads = read(useAnswer<{ of: string }>('/uploads'));
     courses = read(useAnswer<{ of: string }>('/courses/MATH-20D'));
@@ -755,6 +761,80 @@ describe('the session', () => {
     expect(el('.toast')).not.toBeNull();
     act(() => { vi.advanceTimersByTime(600); });
     expect(el('.toast')).toBeNull();
+  });
+});
+
+describe('the scenery', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2027, 11, 25));
+  });
+  const onAPhone = () => vi.stubGlobal('matchMedia', (media: string) => ({ media, matches: media.includes('760px'), addEventListener() {}, removeEventListener() {} }));
+  const scene = () => el('.gal-body > .gal-scene');
+  /** The skins of the whole scenes at the bottom of the window, and the skin of the strip in the page. */
+  const seen = () => [
+    [...document.body.querySelectorAll<HTMLElement>('.gal-scene .skinlayer')].map((l) => l.dataset.skin),
+    el('.gal-main .skinlayer')?.dataset.skin,
+  ];
+
+  it.each([
+    // the address | on a desktop | on a phone
+    ['/gallery', [['christmas'], undefined], [[], 'christmas']],
+    ['/gallery/upload', [['christmas'], undefined], [['christmas'], undefined]],
+    ['/gallery/uploads', [['christmas'], undefined], [['christmas'], undefined]],
+    ['/gallery/MATH-20D/SP26', [['spring'], undefined], [['spring'], undefined]],
+    [`/gallery/f/${ID}`, [[], undefined], [[], undefined]], // before it has said whose it is
+    ['/gallery/review', [[], undefined], [[], undefined]],
+  ])('%s', async (path, desktop, phone) => {
+    srv.access = { access: true, owner: true, questions: 0, waiting: 0 };
+    await mountAs(SAM, path);
+    expect(seen()).toEqual(desktop);
+    act(() => root.unmount());
+    root = createRoot(container);
+    onAPhone();
+    await mountAs(SAM, path);
+    expect(seen()).toEqual(phone);
+    expect(container.querySelector('.skinlayer:not([data-still])')).toBeNull();
+  });
+
+  it('a file has the season of its quarter once it has said which that is', async () => {
+    await mountAs(SAM, `/gallery/f/${ID}`);
+    act(() => sayQuarter('WI27'));
+    expect(seen()[0]).toEqual(['winter']);
+    act(() => sayQuarter(undefined)); // the next file is being asked for
+    expect(seen()[0]).toEqual(['winter']);
+  });
+
+  it('stays while the pages change, and is left alone by everything else', async () => {
+    await mountAs(SAM);
+    const [node, layer] = [scene(), el('.gal-scene .skinlayer')];
+    const changes: MutationRecord[] = [];
+    const watcher = new MutationObserver((records) => changes.push(...records));
+    watcher.observe(node!, { childList: true, subtree: true, attributes: true });
+    await act(async () => go({ page: 'uploads' }));
+    await act(async () => go({ page: 'upload', course: null }));
+    act(() => setDraft('half a sentence'));
+    act(() => session.say('Uploaded.'));
+    await click('Account');
+    await click('Appearance');
+    expect([scene(), el('.gal-scene .skinlayer')]).toEqual([node, layer]);
+    expect(changes).toEqual([]);
+    watcher.disconnect();
+  });
+
+  it('Appearance is about what one sees there: the quarter’s season, or today’s skin', async () => {
+    const preview = () => el('.skinpreview .skinlayer')?.dataset.skin;
+    const note = () => el('.skindlg .field__note')?.textContent;
+    await mountAs(SAM, '/gallery/MATH-20D/SP26');
+    await click('Account');
+    await click('Appearance');
+    expect([preview(), note()]).toEqual(['spring', undefined]);
+    expect(el('.skindlg .mappop__meta')!.textContent).toBe(
+      "A light seasonal backdrop. Automatic follows the seasons and switches for holidays; on a course's page it follows the quarter you're looking at.",
+    );
+    expect(el('.skindlg input[type="range"], .skindlg .block')).toBeNull();
+    await act(async () => go({ page: 'home' }));
+    expect([preview(), note()]).toEqual(['christmas', 'Now showing: Christmas']);
   });
 });
 

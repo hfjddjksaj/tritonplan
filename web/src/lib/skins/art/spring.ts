@@ -8,11 +8,11 @@ import {
 import { ITEMS, clawd } from './clawd';
 import type { Critter, Part, ParticleSet, SkinArt, Strip } from './types';
 
-const BUNNY = ['..w..w.....', '..wp.wp....', '..wp.wp....', '..wwwww....', '.wkwwwww...', '.wwwwwwwww.', '..wwwwwwwwT', '..wwwwwwwwT', '..bb...bbw.'];
-const BUNNY_PAL = { w: '#FFFFFF', p: '#F7A8BE', k: '#2B2F3A', b: '#D9DEE8', T: '#EEF1F6' };
+export const BUNNY = ['..w..w.....', '..wp.wp....', '..wp.wp....', '..wwwww....', '.wkwwwww...', '.wwwwwwwww.', '..wwwwwwwwT', '..wwwwwwwwT', '..bb...bbw.'];
+export const BUNNY_PAL = { w: '#FFFFFF', p: '#F7A8BE', k: '#2B2F3A', b: '#D9DEE8', T: '#EEF1F6' };
 
-const TULIP = ['.a.', 'aAa', 'aAa', '.g.', '.g.', 'gg.', '.g.'];
-const DAISY = ['.w.', 'wyw', '.w.', '.g.', '.g.'];
+export const TULIP = ['.a.', 'aAa', 'aAa', '.g.', '.g.', 'gg.', '.g.'];
+export const DAISY = ['.w.', 'wyw', '.w.', '.g.', '.g.'];
 /** Where a flower stands, 't' for a tulip or 'd' for a daisy, and its two colours. */
 type Flower = [x: number, kind: 't' | 'd', a: string, A: string];
 function flowers(px: Px, hf: HeightFn, list: Flower[]): void {
@@ -23,8 +23,8 @@ function flowers(px: Px, hf: HeightFn, list: Flower[]): void {
   }
 }
 
-const TULIP_COLS = [['#E8504A', '#F58A7A'], ['#F6C945', '#FFE89A'], ['#B27BE0', '#D5B0F2'], ['#F29DB7', '#FBD0DD']];
-const BUSH = ['#2F6B3C', '#3F8A48', '#63B552', '#9BD873'];
+export const TULIP_COLS = [['#E8504A', '#F58A7A'], ['#F6C945', '#FFE89A'], ['#B27BE0', '#D5B0F2'], ['#F29DB7', '#FBD0DD']];
+export const BUSH = ['#2F6B3C', '#3F8A48', '#63B552', '#9BD873'];
 const VEG_SPRING = new Set([...vegOf(SAKURA), ...BUSH]);
 function springStrip(w: number, seed: number): Strip {
   const h = STRIP_H;

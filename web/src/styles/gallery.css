@@ -10,9 +10,62 @@
   background: var(--conflict-ink);
 }
 
+/* ------------------------------------------------ the scenery and what lies over it */
+/* The page has all of this and scrolls in it; the scenery stands still behind, at the bottom of the window. What a page puts
+   beside itself goes into the first column, and the scene has the rest: it is composed for the width it is seen in. */
+.gal-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template: minmax(0, 1fr) / auto minmax(0, 1fr);
+}
+.gal-scene,
+.gal-main {
+  grid-area: 1 / 2;
+}
+.gal-scene {
+  position: relative;
+}
+.gal-scene__layer {
+  position: absolute;
+  inset: 0;
+}
+/* From one scene to another: the new one comes in over the old one while that goes. Scene.tsx knows the time too. */
+.gal-scene .skinlayer__pics {
+  animation-duration: 0.3s;
+}
+.gal-scene__layer[data-leaving] {
+  animation: gal-leave 0.3s ease forwards;
+}
+@keyframes gal-leave {
+  to {
+    opacity: 0;
+  }
+}
+
+/* ------------------------------------------------ a phone's front page */
+/* The heading's band has the page's full width, up to the top bar, and ends in the ground. */
+.gal-intro {
+  margin: -14px -16px 0;
+  padding: 18px 16px 0;
+  background: var(--canvas);
+}
+/* As high as the tallest tree of a season, or the tallest tower and most kites of a holiday: no words stand on the picture. */
+.gal-strip {
+  position: relative;
+  height: 92px;
+  margin: 0 -16px;
+}
+.gal-strip[data-tall] {
+  height: 144px;
+}
+.gal-strip:empty {
+  height: 16px;
+}
+
 /* ------------------------------------------------ a page */
 .gal-main {
-  flex: 1;
+  position: relative; /* over the scenery */
   min-width: 0;
   min-height: 0;
   overflow-y: auto;

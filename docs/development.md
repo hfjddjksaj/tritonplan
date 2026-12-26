@@ -268,6 +268,12 @@ on. Everything is drawn in the browser, on canvases, from code; there are no ima
   `glass.ts` the course blocks, `SkinCritter` the creature, `AppearanceDialog` the settings. `App`
   shows that dialog, and two things ask for it (`openAppearance`): the account menu's row and a press
   on the scene's landmark, where no course block covers it.
+- The syllabus gallery has the same scenes behind its pages, quite still (`still`), and on a course's page
+  Automatic shows the quarter's season instead of today's skin (`season`). Which page has which is
+  `web/src/lib/gallery/scenery.ts`; `components/gallery/Scene.tsx` puts it there and fades from one to the
+  next. `art/quarter-pic.ts` makes the small picture of a quarter from pieces of the four seasons. It is
+  drawn from the quarter's code alone, so it is the same for everybody; load it with `import()`, and never
+  from the planner.
 - `SkinsNews` announces the skins once to each account, until the end of January 2027. `App` shows it when
   no other dialog is waiting, and `web/src/lib/news.ts` says whether it is due. Closing it is kept with the
   account as `news`, one more key of the preferences.

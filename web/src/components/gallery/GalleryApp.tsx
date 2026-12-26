@@ -1,20 +1,23 @@
 /**
  * The Syllabus Gallery: the second app of the site, beside the planner and in code of its own, so that the planner's first
- * load does not carry it. Here is what every page of it stands in: the account, the look, the top bar, the sign-in card
- * and the toast.
+ * load does not carry it. Here is what every page of it stands in: the account, the look, the scenery, the top bar, the
+ * sign-in card and the toast.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useIsMobile } from '../../hooks/useIsMobile';
 import { usePrefsSaved } from '../../hooks/usePrefsSaved';
 import { GALLERY_NAME } from '../../lib/brand';
 import type { Account } from '../../lib/cloud/api';
 import { failedText, pageTitle } from '../../lib/gallery/copy';
 import { PageHeading, useRoute, useTitle } from '../../lib/gallery/nav';
 import { routePath, type GalleryRoute } from '../../lib/gallery/routes';
+import { sceneryOf, seasonShown } from '../../lib/gallery/scenery';
 import { AuthCard } from '../auth/AuthCard';
 import { LoginScreen } from '../auth/LoginScreen';
 import { SkinProvider } from '../skins/SkinProvider';
 import { Toast } from '../Toast';
 import { GalleryTopbar } from './GalleryTopbar';
+import { Scene, SceneryContext, SceneStrip } from './Scene';
 import { SessionContext, useAccount, type Session, type Visit } from './session';
 import '../../styles/gallery.css';
 
@@ -58,14 +61,25 @@ function Gallery({
 
   const session = useMemo<Session>(() => ({ me, ...rights, refresh, expired, say }), [me, rights, refresh, expired, say]);
   const address = routePath(route);
+
+  const [said, tell] = useState<string | null | undefined>(undefined); // the quarter, where only the page itself knows it
+  const isMobile = useIsMobile();
+  const scenery = sceneryOf(route, said, isMobile);
+  const season = seasonShown(scenery);
+  const place = useMemo(() => ({ season, tell }), [season]);
   return (
     <SessionContext.Provider value={session}>
       <SkinProvider store={look.prefs} seed={look.seed}>
-        <div className="app gal-top">
-          <GalleryTopbar flush={look.prefs.flush} onSignIn={() => setSigningIn(true)} />
-          <Page route={route} />
-          <Toast key={toast.n} text={toast.text} ticked={toast.ticked} onDone={() => setToast((t) => ({ ...t, text: null }))} />
-        </div>
+        <SceneryContext.Provider value={place}>
+          <div className="app gal-top">
+            <GalleryTopbar flush={look.prefs.flush} onSignIn={() => setSigningIn(true)} />
+            <div className="gal-body">
+              {scenery && scenery !== 'strip' && <Scene quarter={scenery.quarter} />}
+              <Page route={route} strip={scenery === 'strip'} />
+            </div>
+            <Toast key={toast.n} text={toast.text} ticked={toast.ticked} onDone={() => setToast((t) => ({ ...t, text: null }))} />
+          </div>
+        </SceneryContext.Provider>
         {signingIn && !me && (
           <LoginScreen
             returnTo={address}
@@ -79,12 +93,13 @@ function Gallery({
 }
 
 /** The page at an address. So far each is its heading; what stands on it comes with the page. */
-function Page({ route }: { route: GalleryRoute }) {
+function Page({ route, strip }: { route: GalleryRoute; strip: boolean }) {
   const title = pageTitle(route);
   useTitle(title);
+  const heading = <PageHeading className="gal-title">{title ?? (route.page === 'file' ? 'File' : GALLERY_NAME)}</PageHeading>;
   return (
     <main className="gal-main">
-      <PageHeading className="gal-title">{title ?? (route.page === 'file' ? 'File' : GALLERY_NAME)}</PageHeading>
+      {strip ? <header className="gal-intro">{heading}<SceneStrip /></header> : heading}
     </main>
   );
 }

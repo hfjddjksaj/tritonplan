@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react';
 import { formatDisplay } from '@triton/shared';
+import type { SeasonId } from '../../lib/skins/calendar';
 import { colorsForHue } from '../../lib/colors';
 import { useGlass } from './glass';
 import { SkinLayer } from './SkinLayer';
@@ -8,20 +9,26 @@ import { SkinLayer } from './SkinLayer';
  * A piece of the scene with two course blocks over it, for a dialog: the backdrop dims the real calendar, so neither
  * the scene nor the sliders can be judged by that. One block is green, the hue whose words stand out least; it stands on the ground strip, where the
  * picture is busiest. Like the calendar behind the dialog, the blocks are glass on a desktop only.
+ *
+ * `still`: as it is in the gallery, where nothing in the scene moves and there are no course blocks. `season` is SkinLayer's.
  */
-export function SkinPreview({ desktop }: { desktop: boolean }) {
+export function SkinPreview({ desktop, still, season }: { desktop: boolean; still?: boolean; season?: SeasonId | null }) {
   const glass = useGlass(desktop);
   return (
     <div className={`skinpreview${glass.className ? ` ${glass.className}` : ''}`} style={glass.style} aria-hidden="true">
-      <SkinLayer />
-      <SampleBlock
-        hue={231} code="CSE-012" type="Lecture" start="11:00" end="11:50" place="Center Hall 109"
-        at={{ top: 14, height: 64, left: 14, width: 164 }}
-      />
-      <SampleBlock
-        hue={152} code="MATH-020C" type="Discussion" start="14:00" end="14:50" place="York Hall 2622"
-        at={{ bottom: 14, height: 64, right: 14, width: 164 }}
-      />
+      <SkinLayer still={still} season={season} />
+      {!still && (
+        <>
+          <SampleBlock
+            hue={231} code="CSE-012" type="Lecture" start="11:00" end="11:50" place="Center Hall 109"
+            at={{ top: 14, height: 64, left: 14, width: 164 }}
+          />
+          <SampleBlock
+            hue={152} code="MATH-020C" type="Discussion" start="14:00" end="14:50" place="York Hall 2622"
+            at={{ bottom: 14, height: 64, right: 14, width: 164 }}
+          />
+        </>
+      )}
     </div>
   );
 }

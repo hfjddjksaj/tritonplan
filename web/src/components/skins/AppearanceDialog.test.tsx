@@ -206,6 +206,52 @@ describe('AppearanceDialog', () => {
     noSliders();
   });
 
+  describe('in the gallery', () => {
+    /** On a day of its own, a holiday unless said otherwise. */
+    function openThere(season: 'spring' | null = null, prefs?: UserPrefs, now = () => new Date(2027, 11, 25)) {
+      const boot = makeTestBoot({ prefs });
+      act(() => root.render(
+        <SkinProvider store={boot.prefs} seed={7} now={now}><AppearanceDialog place="gallery" meta="What it does here." season={season} onClose={onClose} /></SkinProvider>,
+      ));
+      return boot;
+    }
+    const note = () => dialog().querySelector('.field__note')?.textContent;
+    const shown = () => preview()!.querySelector('.skinlayer')!.getAttribute('data-skin');
+
+    it('has a sentence of its own, and nothing about course blocks', () => {
+      openThere();
+      expect(dialog().querySelector('.mappop__meta')!.textContent).toBe('What it does here.');
+      expect(dialog().querySelector('input[type="range"]')).toBeNull();
+      expect(reset()).toBeUndefined();
+      expect(preview()!.querySelector('.block')).toBeNull();
+      expect(dialog().textContent).not.toMatch(/course blocks|CSE|MATH/i);
+      expect(menuOptions(picker()).map((o) => o.value)).toEqual(skinOptions(AVAILABLE).map((o) => o.value));
+    });
+
+    it('the preview is today’s skin, standing still like the page’s', () => {
+      openThere();
+      expect([shown(), note()]).toEqual(['christmas', 'Now showing: Christmas']);
+      expect(preview()!.querySelector('.skinlayer')!.hasAttribute('data-still')).toBe(true);
+    });
+
+    it('on a quarter’s page it is that quarter’s season, and today’s holiday is not said to be showing', () => {
+      const boot = openThere('spring');
+      expect([shown(), note()]).toEqual(['spring', undefined]);
+      menuPick(picker(), 'seasons');
+      expect(shown()).toBe('spring');
+      menuPick(picker(), 'christmas'); // a skin of one's own is there on every page
+      expect([shown(), note()]).toEqual(['christmas', undefined]);
+      menuPick(picker(), 'off');
+      expect(preview()).toBeNull();
+      expect(boot.prefs.get()).toEqual({ skin: 'off' });
+    });
+  });
+
+  it('in the planner the scene of the preview moves', () => {
+    open();
+    expect(preview()!.querySelector('.skinlayer')!.hasAttribute('data-still')).toBe(false);
+  });
+
   it('a stored skin that has no drawings here reads as what it falls back to', () => {
     open({ skin: 'halloween' });
     expect(menuShown(picker())).toBe('Automatic · Major Holidays');

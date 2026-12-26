@@ -8,7 +8,7 @@ import {
 import { ITEMS, clawd } from './clawd';
 import type { Critter, Part, ParticleSet, SkinArt, Strip } from './types';
 
-function pumpkin(px: Px, cx: number, baseY: number, rx: number, ry: number): void {
+export function pumpkin(px: Px, cx: number, baseY: number, rx: number, ry: number): void {
   const cols = ramp('#E8842C', 4, { spread: 0.3 });
   for (let y = -ry; y <= ry; y++) for (let x = -rx; x <= rx; x++) {
     if ((x / (rx + 0.35)) ** 2 + (y / (ry + 0.35)) ** 2 > 1) continue;
@@ -22,11 +22,11 @@ function pumpkin(px: Px, cx: number, baseY: number, rx: number, ry: number): voi
   px.set(cx, baseY - ry * 2 - 1, '#5E7A3A'); px.set(cx + 1, baseY - ry * 2 - 2, '#5E7A3A'); px.set(cx, baseY - ry * 2, '#4A6230');
 }
 
-const MUSHROOM = ['..rrr..', '.rwrrr.', 'rrrrwrr', 'rwrrrrr', '.RRRRR.', '..ccc..', '..cCc..'];
-const MUSH_PAL = { r: '#D9483B', w: '#FFF3E4', R: '#9E2F2C', c: '#F3E3C8', C: '#D8C2A0' };
+export const MUSHROOM = ['..rrr..', '.rwrrr.', 'rrrrwrr', 'rwrrrrr', '.RRRRR.', '..ccc..', '..cCc..'];
+export const MUSH_PAL = { r: '#D9483B', w: '#FFF3E4', R: '#9E2F2C', c: '#F3E3C8', C: '#D8C2A0' };
 
 const LEAF = ['#8E3423', '#C24E2B', '#E87E36', '#F6B04E', '#FBD777'];
-function fence(px: Px, x0: number, len: number, gy: HeightFn): void {
+export function fence(px: Px, x0: number, len: number, gy: HeightFn): void {
   for (let x = x0; x <= x0 + len; x += 8) {
     px.rect(x, gy(x) - 8, 2, 9, '#8C5E3D'); px.vline(x, gy(x) - 8, 9, '#A9774E');
     px.set(x, gy(x) - 9, '#A9774E'); px.set(x + 1, gy(x) - 9, '#8C5E3D');

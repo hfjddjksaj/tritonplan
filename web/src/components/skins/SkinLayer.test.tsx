@@ -102,9 +102,9 @@ afterEach(() => {
 });
 
 const openAppearance = vi.fn();
-function show(ui: ReactNode = <SkinLayer />, store: PrefsStore = fixedPrefsStore({ skin: 'winter' })) {
+function show(ui: ReactNode = <SkinLayer />, store: PrefsStore = fixedPrefsStore({ skin: 'winter' }), now = jan20) {
   act(() => root.render(
-    <SkinProvider store={store} seed={7} now={jan20} openAppearance={openAppearance}>{ui}</SkinProvider>,
+    <SkinProvider store={store} seed={7} now={now} openAppearance={openAppearance}>{ui}</SkinProvider>,
   ));
 }
 /** One turn of the event loop, with whatever React has to do in it. */
@@ -615,6 +615,81 @@ describe('the landmark', () => {
     const takes = (selector: string) => /pointer-events:\s*(\w+)/.exec(declared(selector))?.[1];
     expect(takes('.skinlayer + .cal-cols--blocks')).toBe('none');
     expect(takes('.skinlayer + .cal-cols--blocks .block')).toBe('auto');
+  });
+});
+
+describe('a scene that stands still', () => {
+  beforeEach(() => { box = SIZE; });
+
+  it('is the same picture without anything in the air, and with nothing to press', async () => {
+    const account = createPrefsStore({ initial: { skin: 'winter' }, send: async () => true });
+    show(<SkinLayer still landmark />, account);
+    await until(scene);
+    const strip = winter.strip(501, 7);
+    expect(painted.get(stripCanvas()!)!.data).toEqual(strip.px.rgba());
+    expect(painted.get(one<HTMLCanvasElement>('canvas.skinlayer__back')!)!.data).toEqual(winter.backdrop(501, 7).rgba());
+    // every piece is there, the crab too, where it is when it rests
+    expect(all('.skinlayer__strip > [data-part]').map((el) => el.dataset.part)).toEqual(strip.parts.map((p) => p.type));
+    expect(one('.skinlayer__field')).toBeNull();
+    expect(container.querySelector('button')).toBeNull();
+    account.dispose();
+  });
+
+  it('has the stylesheet stop every loop there is, as reduced motion does', () => {
+    show(<SkinLayer still />);
+    expect(layer()!.matches('[data-still]')).toBe(true);
+    show(<SkinLayer />);
+    expect(layer()!.matches('[data-still]')).toBe(false);
+    show(<SkinLayer still={false} />);
+    expect(layer()!.matches('[data-still]')).toBe(false);
+    // the particles are not there; what is left of the reduced rule's loops is on the strip
+    expect(declared('[data-still] .skinlayer__strip *')).toMatch(/^\s*animation: none !important;\s*$/);
+  });
+
+  it('the ground alone is small, whatever the window’s height', async () => {
+    const backdrop = vi.fn(winter.backdrop);
+    chunk.alter = (art) => ({ ...art, backdrop });
+    box = { width: 390, height: 187 };
+    show(<SkinLayer still ground />);
+    await until(scene);
+    // 1.25 CSS px per art px
+    expect([stripCanvas()!.width, scene()!.style.transform]).toEqual([312, 'scale(0.625)']);
+    expect(one('.skinlayer__back')).toBeNull();
+    expect(backdrop).not.toHaveBeenCalled();
+    windowHeight(500);
+    await act(() => new Promise<void>((r) => { setTimeout(r, 200); }));
+    expect([stripCanvas()!.width, scene()!.style.transform]).toEqual([312, 'scale(0.625)']);
+  });
+});
+
+describe('a season that was asked for', () => {
+  const christmas = () => new Date(2027, 11, 25);
+  const skinWith = (skin: string | undefined, season: 'spring' | null | undefined, now: () => Date) => {
+    act(() => root.render(null));
+    show(<SkinLayer season={season} />, fixedPrefsStore(skin === undefined ? null : { skin }), now);
+    return layer()?.dataset.skin;
+  };
+
+  it.each([undefined, 'auto', 'seasons', 'all'])('is what Automatic shows, on any day (%s)', (skin) => {
+    expect(skinWith(skin, 'spring', christmas)).toBe('spring');
+    expect(skinWith(skin, 'spring', jan20)).toBe('spring');
+    // nobody has asked for one: today's
+    const todays = skin === 'seasons' ? 'winter' : 'christmas';
+    expect([skinWith(skin, null, christmas), skinWith(skin, undefined, christmas)]).toEqual([todays, todays]);
+  });
+
+  it('leaves a skin that was chosen alone', () => {
+    expect(skinWith('christmas', 'spring', jan20)).toBe('christmas');
+    expect(skinWith('winter', 'spring', christmas)).toBe('winter');
+  });
+
+  it('is shown for a chosen skin that has no drawings here, which counts as Automatic', () => {
+    expect(skinWith('mid-autumn', 'spring', christmas)).toBe('spring');
+  });
+
+  it('draws nothing with the skin off', () => {
+    expect(skinWith('off', 'spring', christmas)).toBeUndefined();
+    expect(container.innerHTML).toBe('');
   });
 });
 
