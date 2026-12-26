@@ -785,16 +785,19 @@ p {
   letter-spacing: -0.01em;
   color: var(--c-text);
 }
-/* The code and its status badges (Enrolled / Waitlisted / Full) on one line. Centring the boxes is all it takes: the
-   plate, the word in it (.tag's own top padding) and the code's capitals then share a middle to within a quarter of a
-   pixel. Leave out any nudge: the 1.5px that used to be here, meant to bring the two baselines closer, made the
-   badges sit low. */
+/* The code and the course's standing (Enrolled / Waitlisted / Full, each a .pill) on one line, centred box to box.
+   Leave out any nudge: the 1.5px that used to be here, meant to bring the two baselines closer, made them sit low. */
 .course-card__codeline {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 5px 6px;
   min-width: 0;
+}
+/* The side column is as wide as "seats 2h ago", 60px and up, but level with this line it holds only the 26px trash.
+   A long code, its standing and a warning mark need part of what is left over, or the mark drops to a second line. */
+.course-card__head:has(.course-card__remove + .course-card__fresh) .course-card__codeline {
+  margin-right: -30px;
 }
 .course-card__title {
   font-size: 11.5px;
@@ -825,8 +828,8 @@ p {
   height: 18px;
   /* The top padding is an optical correction, not spacing. `align-items: center`
      centres the LINE box, and a line box reserves the font's full descent — 3px
-     of it at 10.5px Inter. Not one of the words that goes in here has a descender
-     (Enrolled, Full, Waitlisted, Conflict, "4 units"), so that 3px is empty and
+     of it at 10.5px Inter. The words that go in here ("4 units") have no
+     descender, so that 3px is empty and
      shows up as a strip of plate below the letters: measured at 1×, every tag had
      3.656px above its ink and 5.344px below, the ink sitting 0.844px high. Half
      the imbalance as padding pushes the centred line box down by the other half
@@ -847,34 +850,8 @@ p {
   color: var(--c-text, var(--text-muted));
   border-color: var(--c-border, var(--line));
 }
-.tag--conflict {
-  background: var(--conflict-soft);
-  color: var(--conflict-ink);
-  border-color: transparent;
-}
-.tag--full {
-  background: var(--conflict-soft);
-  color: var(--conflict-ink);
-  border-color: transparent;
-}
-/* Enrolled: confirmed-positive counterpart to Full — mutually exclusive, Enrolled wins */
-.tag--booked {
-  background: #e7f5ec;
-  color: #1b7f4d;
-  border-color: transparent;
-}
-/* Waitlisted: the third state in the same slot, and the reason it needs its own
-   colour is that it is neither of the other two — Full says the door is shut,
-   Enrolled says you are through it, this says you are in the queue. Amber, the same
-   family as the Waitlist Only section mark, at full strength: unlike that one it
-   appears once per card, not thirteen times down a list. */
-.tag--waitlisted {
-  background: var(--gold-soft);
-  color: var(--gold-ink);
-  border-color: transparent;
-}
-/* "…but not the section you have": a mark on its own beside Enrolled or Waitlisted, as tall as the words' plates
-   but with none. The mark is a solid shape already, and a plate behind it was one edge too many at this size. Red
+/* "…but not the section you have": a mark on its own beside Enrolled or Waitlisted, with no plate
+   of its own. The mark is a solid shape already, and a plate behind it was one edge too many at this size. Red
    circle: the enrollment is in another section. Gold triangle: the place in line is, and nothing is wrong yet. */
 .tag--alert {
   width: 18px;
@@ -1153,8 +1130,8 @@ p {
   color: var(--text-faint);
   font-size: 10px;
 }
-/* Waitlist Only, in the same soft-fill badge language as Full and Enrolled, one
-   step quieter: a hairline instead of a solid tint, because in a real capture
+/* Waitlist Only, a step quieter than the .pill the card's own standing wears,
+   because in a real capture
    13 of 21 packages carried it and a column of loud chips says nothing at all. */
 .opt__wl {
   flex: none;
@@ -1554,7 +1531,8 @@ p {
   transform: translateX(1px);
 }
 
-/* --- pill: a short caps tag beside a name (On screen, Your section). --- */
+/* --- pill: a short caps tag beside a name (On screen, Your section, a course's standing). Gold is the current
+   choice or a place in line, green is in, red is full or in conflict. --- */
 .pill {
   display: inline-flex;
   align-items: center;
@@ -1570,6 +1548,16 @@ p {
   color: var(--gold-ink);
   background: var(--gold-soft);
   box-shadow: inset 0 0 0 1px var(--gold-line);
+}
+.pill--ok {
+  color: var(--ok-ink);
+  background: var(--ok-soft);
+  box-shadow: inset 0 0 0 1px var(--ok-line);
+}
+.pill--danger {
+  color: var(--conflict-ink);
+  background: var(--conflict-soft);
+  box-shadow: inset 0 0 0 1px var(--conflict-line);
 }
 
 /* --- archmark: beside the name of an archived term, wherever a term is named. --- */
@@ -1754,6 +1742,13 @@ p {
   .field__input {
     font-size: 16px;
   }
+}
+
+/* What the field's choice amounts to right now, under it. */
+.field__note {
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-muted);
 }
 
 /* A MenuSelect under a field's label is as wide as a text box there. */

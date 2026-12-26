@@ -67,6 +67,24 @@ describe('Clawd', () => {
 });
 
 describe('its job on a holiday', () => {
+  it('at New Year: two rockets a round, each from its hand into the tube, up, and open where the crowd looks', async () => {
+    const art = (await loadArt('new-year'))!;
+    for (const [w, seed] of [[110, 3], [169, 2], [501, 7], [1061, 5]]) {
+      const strip = art.strip(w, seed), crab = crabOf(strip), acts = strip.parts.filter((p) => p.type === 'act') as (Part & { cell: number; beats: Beat[] })[];
+      const [big0, big1, , rocket] = acts.slice(-6), shows = ({ px, cell }: typeof crab, n: number) => { for (let y = 0; y < px.h; y++) for (let x = 0; x < cell; x++) if (px.get(n * cell + x, y)) return true; return false; };
+      expect(acts.at(-1), 'nothing is drawn over it').toBe(crab);
+      const flights = rocket.beats.filter(([, , y], i, all) => i > 0 && y < all[i - 1][2]); // on its way up
+      expect(flights.length).toBeGreaterThan(20);
+      for (const shell of [big0, big1]) {
+        const opens = shell.beats.find((b, i, all) => shows(shell, b[3]) && !shows(shell, (all[i - 1] ?? all.at(-1)!)[3]))!;
+        expect(shows(rocket, at(rocket.beats, opens[0])[3]), `${w}/${seed}: the rocket is gone once its shell is open`).toBe(false);
+        expect(shows(rocket, at(rocket.beats, opens[0] - 60)[3]), `${w}/${seed}: and was there just before`).toBe(true);
+        expect(opens[1] + shell.cell > 0 && opens[1] < w).toBe(true);
+      }
+      expect(new Set(crab.beats.map((b) => feet(crab, b)[0])).size, 'from the crate to the tube and back').toBeGreaterThan(30);
+    }
+  });
+
   it('at Lunar New Year: under the dragon, with its pole in its hand in each of the three drawings', async () => {
     const art = (await loadArt('lunar-new-year'))!;
     for (const seed of [1, 4, 8, 31]) {
