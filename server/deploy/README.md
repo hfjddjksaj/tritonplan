@@ -94,6 +94,33 @@ from the checkout that has `server/src/local/`, or run with
 `TP_REPLACE_LOCAL_ENTRY=1` when the plain server is what you want. The rule is
 in `server/deploy/entry.mjs`. A rollback (below) is not checked.
 
+### When the database's schema changes
+
+At the first start of a release with a new migration the server also writes the
+whole database file anew (`VACUUM`), so that what was deleted before is gone from
+the file as well. The site does not answer meanwhile. It takes about 1 s for
+100 MB on a fast disk and a few times that on a slow one, and for that moment
+free room on the disk of twice the file's size. Look before such a deploy:
+
+```sh
+ls -lh /srv/tritonplan/data/tritonplan.db
+df -h /srv/tritonplan/data
+```
+
+Over about 300 MB the deploy's 10 s for the health check may run out although
+nothing is wrong: ask `/api/health` again before you roll back.
+
+The planner starts without it too. If the journal then has a line that begins
+`Database: it could not be written anew`, it is not tried again by itself. Make
+room, and do it by hand:
+
+```sh
+systemctl stop tritonplan
+runuser -u tritonplan -- sqlite3 /srv/tritonplan/data/tritonplan.db \
+  'PRAGMA secure_delete = ON; VACUUM; PRAGMA wal_checkpoint(TRUNCATE);'
+systemctl start tritonplan
+```
+
 ### RateMyProfessors ratings
 
 The server downloads RMP's public UCSD teacher list by itself: right after it

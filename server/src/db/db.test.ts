@@ -1,8 +1,8 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { openDb, tx, type Db } from './db';
 import { MIGRATIONS } from './migrations';
 
@@ -98,4 +98,103 @@ test('deleting an account keeps its gallery files, with no uploader', () => {
     VALUES ('f1', 'syllabus', 'CSE 100', 'WI27', 'shown', 'pdf', 1, 'u1', 'now', 'now')`);
   db.exec("DELETE FROM users WHERE id = 'u1'");
   expect(db.prepare('SELECT id, uploader_id FROM gallery_files').all()).toEqual([{ id: 'f1', uploader_id: null }]);
+});
+
+describe('what is deleted is gone from the file as well', () => {
+  const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite');
+  const ID = '5b1f0c9e-6a3d-4f0e-9a53-0d1c6f3a7e21';
+  const EMAIL = 'gone.for.good@ucsd.edu';
+  const open: Db[] = [];
+  let dir: string;
+  afterEach(() => {
+    vi.restoreAllMocks();
+    for (const db of open.splice(0)) db.close(); // Windows does not delete a database that is open
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const keep = (db: Db) => {
+    open.push(db);
+    return db;
+  };
+  const file = () => join((dir = mkdtempSync(join(tmpdir(), 'tp-db-'))), 'a.db');
+  /** What can still be read of the account in the file itself, and in the log beside it. */
+  const left = (path: string) =>
+    [path, `${path}-wal`].filter((p) => existsSync(p)).flatMap((p) => {
+      const raw = readFileSync(p, 'latin1');
+      return [ID, EMAIL].filter((what) => raw.includes(what));
+    });
+  /** An account with nine files among those of others, and with what an account has besides. */
+  function fill(db: Db) {
+    const at = '2026-12-26T00:00:00.000Z';
+    for (const [id, email] of [['u-before', 'before@ucsd.edu'], [ID, EMAIL], ['u-after', 'after@ucsd.edu']] as const) {
+      db.prepare('INSERT INTO users (id, email, created_at) VALUES (?, ?, ?)').run(id, email, at);
+      db.prepare('INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)').run(`t ${id}`, id, at, at);
+      db.prepare('INSERT INTO pool_courses (user_id, course_id, data, updated_at) VALUES (?, ?, ?, ?)').run(id, 'c1', '{}', at);
+      for (let n = 0; n < 9; n++) {
+        db.prepare(`INSERT INTO gallery_files (id, kind, course, quarter, title, state, ext, bytes, uploader_id, created_at, updated_at)
+          VALUES (?, 'slides', 'MARI 118', 'WI27', ?, 'shown', 'pdf', 1, ?, ?, ?)`).run(`${email} ${n}`.replace(EMAIL, 'theirs'), `Lecture ${n}`, id, at, at);
+      }
+    }
+  }
+  const forgetThem = (db: Db) => db.prepare('DELETE FROM users WHERE id = ?').run(ID);
+  const checkpoint = (db: Db) => db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+  /** A database as the server before this one left it: a schema that is one step behind, and an account deleted from it. */
+  function fromBefore(path: string) {
+    const db = new DatabaseSync(path);
+    db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA secure_delete = OFF');
+    for (const sql of MIGRATIONS.slice(0, -1)) db.exec(sql);
+    db.exec(`PRAGMA user_version = ${MIGRATIONS.length - 1}`);
+    fill(db);
+    forgetThem(db);
+    db.close();
+    expect(left(path)).toEqual([ID, EMAIL]);
+  }
+
+  test('an account, once it is deleted and the log is written back', () => {
+    const path = file();
+    const db = keep(openDb(path));
+    fill(db);
+    checkpoint(db);
+    expect(left(path)).toEqual([ID, EMAIL]);
+    forgetThem(db);
+    checkpoint(db);
+    expect(left(path)).toEqual([]);
+    expect(db.prepare('SELECT count(*) AS n FROM gallery_files WHERE uploader_id IS NULL').get()).toEqual({ n: 9 });
+  });
+
+  test('one that was deleted by the server before this one, when the schema goes on', () => {
+    const path = file();
+    fromBefore(path);
+    const db = keep(openDb(path));
+    expect(left(path)).toEqual([]);
+    expect(db.prepare('SELECT count(*) AS n FROM users').get()).toEqual({ n: 2 });
+    expect(db.prepare('SELECT count(*) AS n FROM gallery_files').get()).toEqual({ n: 27 });
+  });
+
+  test('the whole file is written anew only then, not at every start', () => {
+    const exec = vi.spyOn(DatabaseSync.prototype, 'exec');
+    const vacuums = () => exec.mock.calls.filter(([sql]) => sql.includes('VACUUM')).length;
+    const path = file();
+    openDb(path).close(); // a new one has nothing from before
+    openDb(path).close();
+    expect(vacuums()).toBe(0);
+    rmSync(path);
+    fromBefore(path);
+    openDb(path).close();
+    openDb(path).close();
+    expect(vacuums()).toBe(1);
+  });
+
+  test('where there is no room for that, the server starts all the same and says so', () => {
+    const path = file();
+    fromBefore(path);
+    const { exec } = DatabaseSync.prototype;
+    vi.spyOn(DatabaseSync.prototype, 'exec').mockImplementation(function (this: Db, sql) {
+      if (sql.includes('VACUUM')) throw new Error('database or disk is full');
+      return exec.call(this, sql);
+    });
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const db = keep(openDb(path));
+    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: MIGRATIONS.length });
+    expect(said.mock.calls).toEqual([[expect.stringMatching(/^Database: .*database or disk is full/)]]);
+  });
 });
