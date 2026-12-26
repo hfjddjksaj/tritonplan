@@ -306,6 +306,45 @@ describe('a change of page', () => {
     expect(scroller().scrollTop).toBe(0);
   });
 
+  describe('a heading that is there before what stands under it', () => {
+    function Early({ ready }: { ready: boolean }) {
+      const route = useRoute();
+      return <><input /><div id="scroller" style={{ overflowY: 'auto' }}><PageHeading ready={ready}>{routePath(route)}</PageHeading></div></>;
+    }
+    /** What a browser makes of a position further down than the page goes. */
+    const short = () => { scroller().scrollTop = 0; };
+    beforeEach(() => {
+      render(<Early ready />);
+      act(() => go(MATH));
+      scroller().scrollTop = 120;
+      act(() => go(WINTER));
+      render(<Early ready={false} />);
+    });
+
+    it('has the focus at once, and the page is where one was as soon as it is long enough', async () => {
+      await travel(-1);
+      expect(document.activeElement).toBe(heading());
+      short();
+      container.querySelector('input')!.focus();
+      render(<Early ready />);
+      expect(scroller().scrollTop).toBe(120);
+      expect(document.activeElement).toBe(container.querySelector('input'));
+      scroller().scrollTop = 50;
+      render(<Early ready={false} />);
+      render(<Early ready />);
+      expect(scroller().scrollTop).toBe(50);
+    });
+
+    it('left before that, the page is still found where one was', async () => {
+      await travel(-1);
+      short();
+      await travel(1);
+      await travel(-1);
+      render(<Early ready />);
+      expect(scroller().scrollTop).toBe(120);
+    });
+  });
+
   it('names the page in the tab', () => {
     expect(document.title).toBe('Syllabus Gallery · TritonPlan');
     act(() => go(MATH));

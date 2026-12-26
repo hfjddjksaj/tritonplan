@@ -165,8 +165,8 @@ const leftAt = (route: GalleryRoute) => new Map(inTab().left).get(placeOf(route)
 const LEFT_MAX = 50;
 /** The heading on screen. */
 let heading: HTMLElement | null = null;
-/** The page has changed and its heading has not been seen yet. `from`: what had the focus then. */
-let arriving: { from: Element | null; top: number } | null = null;
+/** The page has changed and is not all there yet. `from`: what had the focus then. `met`: its heading has been seen. */
+let arriving: { from: Element | null; top: number; met?: boolean } | null = null;
 
 /** What a page scrolls in: the box around its heading that scrolls. */
 function scrollerOf(el: HTMLElement): Element {
@@ -177,7 +177,7 @@ function scrollerOf(el: HTMLElement): Element {
 }
 
 function leave(route: GalleryRoute): void {
-  if (!heading) return;
+  if (!heading || arriving) return; // left before it was there: what is remembered of it holds
   const place = placeOf(route);
   const others = inTab().left.filter(([p]) => p !== place);
   keepInTab({ left: [...others, [place, scrollerOf(heading).scrollTop] as [string, number]].slice(-LEFT_MAX) });
@@ -187,24 +187,25 @@ function leave(route: GalleryRoute): void {
  * The heading of a page, once on each. After a change of page it gets the focus, and the box it scrolls in is at its
  * top, or where one left it: after Back and Forward, and always on the front page. A heading may come late, once the page
  * knows what it is about; the focus is then left to whoever has moved on meanwhile. Nothing of this on the first load.
+ * `ready`: what stands under it is there as well. Until then the page may be too short for the place one is to come back to.
  */
-export function PageHeading(props: HTMLAttributes<HTMLHeadingElement>): JSX.Element {
+export function PageHeading({ ready = true, ...props }: { ready?: boolean } & HTMLAttributes<HTMLHeadingElement>): JSX.Element {
   const route = useRoute();
   const ref = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     const el = ref.current!;
     heading = el;
     if (arriving) {
-      const { from, top } = arriving;
-      arriving = null;
+      const { from, top, met } = arriving;
+      arriving = ready ? null : { from, top, met: true };
       const at = document.activeElement;
-      if (!at || at === document.body || at === from) el.focus({ preventScroll: true });
-      scrollerOf(el).scrollTop = top;
+      if (!met && (!at || at === document.body || at === from)) el.focus({ preventScroll: true });
+      if (ready) scrollerOf(el).scrollTop = top;
     }
     return () => {
       if (heading === el) heading = null;
     };
-  }, [route]);
+  }, [route, ready]);
   return <h1 tabIndex={-1} {...props} ref={ref} />;
 }
 

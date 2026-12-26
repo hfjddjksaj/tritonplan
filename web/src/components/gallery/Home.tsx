@@ -1,9 +1,11 @@
 /** The front page, and what is said where there is nothing yet. Words over the scenery stand on a card, never on the picture. */
 import type { ReactNode } from 'react';
 import { GALLERY_NAME } from '../../lib/brand';
-import { noFilesYet } from '../../lib/gallery/copy';
+import type { Failed } from '../../lib/gallery/answers';
+import { failedText, noFilesYet } from '../../lib/gallery/copy';
 import { useCourses } from '../../lib/gallery/course-search';
 import { GalleryLink, PageHeading, useTitle } from '../../lib/gallery/nav';
+import { Message } from '../Field';
 import { ChevronLeft, Upload } from './icons';
 import { SceneStrip } from './Scene';
 import { useSession } from './session';
@@ -68,6 +70,16 @@ export function NothingYet({ course }: { course: string }): JSX.Element {
   );
 }
 
+/** In the place of what could not be had: why, and another try. */
+export function Away({ failed, again }: { failed: Failed; again: () => void }): JSX.Element {
+  return (
+    <>
+      <Message tone="error">{failedText(failed)}</Message>
+      <button type="button" className="btn gal-again" onClick={again}>Try again</button>
+    </>
+  );
+}
+
 /** Where there is no room for the list beside the page, the way back to it. */
 export function AllCourses(): JSX.Element {
   return <GalleryLink to={{ page: 'home' }} className="gal-back"><ChevronLeft size={15} /> All courses</GalleryLink>;
@@ -76,10 +88,9 @@ export function AllCourses(): JSX.Element {
 /** The head of a phone's front page, over the list. `ready`: the list is there, and with it all that one may come back to. */
 export function Intro({ ready }: { ready: boolean }): JSX.Element {
   useTitle(null);
-  const Heading = ready ? PageHeading : 'h1';
   return (
     <header className="gal-intro">
-      <Heading className="gal-title">{GALLERY_NAME}</Heading>
+      <PageHeading ready={ready} className="gal-title">{GALLERY_NAME}</PageHeading>
       <p className="gal-intro__text">See how a course is graded and what its lectures look like before you pick it.</p>
       <SceneStrip />
     </header>

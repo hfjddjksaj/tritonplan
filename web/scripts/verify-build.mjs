@@ -116,7 +116,7 @@ for (const stack of ['Inter-Regular', 'Inter-SemiBold']) {
 // own files as well: one that is nowhere, because its text was changed, would let everything pass.
 const page = await readFile(join(DIST, 'index.html'), 'utf8');
 for (const [ext, marks] of [
-  ['js', ['/api/gallery', 'GET /api/prefs']],
+  ['js', ['/api/gallery', 'GET /api/prefs', 'quarter-pic']],
   ['css', ['.gal-']],
 ]) {
   const entry = [...page.matchAll(/(?:src|href)="\/(assets\/[^"]+)"/g)].map((m) => m[1]).filter((f) => f.endsWith(`.${ext}`));

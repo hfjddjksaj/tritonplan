@@ -151,8 +151,8 @@ p {
    another utility button and students never found the campus map. Scoped to the
    actions so it outranks .btn, which is declared further down. */
 .topbar__actions .topbar__map {
-  color: hsl(199 70% 28%);
-  background: hsl(199 85% 95%);
+  color: var(--sky-ink);
+  background: var(--sky-soft);
   border-color: hsl(199 60% 68%);
 }
 .topbar__actions .topbar__map:hover {

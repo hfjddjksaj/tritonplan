@@ -8,7 +8,6 @@ import { useIsMobile } from '../../hooks/useIsMobile';
 import { usePrefsSaved } from '../../hooks/usePrefsSaved';
 import type { Account } from '../../lib/cloud/api';
 import { failedText, pageTitle } from '../../lib/gallery/copy';
-import { useCourses } from '../../lib/gallery/course-search';
 import { PageHeading, useRoute, useTitle } from '../../lib/gallery/nav';
 import { routePath, type GalleryRoute } from '../../lib/gallery/routes';
 import { sceneryOf, seasonShown } from '../../lib/gallery/scenery';
@@ -17,9 +16,10 @@ import { LoginScreen } from '../auth/LoginScreen';
 import { SkinProvider } from '../skins/SkinProvider';
 import { Toast } from '../Toast';
 import { CourseRail } from './CourseList';
+import { CoursePage } from './CoursePage';
 import { GalleryTopbar } from './GalleryTopbar';
-import { AllCourses, Home, NothingYet } from './Home';
-import { Scene, SceneryContext, useSceneryOf } from './Scene';
+import { Home } from './Home';
+import { Scene, SceneryContext } from './Scene';
 import { SessionContext, useAccount, type Session, type Visit } from './session';
 import '../../styles/gallery.css';
 
@@ -103,7 +103,7 @@ function Page({ route, phone }: { route: GalleryRoute; phone: boolean }) {
     case 'home':
       return <Home />;
     case 'course':
-      return <Course route={route} phone={phone} />;
+      return <CoursePage route={route} phone={phone} />;
     default:
       return <Bare route={route} />;
   }
@@ -114,19 +114,4 @@ function Bare({ route }: { route: GalleryRoute }) {
   const title = pageTitle(route);
   useTitle(title);
   return <PageHeading className="gal-title">{title ?? 'File'}</PageHeading>;
-}
-
-function Course({ route, phone }: { route: Extract<GalleryRoute, { page: 'course' }>; phone: boolean }) {
-  const { value, waiting } = useCourses();
-  const nothing = value !== null && !value.courses.some((c) => c.course === route.course);
-  useSceneryOf(nothing ? null : undefined);
-  const title = pageTitle(route);
-  useTitle(title);
-  if (waiting) return null; // nobody knows yet whether there is anything
-  return (
-    <>
-      {phone && <AllCourses />}
-      {nothing ? <NothingYet course={route.course} /> : <PageHeading className="gal-title">{title}</PageHeading>}
-    </>
-  );
 }

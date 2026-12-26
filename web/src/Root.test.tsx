@@ -1467,15 +1467,18 @@ describe("Root: the gallery's addresses", () => {
     srv.auth['GET /api/prefs'] = () => json(200, {});
     srv.auth['GET /api/gallery/access'] = () => json(200, { access: true, owner: false, questions: 0 });
     srv.auth['GET /api/gallery/courses'] = () => json(200, { courses: [] });
+    srv.auth['GET /api/gallery/courses/MATH-20D'] = () => json(404, { error: 'not_found' });
   });
   afterEach(() => { document.title = ''; });
 
-  it('/gallery/MATH-20D asks who this is, for their look and for the courses, and never for the plans', async () => {
+  it('/gallery/MATH-20D asks who this is, for their look, for the courses and for this one, and never for the plans', async () => {
     srv.me = 'in';
     srv.gallery = true;
     await mountAndLoad('/gallery/MATH-20D');
     await advance(5000);
-    expect(requests().sort()).toEqual(['GET /api/gallery/access', 'GET /api/gallery/courses', 'GET /api/me', 'GET /api/prefs']);
+    expect(requests().sort()).toEqual([
+      'GET /api/gallery/access', 'GET /api/gallery/courses', 'GET /api/gallery/courses/MATH-20D', 'GET /api/me', 'GET /api/prefs',
+    ]);
     expect(container.querySelector('.topbar .brand')!.textContent).toBe('TritonPlan Syllabus Gallery');
     expect(accountPlanner()).not.toBeNull();
     expect(boots).toHaveLength(0);

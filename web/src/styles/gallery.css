@@ -168,7 +168,7 @@
 .gal-away {
   padding: 16px;
 }
-.gal-away .btn {
+.gal-again {
   margin-top: 10px;
 }
 
@@ -252,6 +252,234 @@
   color: var(--text-muted);
 }
 
+/* ------------------------------------------------ a course: the quarter in its heading, and the album behind that */
+.gal-when {
+  position: relative;
+  z-index: 2; /* the album lies over what follows */
+  margin-bottom: 22px;
+}
+.gal-when .gal-title {
+  line-height: 40px;
+}
+.gal-when__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 13px;
+  width: fit-content;
+  max-width: 100%;
+  border: none;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  color: inherit;
+}
+.gal-when__quarter {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.gal-when__line:hover[aria-expanded] .gal-when__quarter {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 6px;
+}
+.gal-when__quarter svg {
+  margin-top: 4px;
+}
+.gal-when__line[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+
+/* Quarters to choose from, a row for every school year. Whoever shows them says how high it may be. */
+.gal-years {
+  --n: 3;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.gal-years[data-columns='4'] {
+  --n: 4;
+}
+.gal-years[data-columns='5'] {
+  --n: 5;
+}
+.gal-years__row {
+  display: grid;
+  grid-template-columns: 56px repeat(var(--n), minmax(0, 112px));
+  gap: 16px;
+}
+.gal-years__row + .gal-years__row {
+  margin-top: 18px;
+}
+.gal-years__year {
+  align-self: center;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 18px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.gal-years__cell,
+.gal-years__none {
+  display: flex;
+  flex-direction: column;
+  align-items: center; /* a name wider than its place stands out on both sides alike */
+  border: none;
+  background: none;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  text-decoration: none;
+  white-space: nowrap;
+  color: var(--ink);
+}
+.gal-years__none {
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+/* The album: they are small pictures there. */
+.gal-album {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 0;
+  max-width: 100%;
+  background: var(--surface);
+  border-radius: 16px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 5%, transparent), 0 18px 44px color-mix(in srgb, var(--ink) 20%, transparent);
+}
+/* As the heading and what is above it leave room for. */
+.gal-album .gal-years {
+  max-height: min(660px, calc(100dvh - 164px));
+  padding: 20px;
+}
+/* Beside the middle of the pictures: the names under them take 24px. */
+.gal-album .gal-years__year {
+  padding-bottom: 24px;
+}
+/* Its place is there before the picture, and stays where there is none. */
+.gal-album__pic,
+.gal-album .gal-years__none::before {
+  content: '';
+  width: 100%;
+  aspect-ratio: 56 / 40;
+  margin-bottom: 6px;
+  border-radius: 10px;
+  background: var(--canvas);
+}
+.gal-album__pic {
+  overflow: hidden;
+}
+.gal-album__pic canvas {
+  display: block;
+  image-rendering: pixelated;
+}
+.gal-years__cell:hover .gal-album__pic {
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--line-strong);
+}
+.gal-years__cell[aria-current] .gal-album__pic {
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 5px var(--gold);
+}
+/* Gold is the quarter one looks at; the one with the focus has a dark line around it, outside the gold if it is that. */
+.gal-album .gal-years__cell:focus-visible {
+  outline: none;
+}
+.gal-years__cell:focus-visible .gal-album__pic {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.gal-years__cell[aria-current]:focus-visible .gal-album__pic {
+  outline-offset: 5px;
+}
+
+/* ------------------------------------------------ its instructors, a card each */
+.gal-card {
+  width: fit-content;
+  min-width: 200px;
+  max-width: 100%;
+  padding: 18px 20px 20px;
+  background: var(--surface);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-md);
+}
+.gal-people {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+}
+/* A long name wraps: no card is wider than one with both kinds of files. */
+.gal-people .gal-card {
+  max-width: min(323px, 100%);
+}
+.gal-person__name {
+  margin: 0;
+  font-size: 16.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+.gal-person__files {
+  display: flex;
+  gap: 12px;
+  margin-top: 16px;
+}
+.gal-pile {
+  --pile-line: var(--gold-line);
+  --pile-line-2: var(--gold-line);
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  width: 87px;
+  height: 112px;
+  padding: 12px;
+  border-radius: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-decoration: none;
+  color: var(--gold-ink);
+  background: var(--gold-soft);
+}
+.gal-pile--slides {
+  --pile-line: var(--sky-line);
+  --pile-line-2: color-mix(in srgb, var(--sky-line) 70%, var(--surface));
+  flex-shrink: 1; /* on a very narrow phone */
+  width: 176px;
+  color: var(--sky-ink);
+  background: var(--sky-soft);
+}
+.gal-pile[data-pile] {
+  margin-right: 8px;
+  box-shadow: 4px -4px 0 -1px var(--surface), 4px -4px 0 0 var(--pile-line), 8px -8px 0 -1px var(--surface), 8px -8px 0 0 var(--pile-line-2);
+}
+.gal-pile:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (max-width: 900px) {
+  /* In little room the year stands over its row, and the heading may take two lines. */
+  .gal-years__row {
+    grid-template-columns: repeat(var(--n), minmax(0, 112px));
+    gap: 8px 10px;
+  }
+  .gal-years__year {
+    grid-column: 1 / -1;
+  }
+  .gal-album .gal-years__year {
+    padding: 0;
+  }
+  .gal-years:not([data-columns='3']) :is(.gal-years__cell, .gal-years__none) {
+    font-size: 12px;
+  }
+  .gal-album .gal-years {
+    max-height: min(660px, calc(100dvh - 204px));
+  }
+}
 @media (max-width: 760px) {
   /* The planner's bar is down to icons on a phone. This one has room for its words. */
   .gal-top .topbar__actions .btn,
@@ -266,6 +494,49 @@
   }
   .gal-title {
     font-size: 25px;
+  }
+  .gal-when {
+    margin-bottom: 16px;
+  }
+  .gal-when .gal-title {
+    font-size: 24px;
+    line-height: 34px;
+  }
+  .gal-when__line {
+    gap: 0 10px;
+    position: relative;
+  }
+  /* 44px to press, between the way back and the album */
+  .gal-when__line[aria-expanded]::after {
+    content: '';
+    position: absolute;
+    inset: -2px 0 -8px;
+  }
+  .gal-album {
+    width: 100%;
+  }
+  .gal-album .gal-years {
+    max-height: min(494px, calc(100dvh - 198px));
+    padding: 14px 16px 16px;
+  }
+  .gal-years__row {
+    grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+  }
+  .gal-years:not([data-columns='3']) .gal-years__row {
+    column-gap: 8px;
+  }
+  .gal-years:not([data-columns='3']) .gal-album__pic,
+  .gal-years:not([data-columns='3']) .gal-years__none::before {
+    margin-bottom: 4px;
+    border-radius: 7px;
+  }
+  .gal-people {
+    flex-flow: column;
+    gap: 12px;
+  }
+  .gal-people .gal-card {
+    width: auto;
+    max-width: none;
   }
   /* The list is the page: it scrolls with its heading, and the search stops at the top. */
   .gal-rail {
@@ -319,5 +590,15 @@
   .gal-hello {
     margin-top: 12px;
     padding: 24px 20px 26px;
+  }
+}
+@media (max-width: 350px) {
+  /* "Summer I" and "Summer II" side by side */
+  .gal-album .gal-years {
+    padding-inline: 10px;
+  }
+  .gal-years[data-columns='5'] :is(.gal-years__cell, .gal-years__none) {
+    font-size: 11px;
+    letter-spacing: -0.03em;
   }
 }

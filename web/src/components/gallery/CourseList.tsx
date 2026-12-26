@@ -3,15 +3,14 @@
  * phone's first page. Nowhere does it say how much there is of anything.
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { failedText, noFilesYet } from '../../lib/gallery/copy';
+import { noFilesYet } from '../../lib/gallery/copy';
 import { bySubject, matches, nothingFor, SEARCH_MAX, useCourses, type CourseSummary } from '../../lib/gallery/course-search';
 import { GalleryLink } from '../../lib/gallery/nav';
 import { inTab, keepInTab } from '../../lib/gallery/tab';
 import { readJson, writeJson } from '../../lib/storage';
-import { Message } from '../Field';
 import { Search } from '../icons';
 import { Fold } from './Fold';
-import { FIRST_DAY, Intro, SHARE_IT, UploadFor } from './Home';
+import { Away, FIRST_DAY, Intro, SHARE_IT, UploadFor } from './Home';
 
 /** Up to so many courses all subjects are open. With more, only the one of the course on screen is. */
 export const OPEN_ALL_UP_TO = 30;
@@ -169,10 +168,7 @@ export function CourseRail({ current, place }: {
           none={place === 'page' ? <FirstDay /> : undefined}
         />
       ) : failed && (
-        <div className="gal-away">
-          <Message tone="error">{failedText(failed)}</Message>
-          <button type="button" className="btn" onClick={again}>Try again</button>
-        </div>
+        <div className="gal-away"><Away failed={failed} again={again} /></div>
       )}
     </div>
   );

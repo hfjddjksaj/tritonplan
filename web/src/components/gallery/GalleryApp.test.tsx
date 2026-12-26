@@ -63,7 +63,7 @@ function startServer() {
     down: false,
     access: { access: true, owner: false, questions: 0 } as { access: boolean; owner: boolean; questions: number; waiting?: number },
     prefs: {} as UserPrefs,
-    courses: ['CHEM 6A', 'CSE 12', 'MATH 20C', 'MATH 20D'].map(summary),
+    courses: [...['CHEM 6A', 'CSE 12', 'MATH 20C'].map(summary), { ...summary('MATH 20D'), quarters: ['FA26', 'SP26'] }],
     /** Answers instead of the usual ones, by 'GET /path'. */
     instead: {} as Record<string, () => Response | Promise<Response>>,
     calls: [] as string[],
@@ -81,7 +81,11 @@ function startServer() {
     if (url === '/api/me') return who ? json(200, { ...who, ...open }) : json(401, { error: 'unauthorized', ...open });
     if (url.startsWith('/api/gallery') && !srv.gallery) return json(404, { error: 'not_found' });
     if (url === '/api/gallery/courses') return json(200, { courses: srv.courses });
-    if (url === '/api/gallery/courses/MATH-20D') return json(200, { of: 'everybody' });
+    if (url.startsWith('/api/gallery/courses/')) {
+      const found = srv.courses.find((c) => url.endsWith(`/${c.course.replace(' ', '-')}`));
+      if (!found) return json(404, { error: 'not_found' });
+      return json(200, { of: 'everybody', course: found.course, quarters: found.quarters.map((quarter) => ({ quarter, instructors: [] })) });
+    }
     if (!who) return json(401, { error: 'unauthorized' });
     if (url === '/api/gallery/access') return json(200, srv.access);
     if (url === '/api/gallery/uploads') return json(200, { of: who.email });
@@ -1014,7 +1018,7 @@ describe('the list of courses', () => {
   });
 
   it('on its way: nothing is said that may turn out otherwise', async () => {
-    srv.instead['GET /api/gallery/courses'] = () => new Promise(() => {});
+    srv.instead['GET /api/gallery/courses'] = srv.instead['GET /api/gallery/courses/CSE-130'] = () => new Promise(() => {});
     for (const path of ['/gallery', '/gallery/CSE-130']) {
       await mountAs(null, path);
       expect([rail().textContent, el('.gal-main')!.textContent]).toEqual(['', '']);
@@ -1069,6 +1073,19 @@ describe('the address of a course without files', () => {
     expect(el('.gal-scene .skinlayer')).not.toBeNull();
     await click('Upload for CSE 130');
     expect(window.location.pathname + window.location.search).toBe('/gallery/upload?course=CSE-130');
+  });
+
+  it('is no quarter’s, even if it names one: neither in the tab nor in the scenery', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2027, 11, 25));
+    const skins = () => [...document.body.querySelectorAll<HTMLElement>('.gal-scene .skinlayer')].map((l) => l.dataset.skin);
+    await mountAs(SAM, '/gallery/CSE-130/SP26');
+    expect(el('.gal-main h1')!.textContent).toBe('Nothing for CSE 130 yet');
+    expect(document.title).toBe('CSE 130 · Syllabus Gallery');
+    expect(skins().at(-1)).toBe('christmas');
+    await act(async () => go({ page: 'course', course: 'MATH 20D', quarter: 'SP26' }));
+    await settle();
+    expect(skins().at(-1)).toBe('spring');
   });
 
   it('on a phone there is a way to the list', async () => {

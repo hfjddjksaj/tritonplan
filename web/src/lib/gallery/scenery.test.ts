@@ -24,6 +24,7 @@ describe('which page has which scenery', () => {
     ['a course', course('SP26'), UNSAID, { quarter: 'SP26' }, { quarter: 'SP26' }],
     ['a course whose newest quarter is still being looked up', course(null), UNSAID, unknown, unknown],
     ['a course that turns out to have no files', course(null), null, today, today],
+    ['the same at one of its quarters', course('SP26'), null, today, today],
     ['a file', FILE, 'FA25', { quarter: 'FA25' }, null],
     ['a file that is still being asked for', FILE, UNSAID, unknown, null],
     ['the held files', review('held'), UNSAID, null, null],

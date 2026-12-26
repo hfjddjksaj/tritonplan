@@ -12,7 +12,8 @@ export type Scenery = { quarter: string | null | undefined } | 'strip' | null;
 
 /**
  * `said`: which quarter the page shows, from the page itself where its address does not tell (`useSceneryOf`). That is a
- * file's, and a course's that is not at one of its quarters yet, which says null when it turns out to have none.
+ * file's, and a course's that is not at one of its quarters yet. One that turns out to have none says null, whatever its
+ * address says.
  */
 export function sceneryOf(route: GalleryRoute, said: string | null | undefined, phone: boolean): Scenery {
   switch (route.page) {
@@ -22,7 +23,7 @@ export function sceneryOf(route: GalleryRoute, said: string | null | undefined, 
     case 'uploads':
       return { quarter: null };
     case 'course':
-      return { quarter: route.quarter ?? said };
+      return { quarter: said === null ? null : route.quarter ?? said };
     case 'file':
       return phone ? null : { quarter: said };
     case 'review':
