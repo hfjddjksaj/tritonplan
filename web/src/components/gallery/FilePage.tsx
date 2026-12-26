@@ -1,15 +1,15 @@
 /** A file that is open: its pages, the bar over them that says what it is, and beside them the course it belongs to. */
-import {
-  lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject,
-} from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import { courseSlug } from '@triton/shared';
 import { forget, useAnswer } from '../../lib/gallery/answers';
 import { failedText, FILE_GONE, fileFrom, fileName, fileTitle } from '../../lib/gallery/copy';
 import { useFile } from '../../lib/gallery/file';
 import { placeOf, type CourseListing, type Place } from '../../lib/gallery/listing';
 import { GalleryLink, go, PageHeading, useTitle } from '../../lib/gallery/nav';
+import { nav } from '../../lib/nav';
 import { Dialog } from '../Dialog';
-import { Field } from '../Field';
+import { Field, Message } from '../Field';
 import { FileBar } from './FileBar';
 import { FileRail } from './FileRail';
 import { Card } from './Home';
@@ -33,17 +33,35 @@ export interface OwnerFileProps {
   onAllow: (of: string | null) => void;
   /** Something was done after which there is no file here any more. */
   onEnded: (line: string) => void;
-  /** What everybody else has in this place. */
-  report: ReactNode;
 }
 
-/** Where the owner's buttons do not come, the page is as everybody has it, and nothing explicit is asked for. */
-function NoButtons({ opened: { file }, of, onAllow, report }: OwnerFileProps) {
+/** Where the owner's buttons do not come, as after a deploy, it says so, and nothing explicit is asked for. */
+function NoButtons({ opened: { file }, slot, pillSlot, of, onAllow }: OwnerFileProps) {
   const allowed = file && file.reason !== 'explicit' ? of : null;
   useLayoutEffect(() => onAllow(allowed), [allowed, onAllow]);
-  return <>{report}</>;
+  const said = (
+    <div className="gal-lost">
+      <Message tone="error">The buttons for this file didn't load.</Message>
+      <button type="button" className="btn btn--sm" onClick={() => nav.reload()}>Reload the page</button>
+    </div>
+  );
+  if (pillSlot === undefined) return said;
+  return slot && createPortal(said, slot); // a phone's bar has no room for it
 }
-const OwnerFile = lazy(() => import('./review/OwnerFile').catch(() => ({ default: NoButtons })));
+type OwnerPart = (props: OwnerFileProps) => JSX.Element | null;
+/** Once it has come. It is kept rather than `lazy`, which paints once without it, and then what it says pushes the pages down. */
+let ownerPart: OwnerPart | null = null;
+let coming: Promise<void> | null = null;
+/** The owner's part of the page, for them alone, asked for at once and not only with the file. null: on its way. */
+function useOwnerPart(owner: boolean): OwnerPart | null {
+  const [, come] = useState<OwnerPart | null>(null);
+  useEffect(() => {
+    if (!owner || ownerPart) return;
+    coming ??= import('./review/OwnerFile').then((part) => { ownerPart = part.default; }, () => { ownerPart = NoButtons; });
+    void coming.then(() => come(() => ownerPart));
+  }, [owner]);
+  return owner ? ownerPart : null;
+}
 
 /** What the rest of the gallery wants to know of an open file. */
 export type FilePlace = Pick<Place, 'course' | 'quarter'>;
@@ -59,6 +77,7 @@ export function FilePage({ id, phone, from, onPlace, onReport }: {
   onReport: (file: Reported) => void;
 }): JSX.Element {
   const { access, owner } = useSession();
+  const OwnerFile = useOwnerPart(owner);
   const opened = useFile(id);
   const { file, sure, gone, failed, again, onStopped } = opened;
   /** The course of the last file that was open here, which is still at hand when the next one is on its way, or gone. */
@@ -154,27 +173,25 @@ export function FilePage({ id, phone, from, onPlace, onReport }: {
                 </div>
                 {!phone && here && <PageNumber key={standing} {...here} onGo={goTo} />}
                 <div className="gal-bar__acts">
-                  {owner && file ? (
-                    <Suspense fallback={report}>
-                      <OwnerFile
-                        id={id}
-                        opened={opened}
-                        slot={slot}
-                        pillSlot={phone ? pillSlot : undefined}
-                        jump={jump}
-                        of={pagesOf}
-                        onAllow={setAllowed}
-                        onEnded={(line) => setEnded({ id, line })}
-                        report={report}
-                      />
-                    </Suspense>
+                  {OwnerFile && file ? (
+                    <OwnerFile
+                      id={id}
+                      opened={opened}
+                      slot={slot}
+                      pillSlot={phone ? pillSlot : undefined}
+                      jump={jump}
+                      of={pagesOf}
+                      onAllow={setAllowed}
+                      onEnded={(line) => setEnded({ id, line })}
+                    />
                   ) : report}
                 </div>
               </>
             )}
           </FileBar>
           {owner && <div ref={setSlot} className="gal-slot" />}
-          {file && <Pages file={file} withheld={withheld} onCurrent={onCurrent} onStopped={onStopped} jump={jump} />}
+          {/* The owner's part says something over them, which would push them down if they were there first. */}
+          {file && (!owner || OwnerFile) && <Pages file={file} withheld={withheld} onCurrent={onCurrent} onStopped={onStopped} jump={jump} />}
           {phone && here && (
             <button
               type="button"

@@ -984,6 +984,13 @@
   font-weight: 700;
   letter-spacing: -0.01em;
 }
+/* What is said where the owner's buttons did not come. */
+.gal-lost {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
 /* It takes the focus so that the keys scroll. There is nothing to press, and a ring would cross the line under it. */
 .gal-bar__title:focus {
   outline: none;
@@ -1486,6 +1493,9 @@
   }
   .gal-bar__acts {
     flex: none;
+  }
+  .gal-lost {
+    margin: 12px;
   }
   .gal-bar__back,
   .gal-bar__report {
