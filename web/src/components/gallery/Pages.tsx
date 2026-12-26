@@ -39,14 +39,15 @@ export const Pages = memo(function Pages({ file, withheld = false, onCurrent, on
   // Not by `file`: the same one is asked for again now and then, and is another object each time.
   const boxes = useMemo(() => (width ? layoutPages(file, width, gap) : []), [id, pages, width, gap]);
 
-  const [loader, setLoader] = useState<PageLoader | null>(null);
+  const [open, setOpen] = useState<{ of: string; loader: PageLoader } | null>(null);
+  const loader = open?.of === id ? open.loader : null; // that of the file before is about to be closed
   useLayoutEffect(() => {
     if (withheld) return;
     const mine = createPageLoader({ id, pages });
-    setLoader(mine);
+    setOpen({ of: id, loader: mine });
     return () => {
       mine.close();
-      setLoader(null);
+      setOpen(null);
     };
   }, [id, pages, withheld]);
 
@@ -75,6 +76,7 @@ export const Pages = memo(function Pages({ file, withheld = false, onCurrent, on
       put.current = null;
       spot.current = spotOf(now.current, top, height);
     }
+    loader?.see(now.first, now.last);
     if (seen.of !== id || seen.first !== now.first || seen.last !== now.last || seen.current !== now.current) setSeen({ of: id, ...now });
     return now;
   }
@@ -152,7 +154,7 @@ export const Pages = memo(function Pages({ file, withheld = false, onCurrent, on
     spot.current = spotOf(page, now.top, now.height);
     look();
     focusOn(page);
-  }, [boxes, seen]);
+  }, [boxes, seen, loader]);
   /** For what has the focus and goes: the keys that scroll go on from the page. */
   const focusOn = (page: number) => (col.current!.children[page - 1] as HTMLElement).focus({ preventScroll: true });
 
@@ -178,8 +180,8 @@ export const Pages = memo(function Pages({ file, withheld = false, onCurrent, on
           <Sheet
             key={i}
             n={i + 1}
-            of={pages}
             height={height}
+            name={`Page ${i + 1} of ${pages}`}
             loader={i + 1 >= at.first - AROUND && i + 1 <= at.last + AROUND ? loader : null}
           />
         ))}
@@ -189,10 +191,10 @@ export const Pages = memo(function Pages({ file, withheld = false, onCurrent, on
 });
 
 /** The place of a page. `loader`: null while it is far from the view. */
-const Sheet = memo(function Sheet({ n, of, height, loader }: { n: number; of: number; height: number; loader: PageLoader | null }) {
+const Sheet = memo(function Sheet({ n, name, height, loader }: { n: number; name: string; height: number; loader: PageLoader | null }) {
   return (
-    <div className="gal-paper" style={{ height }} tabIndex={-1}>
-      {loader && <Print n={n} name={`Page ${n} of ${of}`} loader={loader} />}
+    <div className="gal-paper" style={{ height }} tabIndex={-1} role="group" aria-label={name}>
+      {loader && <Print n={n} name={name} loader={loader} />}
     </div>
   );
 });
@@ -204,7 +206,7 @@ function Print({ n, name, loader }: { n: number; name: string; loader: PageLoade
   if (url) return <img src={url} alt={name} draggable={false} />;
   if (state === 'failed') {
     return (
-      <div role="group" aria-label={name}>
+      <div>
         <Message tone="error">This page didn't load.</Message>
         <button
           type="button"

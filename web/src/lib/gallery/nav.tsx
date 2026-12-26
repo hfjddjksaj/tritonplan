@@ -163,6 +163,8 @@ const entryKey = () => (window.history.state as { gallery?: string } | null)?.ga
  * courses, which is one and the same behind them all.
  */
 const spotOf = (route: GalleryRoute) => (route.page === 'home' ? 'home' : entry);
+/** The step of the history one is on, by its name. Another address for it (`'replace'`) makes it no other step. */
+export const stepNow = (): string => entry;
 /** How far down it was when one left it. */
 const leftAt = (route: GalleryRoute) => new Map(inTab().left).get(spotOf(route)) ?? 0;
 /** So many of them are remembered. */

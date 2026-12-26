@@ -57,7 +57,9 @@ export function FilePage({ id, phone, from, onPlace, onReport }: {
   useSceneryOf(quarter ?? (gone || failed ? null : undefined));
   useTitle(place && fileTitle(place));
 
+  /** The page one is at, from the pages that are on screen now. The same file may be on screen a second time, after another. */
   const [at, setAt] = useState<{ of: string; page: number } | null>(null);
+  if (at && at.of !== standing) setAt(null);
   const onCurrent = useCallback((page: number) => { if (standing) setAt({ of: standing, page }); }, [standing]);
   const here = file && at?.of === file.id ? { page: at.page, of: file.pages } : null;
   const jump = useRef<(n: number) => void>(null);
@@ -71,7 +73,7 @@ export function FilePage({ id, phone, from, onPlace, onReport }: {
       {!phone && !lost && <FileRail course={course} id={standing ?? id} quarter={quarter ?? null} />}
       {gone || failed ? (
         <main key="none" className="gal-main">
-          <Card title={failed ? failedText(failed) : FILE_GONE}>
+          <Card title={failed ? failedText(failed) : FILE_GONE} ready={!failed}>
             {failed
               ? <button type="button" className="btn" onClick={again}>Try again</button>
               : <GalleryLink to={{ page: 'home' }} className="btn">All courses</GalleryLink>}

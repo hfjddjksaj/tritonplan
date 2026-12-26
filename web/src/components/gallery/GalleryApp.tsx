@@ -11,7 +11,7 @@ import type { Account } from '../../lib/cloud/api';
 import { useAnswer } from '../../lib/gallery/answers';
 import { failedText, pageTitle } from '../../lib/gallery/copy';
 import { placeOf, type CourseListing } from '../../lib/gallery/listing';
-import { go, OpenRoute, PageHeading, takeReturned, useRoute, useTitle, type Returned } from '../../lib/gallery/nav';
+import { go, OpenRoute, PageHeading, stepNow, takeReturned, useRoute, useTitle, type Returned } from '../../lib/gallery/nav';
 import { isForUcsd, routePath, type GalleryRoute } from '../../lib/gallery/routes';
 import { sceneryOf, seasonShown } from '../../lib/gallery/scenery';
 import { signOut } from '../../lib/leave';
@@ -135,9 +135,9 @@ function Gallery({
     if (me && !owner && at.page === 'review') go(HOME, 'replace');
   }, [me, owner, at]);
 
-  /** `over`: the address of the page behind it, with which it goes. */
+  /** `over`: the step of the history it was begun on, with which it goes. A file that is replaced meanwhile takes nothing from it. */
   const [report, setReport] = useState<{ file: Reported; course: string | null; over: string } | null>(null);
-  useEffect(() => setReport((r) => (r?.over === address ? r : null)), [address]);
+  useEffect(() => setReport((r) => (r?.over === stepNow() ? r : null)), [at]);
 
   const session = useMemo<Session>(() => ({
     me, ...rights, refresh, signedIn, say,
@@ -163,12 +163,12 @@ function Gallery({
 
   /** One at a time. */
   function dialog() {
-    if (report?.over === address) return <Report {...report} onClose={() => setReport(null)} />;
+    if (report?.over === stepNow()) return <Report {...report} onClose={() => setReport(null)} />;
     if (gate) {
       const { route: to } = gate;
       const reportIt = to.page !== 'file' ? undefined : () => {
         close();
-        setReport({ file: { id: to.id }, course: 'course' in behind ? behind.course : null, over: routePath(behind) });
+        setReport({ file: { id: to.id }, course: 'course' in behind ? behind.course : null, over: stepNow() });
       };
       return <UcsdGate wanted={gate} failed={gate.failed} onReport={reportIt} onClose={close} />;
     }
@@ -199,7 +199,7 @@ function Gallery({
                     phone={isMobile}
                     from={from}
                     onPlace={setFiled}
-                    onReport={(file) => setReport({ file, course: null, over: address })}
+                    onReport={(file) => setReport({ file, course: null, over: stepNow() })}
                   />
                 ) : list !== 'page' && <main className="gal-main"><Page route={route} phone={isMobile} /></main>}
               </div>

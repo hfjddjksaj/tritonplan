@@ -6,6 +6,7 @@ import { resetAnswersForTests } from '../../lib/gallery/answers';
 import type { FileView } from '../../lib/gallery/file';
 import type { CourseListing, ListedFile } from '../../lib/gallery/listing';
 import { go } from '../../lib/gallery/nav';
+import { KEEP_BYTES } from '../../lib/gallery/page-loader';
 import { resetTabForTests } from '../../lib/gallery/tab';
 import { nav } from '../../lib/nav';
 import { resetLocalAppearanceForTests } from '../../lib/skins/local';
@@ -29,6 +30,18 @@ const listed = ({ id, title, pages, addedOn }: FileView): ListedFile => ({ id, t
 /** The box that scrolls, as large as on a screen of 1440 by 900: the bar over it takes no room here. */
 let paper: { width: number; view: number };
 let resized: (() => void)[];
+/** Unlike jsdom, a browser goes no further down than there is something, and forgets that it was further down. */
+let tops: WeakMap<Element, number>;
+function endOf(box: Element): number {
+  const all = [...box.querySelectorAll<HTMLElement>('.gal-paper')];
+  const gap = parseFloat(box.querySelector<HTMLElement>('.gal-pages')?.style.gap ?? '0');
+  return all.length ? Math.max(0, 24 + all.reduce((sum, p) => sum + parseFloat(p.style.height) + gap, -gap) + 60 - paper.view) : 0;
+}
+const topNow = (box: Element, to = tops.get(box) ?? 0) => {
+  const top = box.matches('.gal-view, .gal-main') ? Math.min(to, endOf(box)) : to;
+  tops.set(box, Math.max(0, top));
+  return tops.get(box)!;
+};
 
 function startServer() {
   const files = [view({ id: SYLLABUS }), view({ id: DECK, kind: 'slides', title: 'Lecture 1: Models', pages: 34, instructors: ['Dana Whitfield', 'Joon Haneul'] })];
@@ -44,6 +57,8 @@ function startServer() {
     instead: {} as Record<string, () => Response | Promise<Response>>,
     /** Of every page: what it is answered with instead of its image. */
     page: null as ((n: number) => Response | Promise<Response> | undefined) | null,
+    /** What the image of a page weighs. */
+    bytes: 1000,
     calls: [] as string[],
     signals: new Map<string, AbortSignal>(),
   };
@@ -68,7 +83,7 @@ function startServer() {
       if (other) return other;
     }
     if (!file) return json(404, { error: 'not_found' });
-    return asked[2] ? { ok: true, status: 200, blob: async () => ({ size: 1000 }) } as unknown as Response : json(200, file);
+    return asked[2] ? { ok: true, status: 200, blob: async () => ({ size: srv.bytes }) } as unknown as Response : json(200, file);
   }));
   return srv;
 }
@@ -86,6 +101,12 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn(); // not in jsdom
   paper = { width: 820, view: 782 };
   resized = [];
+  tops = new WeakMap();
+  Object.defineProperty(HTMLElement.prototype, 'scrollTop', {
+    configurable: true,
+    get(this: HTMLElement) { return topNow(this); },
+    set(this: HTMLElement, to: number) { topNow(this, to); },
+  });
   made = [];
   revoked = [];
   srv = startServer();
@@ -114,6 +135,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   style.remove();
+  Reflect.deleteProperty(HTMLElement.prototype, 'scrollTop');
   resetAnswersForTests();
   resetTabForTests();
   resetLocalAppearanceForTests();
@@ -128,6 +150,7 @@ const settle = async () => {
   for (let i = 0; i < 3; i++) {
     await act(async () => { await vi.advanceTimersByTimeAsync(100); });
     for (let j = 0; j < 5; j++) await act(() => new Promise<void>((r) => { setImmediate(r); }));
+    container.querySelectorAll('.gal-view, .gal-main').forEach((box) => topNow(box)); // what each layout does
   }
 };
 async function open(path: string) {
@@ -136,6 +159,13 @@ async function open(path: string) {
   await settle();
 }
 const openFile = (file = SYLLABUS) => open(`/gallery/f/${file}`);
+async function reload() {
+  act(() => root.unmount());
+  resetAnswersForTests();
+  root = createRoot(container);
+  act(() => root.render(<StrictMode><GalleryApp onClosed={() => {}} /></StrictMode>));
+  await settle();
+}
 const onAPhone = () => {
   paper = { width: 390, view: 784 };
   vi.stubGlobal('matchMedia', (media: string) => ({ media, matches: media.includes('760px'), addEventListener() {}, removeEventListener() {} }));
@@ -275,6 +305,25 @@ describe('an open file', () => {
     }
   });
 
+  it('that is so heavy that not all of it can stay keeps what is in view, however soon after a jump', async () => {
+    srv.bytes = KEEP_BYTES / 4;
+    await openFile(DECK);
+    const first = [...made];
+    const come: (() => void)[] = [];
+    srv.page = () => new Promise((r) => {
+      come.push(() => r({ ok: true, status: 200, blob: async () => ({ size: srv.bytes }) } as unknown as Response));
+    });
+    await scrollTo(topOf(20, 461));
+    await scrollTo(0, false);
+    const asked = srv.calls.length;
+    await act(async () => come.forEach((fn) => fn()));
+    for (let i = 0; i < 5; i++) await act(() => new Promise<void>((r) => { setImmediate(r); }));
+    expect(revoked.filter((url) => first.includes(url))).toEqual([]);
+    expect(shown()).toEqual([1, 2, 3, 4]);
+    await settle();
+    expect(srv.calls).toHaveLength(asked); // nor is what has gone asked for in a circle
+  });
+
   it('lets go of its images when one leaves', async () => {
     await openFile();
     expect(made).toHaveLength(3);
@@ -302,7 +351,9 @@ describe('the number', () => {
       expect(number().value).toBe(typed);
       await enter(number());
       expect([number().value, scroller()!.scrollTop]).toEqual([page, top]);
-      expect(document.activeElement).toBe(sheets()[Number(page) - 1]);
+      const there = document.activeElement!;
+      expect(there).toBe(sheets()[Number(page) - 1]);
+      expect([there.getAttribute('role'), there.getAttribute('aria-label')]).toEqual(['group', `Page ${page} of 6`]);
       await settle();
       expect(shown()).toContain(Number(page));
     },
@@ -327,10 +378,7 @@ describe('the number', () => {
   it('is the one asked for, also where the file ends before that page is at the top', async () => {
     paper.view = 1400;
     await openFile(DECK);
-    // What a browser does with a place beyond the end.
     const end = topOf(35, 461) - 18 + 60 - 1400;
-    let top = 0;
-    Object.defineProperty(scroller()!, 'scrollTop', { configurable: true, get: () => top, set: (to: number) => { top = Math.min(to, end); } });
     type(number(), '33');
     await enter(number());
     await scrollTo(end);
@@ -420,6 +468,55 @@ describe('another file', () => {
     expect([3, 4].map((n) => srv.signals.get(`/files/${DECK}/pages/${n}`)!.aborted)).toEqual([true, true]);
     expect([scroller()!.scrollTop, number().value]).toEqual([topOf(4), '4']);
     expect(shown()).toContain(4);
+  });
+
+  it.each<[string, () => Response | Promise<Response>]>([
+    ['has come', () => json(200, srv.files[1])],
+    ['is still on its way', () => new Promise(() => {})],
+    ['is gone', () => json(404, { error: 'not_found' })],
+    ['cannot be had', () => json(502, '')],
+  ])('Back from one that %s finds the page one was reading, and does so again after Forward', async (_, answer) => {
+    await openFile();
+    await scrollTo(topOf(4) + 300);
+    srv.instead[`/files/${DECK}`] = answer;
+    await click(deck());
+    for (let i = 0; i < 2; i++) {
+      await travel(-1);
+      expect([address(), scroller()!.scrollTop, number().value, shown()]).toEqual([`/gallery/f/${SYLLABUS}`, topOf(4) + 300, '4', [2, 3, 4, 5, 6]]);
+      expect(document.activeElement).toBe(container.querySelector('h1'));
+      await travel(1);
+      expect(address()).toBe(`/gallery/f/${DECK}`);
+    }
+  });
+
+  it('Back to one that cannot be had at first: Try again finds the page as well', async () => {
+    await openFile();
+    await scrollTo(topOf(4) + 300);
+    await click(deck());
+    await reload();
+    srv.instead[`/files/${SYLLABUS}`] = () => json(502, '');
+    await travel(-1);
+    expect(heading()).toBe('Something went wrong. Please try again.');
+    expect(document.activeElement).toBe(container.querySelector('h1'));
+    srv.instead = {};
+    await click('Try again');
+    expect([heading(), scroller()!.scrollTop, number().value]).toEqual(['Syllabus', topOf(4) + 300, '4']);
+  });
+
+  it('shows no image of the one before, not for a moment', async () => {
+    await openFile();
+    await click(deck());
+    await scrollTo(topOf(20, 461));
+    const came: string[] = [];
+    const watcher = new MutationObserver((all) => all.forEach((m) => m.addedNodes.forEach((n) => {
+      for (const image of n instanceof HTMLImageElement ? [n] : n instanceof Element ? n.querySelectorAll('img') : []) came.push(image.src);
+    })));
+    watcher.observe(container, { childList: true, subtree: true });
+    const before = [...made];
+    await travel(-1);
+    watcher.disconnect();
+    expect(came).toHaveLength(3);
+    expect(came.filter((src) => before.includes(src))).toEqual([]);
   });
 
   it('that is on its way: the rail stays, the bar says which one it is, and no page of the last one is left', async () => {
@@ -525,6 +622,32 @@ describe('a page that does not come', () => {
     expect([address(), heading(), number().value, window.history.length]).toEqual([`/gallery/f/${NEW}`, 'Syllabus', '4', steps]);
     expect(shown()).toEqual([2, 3, 4, 5, 6]);
     expect(pagesAsked(NEW).sort()).toEqual([2, 3, 4, 5, 6]);
+  });
+
+  it('404 and replaced while somebody writes a report: it stays, with all they have typed, and goes to the one they meant', async () => {
+    await openFile();
+    let answer!: () => void;
+    srv.page = () => new Promise((r) => { answer = () => r(json(404, { error: 'not_found' })); });
+    await scrollTo(topOf(4));
+    await click('Report this file');
+    await click(el('[role="dialog"] input[type="radio"]')!);
+    const text = el<HTMLInputElement>('[role="dialog"] textarea')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(text, 'The dates are of last year.');
+      text.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    srv.instead[`/files/${SYLLABUS}`] = () => json(200, view({ id: NEW }));
+    await act(async () => answer());
+    await settle();
+    expect(address()).toBe(`/gallery/f/${NEW}`);
+    expect(dialogs()).toEqual(['Report this file']);
+    expect(el<HTMLTextAreaElement>('[role="dialog"] textarea')!.value).toBe('The dates are of last year.');
+    await click('Send report');
+    expect(dialogs()).toEqual(['Report sent']);
+    expect(srv.calls.filter((c) => c.endsWith('/report'))).toEqual([`/files/${SYLLABUS}/report`]);
+    act(() => go({ page: 'home' }));
+    await settle();
+    expect(dialogs()).toEqual([]);
   });
 
   it('404, and the file is there as before: that page alone has failed, and nothing is asked for in a circle', async () => {

@@ -14,6 +14,11 @@ export interface PageImage { state: 'waiting' | 'ready' | 'failed'; url: string 
 export interface PageLoader {
   /** What is in view, counted from 1. It fetches that and two pages on either side, and calls off the rest. */
   want(first: number, last: number): void;
+  /**
+   * What is in view this moment, though it may be flying by. Nothing of it is asked for, but what has been scrolled away
+   * from is not either, and none of these pages, nor the two on either side, are let go.
+   */
+  see(first: number, last: number): void;
   /** The same object until there is news of that page. */
   page(n: number): PageImage;
   /** Why nothing is asked for any more until `again`. */
@@ -35,6 +40,8 @@ const GIVE_UP_MS = 60_000;
  */
 export const KEEP_BYTES = 150_000_000;
 
+interface View { first: number; last: number }
+
 const WAITING: PageImage = { state: 'waiting', url: null };
 const FAILED: PageImage = { state: 'failed', url: null };
 
@@ -43,7 +50,9 @@ export function createPageLoader({ id, pages }: { id: string; pages: number }): 
   const failed = new Set<number>();
   const out = new Map<number, AbortController>();
   const users = new Set<() => void>();
-  let view: { first: number; last: number } | null = null;
+  /** What is to be fetched, and what is in view now. */
+  let view: View | null = null;
+  let now: View | null = null;
   let stop: Stopped | null = null;
   /** What it had stopped for when it was told to go on. The same again, before any page has come, is about the page alone. */
   let doubted: Stopped['why'] | null = null;
@@ -51,7 +60,7 @@ export function createPageLoader({ id, pages }: { id: string; pages: number }): 
 
   const tell = () => { for (const fn of [...users]) fn(); };
   /** How far from the view. */
-  const away = (n: number) => (view ? Math.max(view.first - n, n - view.last, 0) : 0);
+  const away = (n: number) => (now ? Math.max(now.first - n, n - now.last, 0) : 0);
 
   function callOff(n: number): void {
     const ctl = out.get(n);
@@ -70,7 +79,7 @@ export function createPageLoader({ id, pages }: { id: string; pages: number }): 
     if (stop || closed) return;
     for (const n of wanted()) {
       if (out.size >= AT_ONCE) return;
-      if (n >= 1 && n <= pages && !have.has(n) && !failed.has(n) && !out.has(n)) void load(n);
+      if (n >= 1 && n <= pages && away(n) <= AROUND && !have.has(n) && !failed.has(n) && !out.has(n)) void load(n);
     }
   }
 
@@ -129,9 +138,13 @@ export function createPageLoader({ id, pages }: { id: string; pages: number }): 
 
   return {
     want(first, last) {
-      view = { first, last };
+      view = now = { first, last };
       for (const n of [...out.keys()]) if (away(n) > AROUND) callOff(n);
       go();
+    },
+    see(first, last) {
+      now = { first, last };
+      go(); // it may be back where it was
     },
     page: (n) => have.get(n)?.image ?? (failed.has(n) ? FAILED : WAITING),
     stopped: () => stop,

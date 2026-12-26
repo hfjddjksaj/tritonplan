@@ -260,6 +260,31 @@ describe('the images', () => {
     expect(pages().slice(-2)).toEqual([1, 2]);
   });
 
+  it('it goes by where the view is, not by where it last rested', async () => {
+    const quarter = KEEP_BYTES / 4;
+    loader.want(1, 1);
+    for (const n of [1, 2, 3]) await arrive(n, quarter);
+    loader.want(30, 30);
+    expect(pages().slice(3)).toEqual([30, 31, 29, 32]);
+    loader.see(1, 1);
+    expect(last(30).signal.aborted).toBe(false); // it may be back at once
+    for (const n of [30, 31, 29]) await arrive(n, quarter);
+    expect(states(1, 2, 3)).toEqual(['ready', 'ready', 'ready']);
+    expect(pages()).toHaveLength(7); // what one has scrolled away from is not asked for any more, least of all again
+    loader.want(1, 1);
+    expect(open()).toEqual([1, 2, 3, 30, 31, 29]);
+    expect(pages()).toHaveLength(7);
+  });
+
+  it('back where it rested before it had moved on, it goes on with that', async () => {
+    loader.want(10, 10);
+    loader.see(30, 30);
+    await arrive(10);
+    expect(pages()).toEqual([10, 11, 9, 12]);
+    loader.see(10, 10);
+    expect(pages()).toEqual([10, 11, 9, 12, 8]);
+  });
+
   it('those in view and beside it stay, whatever they weigh', async () => {
     loader.want(5, 5);
     for (const n of [5, 6, 4, 7, 3]) await arrive(n, KEEP_BYTES);
