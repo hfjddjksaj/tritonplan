@@ -688,6 +688,28 @@ describe('the same document elsewhere', () => {
     expect(listed().map(([, where]) => where)).toEqual(['MATH 20E, Fall 2026, Dana Whitfield']);
   });
 
+  it('Allow it again is done at once, and offers to allow the copies that still stand in the way', async () => {
+    srv.end(1, 'shown');
+    for (const id of [fileId(1), ...two.map((f) => f.id)]) srv.files.set(id, { ...srv.files.get(id)!, state: 'blocked' });
+    srv.also = [{ alsoBlocked: two }];
+    await visit(`/gallery/review/files/${fileId(1)}`);
+    expect([text('.gal-bar .pill'), buttons()]).toEqual(['Taken down', ['Allow it again']]);
+    await click('Allow it again');
+    expect([decisions(), toast()]).toEqual([['remove 1'], 'Removed.']);
+    expect([text('.mappop__name'), text('.mappop__meta')]).toEqual([
+      'Still taken down', "The same document is still taken down in two other places, so it can't come back yet. Allow those too?",
+    ]);
+    expect(listed().map((row) => row[2])).toEqual(['Allow', 'Allow']);
+    srv.also = [{ alsoBlocked: [two[1]!] }, { alsoBlocked: [] }];
+    for (const left of [1, 0]) {
+      await pass(1000);
+      await act(async () => { el('.gal-also button')!.click(); });
+      await settle();
+      expect(listed()).toHaveLength(left);
+    }
+    expect([decisions(), dialog(), toast()]).toEqual([['remove 1', 'remove 21', 'remove 22'], null, 'It may be uploaded again.']);
+  });
+
   it('an answer that comes when another file is open says that there are more', async () => {
     const slow = later(200, { state: 'hidden', alsoShown: two });
     await visit('/gallery/review');
