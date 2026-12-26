@@ -32,6 +32,13 @@ export interface Session extends Rights {
   refresh(): Promise<void>;
   /** The server has answered 401 or 403: reads again who this is and what they may do. */
   expired(): Promise<void>;
+  /**
+   * After a sign-in with a password in a dialog of the page: the page follows. `address` is loaded instead when the server
+   * does not say who it is, or when it is somebody else than was signed in here before.
+   */
+  signedIn(address: string): Promise<void>;
+  /** Signs out as the account menu does. Whoever calls it leaves the page or lets it know (`expired`). */
+  signOut(): Promise<void>;
   /** A line at the foot of the page for a moment. `tick`: something has worked. */
   say(text: string, tick?: boolean): void;
 }
@@ -83,6 +90,9 @@ async function whoIsThis(look: boolean, last: string | null): Promise<Found | Fa
   return r;
 }
 
+/** A check of the account that has been asked for. */
+interface Check { look: boolean; address?: string; done: Promise<boolean> }
+
 export function useAccount(onClosed: (account: Account) => void) {
   const [visit, setVisit] = useState<Visit>({ kind: 'loading' });
   // What comes back from the server meets the visit as it is then, not as it was when it was asked.
@@ -112,14 +122,16 @@ export function useAccount(onClosed: (account: Account) => void) {
   }, [show]);
 
   // The whole check: who, what they may do, and with `look` their settings. Whoever asks before it has begun shares it.
+  // `address`: where the page is loaded again for somebody else, if that is not where it is.
   // True: it has been answered, and the pages are open for whom it found.
-  const next = useRef<{ look: boolean; done: Promise<boolean> } | null>(null);
-  const check = useCallback((look: boolean): Promise<boolean> => {
+  const next = useRef<Check | null>(null);
+  const check = useCallback((look: boolean, address?: string): Promise<boolean> => {
     if (next.current) {
       next.current.look ||= look;
+      next.current.address ??= address;
       return next.current.done;
     }
-    const mine = { look, done: Promise.resolve(false) };
+    const mine: Check = { look, address, done: Promise.resolve(false) };
     next.current = mine;
     mine.done = inTurn(async () => {
       next.current = null;
@@ -144,7 +156,8 @@ export function useAccount(onClosed: (account: Account) => void) {
         if (was.kind === 'open') was.look.prefs.dispose();
         show({ kind: 'loading' });
         forgetTab();
-        nav.reload();
+        if (mine.address && mine.address !== window.location.pathname + window.location.search) nav.assign(mine.address);
+        else nav.reload();
         return false;
       }
       if (was.kind === 'open' && was.me?.email === me?.email) {
@@ -181,9 +194,11 @@ export function useAccount(onClosed: (account: Account) => void) {
 
   const expired = useCallback(async () => { await check(false); }, [check]);
 
-  /** After a sign-in in this page. `address`: where to load the page again when the server does not say who it is. */
+  /** What is being read about the account has been: what is known by then is the server's latest word. */
+  const settled = useCallback(() => inTurn(async () => {}), [inTurn]);
+
   const signedIn = useCallback(async (address: string) => {
-    await check(true);
+    await check(true, address);
     if (alive.current && now.current.kind === 'open' && !now.current.me) nav.assign(address);
   }, [check]);
 
@@ -208,5 +223,5 @@ export function useAccount(onClosed: (account: Account) => void) {
     };
   }, [check]);
 
-  return { visit, refresh, expired, signedIn, retry };
+  return { visit, refresh, expired, settled, signedIn, retry };
 }

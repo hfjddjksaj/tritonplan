@@ -1671,6 +1671,13 @@ p {
   border-radius: var(--r-sm);
   transition: border-color 0.14s ease, background 0.14s ease;
 }
+textarea.field__input {
+  height: auto;
+  padding: 8px 10px;
+  font-family: inherit;
+  line-height: 1.45;
+  resize: vertical;
+}
 .field__input:hover {
   border-color: var(--text-faint);
 }
@@ -1693,6 +1700,12 @@ p {
   font-size: 11px;
   line-height: 1.5;
   color: var(--text-muted);
+}
+
+/* And what is wrong with it. */
+.field__error {
+  font-weight: 600;
+  color: var(--conflict-ink);
 }
 
 /* A MenuSelect under a field's label is as wide as a text box there. */

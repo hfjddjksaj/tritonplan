@@ -351,7 +351,7 @@ describe('the top bar', () => {
     ['/gallery/upload?course=MATH-18', '/gallery/upload?course=MATH-18'],
     ['/gallery/uploads', '/gallery/upload'],
   ])('on %s, Upload leads to %s', async (path, href) => {
-    await mountAs(null, path);
+    await mountAs(SAM, path);
     expect(named('Upload')!.getAttribute('href')).toBe(href);
   });
 
@@ -870,6 +870,7 @@ describe('the pages', () => {
     ['/gallery/uploads', 'Your uploads', 'Your uploads · Syllabus Gallery'],
     ['/gallery/review', 'Review', 'Review · Syllabus Gallery'],
   ])('%s has a heading and a name in the tab', async (path, heading, title) => {
+    srv.access.owner = true;
     await mountAs(SAM, path);
     expect([...container.querySelectorAll('main h1')].map((h) => h.textContent)).toEqual([heading]);
     expect(document.title).toBe(title);
@@ -912,6 +913,7 @@ describe('the list of courses', () => {
   });
 
   it.each(['/gallery/upload', '/gallery/uploads', '/gallery/review'])('is not at %s, nor asked for there', async (path) => {
+    srv.access.owner = true;
     await mountAs(SAM, path);
     expect(el('.gal-rail')).toBeNull();
     expect(asked('/api/gallery/courses')).toBe(0);
@@ -919,7 +921,7 @@ describe('the list of courses', () => {
 
   it('is the first page of a phone, and waits out of sight behind the others', async () => {
     onAPhone();
-    await mountAs(null);
+    await mountAs(SAM);
     const node = rail();
     expect(node.getAttribute('role')).toBe('main');
     expect(container.querySelectorAll('main, [role="main"]')).toHaveLength(1);
@@ -931,7 +933,8 @@ describe('the list of courses', () => {
     expect(node.querySelector('h1, .gal-strip')).toBeNull();
     await act(async () => go({ page: 'file', id: ID }));
     expect(node.classList).toContain('rail--hidden');
-    await click('Sign in'); // and what is over the page does not move it
+    await click('Account');
+    await click('Appearance'); // and what is over the page does not move it
     await act(async () => go({ page: 'home' }));
     expect(rail()).toBe(node);
     expect(node.classList).not.toContain('rail--hidden');

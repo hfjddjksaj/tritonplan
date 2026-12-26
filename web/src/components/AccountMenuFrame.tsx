@@ -4,10 +4,8 @@
  */
 import { useRef, useState, type ReactNode } from 'react';
 import { apiPost, type Me } from '../lib/cloud/api';
-import { saveBeforeLeaving } from '../lib/leave';
+import { signOut } from '../lib/leave';
 import { nav } from '../lib/nav';
-import { clearPendingMigration } from '../lib/migration';
-import { forgetLocalAppearance } from '../lib/skins/local';
 import { useClickAway } from '../hooks/useClickAway';
 import { ChevronDown, Key, SignOut, Trash, Unlink } from './icons';
 import { ChangePasswordDialog } from './ChangePasswordDialog';
@@ -78,16 +76,6 @@ export function AccountMenuFrame<D extends string = never>({
     }
   }
 
-  async function signOut() {
-    // After logout an unsaved edit would go out and be refused.
-    await saveBeforeLeaving(flush);
-    await apiPost('/api/auth/logout', {}); // a failed logout still leaves: the next load re-checks the session
-    // The old site's plans and the look are this student's, not the next person's on a shared browser.
-    clearPendingMigration();
-    forgetLocalAppearance();
-    nav.assign(outTo());
-  }
-
   return (
     <>
       <div className="menu-wrap" ref={ref}>
@@ -135,7 +123,7 @@ export function AccountMenuFrame<D extends string = never>({
                 Disconnect Google
               </MenuRow>
             )}
-            <MenuRow icon={<SignOut size={13} />} onClick={choose(signOut)}>
+            <MenuRow icon={<SignOut size={13} />} onClick={choose(() => signOut(flush).then(() => nav.assign(outTo())))}>
               Sign out
             </MenuRow>
             <MenuRow icon={<Trash size={13} />} danger onClick={choose(() => setDialog({ account: 'delete' }))}>

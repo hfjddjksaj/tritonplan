@@ -56,6 +56,9 @@ function reviewRoute(rest: string[]): GalleryRoute {
   return id && !more.length ? { page: 'review', tab, id } : HOME;
 }
 
+/** Only for people with a confirmed UCSD account. (The review is for its owner, whoever else is at UCSD.) */
+export const isForUcsd = ({ page }: GalleryRoute): boolean => page === 'file' || page === 'upload' || page === 'uploads';
+
 export function routePath(route: GalleryRoute): string {
   switch (route.page) {
     case 'home':

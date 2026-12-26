@@ -254,6 +254,30 @@ describe('a change of page', () => {
     expect(document.activeElement).toBe(document.body);
   });
 
+  it('comes after a dialog that went with the page before, and not before one that is open', () => {
+    const Page = ({ dialogs, ready }: { dialogs: string[]; ready: boolean }) => {
+      useRoute();
+      return (
+        <>
+          <button type="button">Opener</button>
+          {ready && <PageHeading>Lecture 1</PageHeading>}
+          {dialogs.map((id) => <div key={id} id={id} aria-modal="true" tabIndex={-1} />)}
+        </>
+      );
+    };
+    const focus = (what: string) => act(() => container.querySelector<HTMLElement>(what)!.focus());
+    for (const then of [[], ['next']]) {
+      act(() => go(HOME));
+      render(<Page dialogs={['first']} ready={false} />);
+      focus('#first');
+      act(() => go(MATH));
+      render(<Page dialogs={then} ready={false} />);
+      focus(then.length ? '#next' : 'button'); // as Dialog does: into the next one, or back to who had it
+      render(<Page dialogs={then} ready />);
+      expect(document.activeElement).toBe(container.querySelector(then.length ? '#next' : 'h1'));
+    }
+  });
+
   it('begins at the top, and Back is where one was', async () => {
     scroller().scrollTop = 300;
     act(() => go(MATH));

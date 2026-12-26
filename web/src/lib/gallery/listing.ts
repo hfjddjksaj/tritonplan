@@ -1,6 +1,6 @@
 /** What there is of one course. */
 import { useEffect } from 'react';
-import { courseSlug } from '@triton/shared';
+import { courseSlug, type GalleryKind } from '@triton/shared';
 import { drop, useAnswer } from './answers';
 
 export interface ListedFile { id: string; title: string | null; pages: number; addedOn: string }
@@ -22,4 +22,17 @@ export function useListing(course: string, quarter: string | null) {
     if (useless) drop(path);
   }, [path, useless]);
   return useless ? { ...answer, value: null, failed: null } : answer;
+}
+
+/** Where a file of the course belongs, or null when it is not among them. */
+export function placeOf({ course, quarters }: CourseListing, id: string): { course: string; quarter: string; kind: GalleryKind; title: string | null } | null {
+  for (const { quarter, instructors } of quarters) {
+    for (const { syllabi, slides } of instructors) {
+      for (const [kind, files] of [['syllabus', syllabi], ['slides', slides]] as const) {
+        const file = files.find((f) => f.id === id);
+        if (file) return { course, quarter, kind, title: file.title };
+      }
+    }
+  }
+  return null;
 }

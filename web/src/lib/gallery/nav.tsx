@@ -189,7 +189,8 @@ function leave(route: GalleryRoute): void {
  * The heading of a page, once on each. After a change of page it gets the focus, and the box it scrolls in is at its
  * top, or where one left it: after Back and Forward, and always on the front page. A heading may come late, once the page
  * knows what it is about; the focus is then left to whoever has moved on meanwhile. Nothing of this on the first load.
- * One that takes the place of another on the same page has the focus if that went with the other.
+ * One that takes the place of another on the same page has the focus if that went with the other. A dialog over the page
+ * keeps it.
  * `ready`: what stands under it is there as well. Until then the page may be too short for the place one is to come back to.
  */
 export function PageHeading({ ready = true, ...props }: { ready?: boolean } & HTMLAttributes<HTMLHeadingElement>): JSX.Element {
@@ -206,10 +207,12 @@ export function PageHeading({ ready = true, ...props }: { ready?: boolean } & HT
     if (arriving) {
       const { from, top, met } = arriving;
       arriving = ready ? null : { from, top, met: true };
-      if (!met && (free || at === from)) take = true;
+      // A dialog that has gone with the page before has given the focus back to where it was opened.
+      const closed = from?.isConnected === false && from.closest('[aria-modal]');
+      if (!met && (free || at === from || closed)) take = true;
       if (ready) scrollerOf(el).scrollTop = top;
     }
-    if (take) el.focus({ preventScroll: true });
+    if (take && !document.querySelector('[aria-modal]')) el.focus({ preventScroll: true });
     return () => {
       if (heading === el) heading = null;
     };

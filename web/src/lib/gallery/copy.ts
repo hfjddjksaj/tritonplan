@@ -11,6 +11,9 @@ export function failedText(failed: Failed): string {
   return failureText(failed);
 }
 
+/** There never was one, or it is not shown: which of them is nobody's business. */
+export const FILE_GONE = 'This file is no longer in the gallery.';
+
 /** Of a course nobody has added anything for. */
 export const noFilesYet = (course: string) => `Nothing for ${course} yet`;
 

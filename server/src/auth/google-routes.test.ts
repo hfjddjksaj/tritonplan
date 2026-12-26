@@ -344,6 +344,8 @@ test('a second check is ok and takes the newer UCSD account', async () => {
 
 test.each([
   ['/gallery?a=1', '/gallery?a=1&ucsd=ok'],
+  // The file that waits behind the check.
+  ['/gallery/MATH-20D/FA26?open=0b0e1a52-7c1f-4d7e-9a55-3f1f6d1c2b3a', '/gallery/MATH-20D/FA26?open=0b0e1a52-7c1f-4d7e-9a55-3f1f6d1c2b3a&ucsd=ok'],
   ['/gallery?ucsd=failed&a=x%20y#top?', '/gallery?a=x%20y&ucsd=ok#top?'],
   ['/..//evil.com', '/..//evil.com?ucsd=ok'],
   ['//evil.com', '/?ucsd=ok'],

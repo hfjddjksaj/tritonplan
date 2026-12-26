@@ -461,6 +461,43 @@
   text-underline-offset: 3px;
 }
 
+/* ------------------------------------------------ dialogs */
+.gal-hint {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.gal-wide {
+  width: min(420px, calc(100vw - 40px));
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
+}
+/* A question with answers to choose from. */
+.gal-ask__one {
+  margin-top: 14px;
+}
+.gal-ask__rows {
+  margin-top: 6px;
+}
+.gal-ask__rows .plist__row {
+  gap: 9px;
+  padding: 10px 12px;
+  cursor: pointer;
+}
+.gal-radio {
+  appearance: none;
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  border: 1.5px solid var(--text-faint);
+  border-radius: 50%;
+  background: var(--surface);
+  cursor: inherit;
+}
+.gal-radio:checked {
+  border: 5px solid var(--gold);
+}
+
 @media (max-width: 900px) {
   /* In little room the year stands over its row, and the heading may take two lines. */
   .gal-years__row {
@@ -591,6 +628,14 @@
     margin-top: 12px;
     padding: 24px 20px 26px;
   }
+  .mappop__actions .auth__google {
+    height: 46px;
+    font-size: 14px;
+  }
+  .gal-ask__rows .plist__row {
+    min-height: 44px;
+    font-size: 13.5px;
+  }
 }
 @media (max-width: 350px) {
   /* "Summer I" and "Summer II" side by side */
@@ -600,5 +645,8 @@
   .gal-years[data-columns='5'] :is(.gal-years__cell, .gal-years__none) {
     font-size: 11px;
     letter-spacing: -0.03em;
+  }
+  .mappop__actions .auth__google {
+    font-size: 13px;
   }
 }
