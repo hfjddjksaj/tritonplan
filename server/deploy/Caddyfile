@@ -12,6 +12,10 @@ tritonplan.cn {
 		Referrer-Policy strict-origin-when-cross-origin
 		X-Frame-Options DENY
 	}
+	# The gallery's pages are not for search engines: they name instructors and change with every upload. The
+	# header rather than robots.txt, which would keep a crawler from ever reading the answer. Its API is under /api.
+	@gallery path /gallery /gallery/*
+	header @gallery X-Robots-Tag noindex
 	# What a page may load and run: only this site's own files. If a script is
 	# ever injected into a page, the browser refuses to run it or to send data to
 	# another host. For everything served from disk; the API sets a stricter one

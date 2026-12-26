@@ -33,6 +33,7 @@ The old WebReg showed your week as a calendar — times, locations, professors, 
 - **Share with friends** — Account menu → **Share with friends** → pick a plan to get a link. Anyone with it can switch sections in a copy of that plan (no account needed) and everyone sees the change live; they can also save courses from it to their own plans. Your own plan never changes, and the copy is deleted after 7 days.
 - **Professor ratings** — RateMyProfessors ratings on every course card. Only instructor names go to our server; nothing about you goes to RMP.
 - **Accounts** — sign in with email + password or Google; your plans are stored on our server, not just in one browser.
+- **Syllabus Gallery**: syllabi and lecture slides from past quarters, shared by students. Browse by course, quarter and instructor; opening a file takes a UCSD account.
 
 ## Screenshots
 
@@ -85,7 +86,7 @@ This passive design is the product's hard rule:
 
 ## Privacy
 
-You sign in with email + password or Google. We store your email (and Google account ID if you use Google sign-in), your plans, the courses you browsed, your booked / waitlisted / enrolled marks, and your appointment times on one server (Tencent Cloud, Silicon Valley, USA). Never sold, no ads, no analytics, no third-party trackers. Delete your account from the Account menu at any time. Your calendar link is stored on the server too (anyone holding it can see the plans you put in your calendar; it is deleted with your account). A plan you share is stored as a copy that anyone with the link can read and switch sections in; it is deleted 7 days after creation. Ratings come from a copy, refreshed about once a month, of RateMyProfessors' public UCSD list, so nothing about you is sent to RMP. The extension still only reads what the TSS page already received and sends no requests to TSS. Full details: [PRIVACY.md](./PRIVACY.md) or <https://tritonplan.cn/privacy.html>.
+You sign in with email + password or Google. We store your email (and Google account ID if you use Google sign-in), your plans, the courses you browsed, your booked / waitlisted / enrolled marks, and your appointment times on one server (Tencent Cloud, Silicon Valley, USA). Never sold, no ads, no analytics, no third-party trackers. Delete your account from the Account menu at any time. Your calendar link is stored on the server too (anyone holding it can see the plans you put in your calendar; it is deleted with your account). A plan you share is stored as a copy that anyone with the link can read and switch sections in; it is deleted 7 days after creation. Ratings come from a copy, refreshed about once a month, of RateMyProfessors' public UCSD list, so nothing about you is sent to RMP. The extension still only reads what the TSS page already received and sends no requests to TSS. Files added to the Syllabus Gallery are checked by Anthropic's Claude before anyone sees them, never show who added them, and stay after the account is deleted. Full details: [PRIVACY.md](./PRIVACY.md) or <https://tritonplan.cn/privacy.html>.
 
 ## Developing
 

@@ -1,12 +1,12 @@
 # Privacy Policy — TritonPlan
 
-**Effective date: 2026-12-25**
+**Effective date: 2026-12-26**
 
 TritonPlan is an unofficial, student-made course-planning tool for UC San Diego. It is **not affiliated with, authorized, or endorsed by UC San Diego**.
 
-**Short version: you sign in, and your plans are stored on our server so they follow you across devices. We keep only what the planner needs, we never sell it, and there are no ads, no analytics, and no third-party trackers. You can delete your account and everything in it at any time.**
+**Short version: you sign in, and your plans are stored on our server so they follow you across devices. We keep only what the planner and the Syllabus Gallery need, we never sell it, and there are no ads, no analytics, and no third-party trackers. You can delete your account and your plans at any time. Files you added to the gallery stay there, without any link to you.**
 
-This policy covers the planner website at `https://tritonplan.cn` and the TritonPlan browser extension.
+This policy covers the planner and the Syllabus Gallery at `https://tritonplan.cn` and the TritonPlan browser extension.
 
 ---
 
@@ -21,23 +21,47 @@ When you create an account and use the planner, we store:
 - **Appointment times:** your TSS enrollment appointment windows (First Pass, Second Pass, …).
 - **Shared plans:** when you choose **Share with friends**, we store a copy of that one plan (its name, term, courses and chosen sections) under a short link for 7 days (see "Calendar link and shared plans" below).
 - **Calendar link:** if you add a plan to Apple or Google Calendar (Share in the planner, or Calendar subscription in the Account menu), we store a secret code for your private calendar link and which plan you picked for the calendar in each term.
-- **Appearance settings:** the seasonal skin you picked for the planner (automatic, off, or a specific one) and how see-through you set the course blocks on your calendar. Once you close the announcement about skins, we also store that you have, so that it is not shown again. Your browser also keeps a copy, so that pages which open without your account (such as the sign-in page) look the same; signing out removes that copy.
+- **Appearance settings:** the seasonal skin you picked (automatic, off, or a specific one) and how see-through you set the course blocks on your calendar. Once you close the announcement about skins, we also store that you have, so that it is not shown again. Your browser also keeps a copy, so that pages which open without your account (such as the sign-in page) look the same; signing out removes that copy.
+- **UCSD check:** if your account doesn't use a UCSD email address and you confirm with a UCSD Google account that you're at UCSD, we store that Google account's ID (`sub`), so that once is enough. We don't store its email address.
+- **Gallery uploads:** what we keep when you add a syllabus or slides is described in "The Syllabus Gallery" below.
 
 A few things stay only in your browser (`localStorage`) and are never sent to us: other interface preferences (such as the calendar view), and a number that decides how the seasonal scene is arranged for you. A shared plan you open is not saved anywhere unless you choose **Save to my plans**, which copies the courses you pick into your account.
 
 ## Where it is stored
 
-On a single server hosted by Tencent Cloud in Silicon Valley, United States. Nightly backups of the server's data are kept for at most 14 days and then deleted on a rolling basis.
+On a single server hosted by Tencent Cloud in Silicon Valley, United States. Nightly backups of the server's data are kept for at most 14 days and then deleted on a rolling basis. The gallery's files are on the same server. The files themselves are not in the backups; what we keep about them is.
 
 ## Who can see it
 
-Only you, in the sense that no other user can see your data. The person who runs TritonPlan has technical access to the server and its database, and uses it only to keep the service running and to fix problems. The other exceptions are your calendar link and your shared plans. Whoever holds one of those links can see what it points to, as described in the next section.
+Only you, in the sense that no other user can see your plans, your courses or anything else in your account. The person who runs TritonPlan has technical access to the server and its database, and uses it only to keep the service running and to fix problems. The other exceptions are your calendar link, your shared plans, and files you add to the Syllabus Gallery. Whoever holds one of those links can see what it points to, and everyone at UCSD can open what is in the gallery, as described in the next sections.
 
 ## Calendar link and shared plans
 
 **Calendar link.** When you add a plan to Apple or Google Calendar, you get a private address of the form `https://tritonplan.cn/api/cal/<secret>.ics` (the secret is 43 random characters). Anyone who has this address can see the plans you picked for the calendar: your classes, sections, rooms, instructors, final exams and midterms. Treat it like a password. You can reset the link at any time, which stops the old address working immediately. The link is deleted when you delete your account. Calendar apps such as Apple Calendar and Google Calendar fetch the address from their own servers, so if you subscribe in Google Calendar, Google's servers receive that calendar content.
 
 **Shared plans.** When you choose **Share with friends** in the Account menu, we store a copy of one plan on our server and give you a link like `https://tritonplan.cn/s/<code>` (the code is random). The copy holds the plan's name, term, courses, chosen sections and colors; your booked / waitlisted / enrolled marks, appointment times and the rest of your account are never part of it. Anyone who has the link can open the copy and switch a course to another section that course already offers, without an account; everyone who has it open sees the change. They cannot add or remove courses, and nothing they do touches your own plan. The page that serves the copy returns only its name, term, courses and times, never your email address or account ID. The copy is deleted automatically 7 days after you create it (switching sections does not extend that), and also when you delete your account. A person who opens the link can choose to save some of its courses into their own account; that is their own copy and is not tied to yours. Shared links made before 2026-11-06 (static snapshots) and `#p=…` links no longer work.
+
+## The Syllabus Gallery
+
+The gallery at `https://tritonplan.cn/gallery` shows syllabi and lecture slides that students have added. Anyone can look through the list: courses, quarters, instructors' names, and which files there are. Opening a file takes a TritonPlan account with a UCSD email address, or one whose holder has confirmed with a UCSD Google account that they're at UCSD.
+
+**What we keep when you add a file.** The course, quarter, kind, title and instructors you enter, the file's type and size, when you sent it, and what became of it. We don't keep the file's name. We do keep which account sent it, for as long as that account exists: to show you what became of your files, to limit how much one account adds, and to deal with abuse. The gallery shows it to nobody else. The pages for looking after the gallery tell the person who runs TritonPlan only whether several waiting files came from one person, or that the account is gone, not whose it is.
+
+**What becomes of the file.** Our server makes a picture of each page. Once those are in the gallery, the original file is deleted, together with anything in its properties, such as an author's name. When two files turn out to be the same document, the gallery keeps the pages of one. A file that waits for an answer or a decision is deleted after 30 days; one that we have set aside to look into, or have to keep by law, stays longer. The pictures stay for as long as the file is in the gallery. We also keep a fingerprint of the file and its text, to recognize the same document when it is sent again. For a document that was taken down we keep that fingerprint without a time limit, so that it stays away.
+
+**Everything on the pages can be read by everyone who can open files**, including names, and a watermark with the name of whoever downloaded the document. Look through a file before you add it.
+
+**A check by Claude.** Before anyone sees a file, small pictures of all its pages and up to 40,000 characters of its text go to Anthropic, a company in the United States, with the course, kind, title and instructors you entered. Its AI model, Claude, says whether the file looks like a syllabus or slides, and not, for example, like an exam. We send nothing about you beyond what the document itself says. Anthropic [deletes what we send within 30 days](https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data), except where the law or enforcing its usage policy takes longer (up to 2 years for content it flags, and up to 7 years for safety scores), and [doesn't train its models on it](https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training). The person who runs TritonPlan looks at the files that Claude doesn't clearly pass.
+
+**Whether a course exists.** To tell a real course code from a mistyped one, the server looks at the codes of the courses that all accounts have browsed. Nobody is told who browsed one.
+
+**Reports.** Anyone can report a file, without an account too. We keep the reason, the message, and your email address if you leave one, and send them by email to the person who runs TritonPlan. We delete them from the server 30 days after the report is closed; the email stays in that mailbox.
+
+**If uploads are turned off for someone.** We keep one-way codes (SHA-256) made from the account's email address and Google account IDs, without a time limit and also after the account is deleted, so that a new account doesn't get around it. Someone who already has an address could work out whether it is among them.
+
+**If you teach.** Your name appears with your course's files, and a syllabus often shows how to reach you. To have something corrected or taken down, use **Report** on the file; you don't need an account. We take files down when their instructor asks.
+
+**When the law requires it**, we report material to the authorities. For sexual images of children that is the National Center for Missing & Exploited Children.
 
 ## Professor ratings
 
@@ -61,23 +85,24 @@ The extension requests **no** broad web access and **no** access to any site not
 
 ## Cookies
 
-The planner sets one sign-in session cookie, `tp_session`, which lasts 30 days and is renewed while you use the site. During Google sign-in it also sets short-lived cookies that exist only to complete that sign-in. We use no advertising or analytics cookies.
+The planner sets one sign-in session cookie, `tp_session`, which lasts 30 days and is renewed while you use the site. During Google sign-in, and during the check with a UCSD Google account, it also sets short-lived cookies that exist only to complete that step. We use no advertising or analytics cookies.
 
 ## Logs and IP addresses
 
-We don't log the pages you visit. Like any web server, ours sees your IP address: it is held in memory for up to an hour to limit sign-in attempts and repeated requests to the public share and calendar addresses, and it can appear in the server's error logs, which are deleted automatically within 14 days.
+We don't log the pages you visit or the gallery files you open. Like any web server, ours sees your IP address: it is held in memory for up to an hour to limit sign-in attempts, repeated requests to the public share, calendar and gallery addresses, and reports, and it can appear in the server's error logs, which are deleted automatically within 14 days. How many gallery pages an account has opened is counted in memory for up to an hour, without which ones. The logs also hold the ID, type and outcome of files being converted; an ID can also turn up in the operating system's own log, which is kept for about four weeks.
 
 ## Third parties
 
-- **Tencent Cloud** hosts the server.
-- **Resend** sends our verification and password-reset emails, so it receives your email address for that purpose.
-- **Google** handles Google sign-in, if you choose it.
+- **Tencent Cloud** hosts the server, including the gallery's files.
+- **Anthropic** checks files that are added to the gallery, as described in "The Syllabus Gallery". It receives nothing about who added them.
+- **Resend** sends our emails: verification and password reset, so it receives your email address for that purpose, and reports about gallery files, which go to the person who runs TritonPlan.
+- **Google** handles Google sign-in and the check with a UCSD Google account, if you choose them.
 
 We do not sell your data or share it for advertising. There are no ads, no analytics, and no third-party trackers.
 
 ## Your control and deleting your data
 
-In the planner, open the Account menu and choose **Delete account**. This immediately removes your account, every plan, your browsed courses, your booked / waitlisted / enrolled marks, your appointment windows, all of your shared plans and your calendar link. Server backups made before the deletion roll off within 14 days. You can also remove the extension's locally stored data by uninstalling the extension.
+In the planner, open the Account menu and choose **Delete account**. This immediately removes your account, every plan, your browsed courses, your booked / waitlisted / enrolled marks, your appointment windows, all of your shared plans and your calendar link. Files you added to the gallery stay there, but which account they came from is deleted with the account. If uploads had been turned off for it, the codes described above stay. Server backups made before the deletion roll off within 14 days. You can also remove the extension's locally stored data by uninstalling the extension.
 
 The old site at `https://hfjddjksaj.github.io/tritonplan/` is now a migration page. It reads the plans saved in that browser and hands them to the new site only when you click the migrate button; it never deletes them.
 

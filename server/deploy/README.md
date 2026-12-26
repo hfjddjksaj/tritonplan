@@ -307,17 +307,33 @@ planner starts all the same, with the gallery off, and the journal says why
 
 ### Opening it
 
-In this order:
+Once, in this order. Lines marked "your machine" run in Git Bash in the checkout you deploy from, on `main` with
+the gallery merged; "on the server" means as root in its terminal.
 
-1. Provision: `TP_SSH=... bash server/deploy/provision-remote.sh`.
-2. Deploy: `TP_SSH=... bash server/deploy/deploy.sh`.
-3. Have the new privacy policy live (`PRIVACY.md` and
-   `web/public/privacy.html`). It has to say that the content of an upload goes
-   to Anthropic for review with the course, title and instructors' names typed
-   for it, without anything about the uploader, and that files stay after their
-   uploader's account is deleted.
-4. Dry run with a file of your own. This works while the gallery is off, and
-   tries the converter alone. On the server, as root:
+1. **Date the policy, provision, deploy** (your machine). The gallery is still off, and the new privacy policy goes
+   live with this deploy, so its date is set to this day in both files:
+
+   ```sh
+   sed -i "s/Effective date: [0-9-]*/Effective date: $(date +%F)/" PRIVACY.md web/public/privacy.html
+   npm test -w @triton/web -- src/privacy          # the two files still say the same
+   git commit -m "docs: date the privacy policy" -- PRIVACY.md web/public/privacy.html
+   TP_SSH=... bash server/deploy/provision-remote.sh
+   TP_SSH=... bash server/deploy/deploy.sh
+   curl -s https://tritonplan.cn/privacy.html | grep "Effective date"
+   ```
+
+   If there is nothing to commit, the date was today's already. Provisioning installs the converter's tools and the
+   new Caddyfile and ends with `provisioning done`; the deploy prints the release's name; the last line shows
+   today's date.
+
+2. **Check that search engines are told off, and try the converter alone.** Your machine:
+
+   ```sh
+   curl -sI https://tritonplan.cn/gallery | grep -i x-robots-tag      # x-robots-tag: noindex
+   curl -sI https://tritonplan.cn/ | grep -ci x-robots-tag            # 0
+   ```
+
+   Then a dry run with a file of your own, which works while the gallery is off. On the server:
 
    ```sh
    id=$(cat /proc/sys/kernel/random/uuid)
@@ -325,25 +341,47 @@ In this order:
    install -m 660 -o tpconvert -g tpconvert /root/mine.pptx $q/in/$id.part
    mv $q/in/$id.part $q/in/$id.pptx          # .pdf .doc .docx .ppt .pptx
    journalctl -u tritonplan-convert -f       # wait for "<id> pptx ok 12s"
-   cat $q/out/$id/result.json                # pages are beside it: p-0001.jpg ...
+   cat $q/out/$id/result.json                # {"ok":true,"pages":...}; pages are beside it: p-0001.jpg ...
    rm -rf $q/out/$id
    ```
 
-   Office files need LibreOffice's AppArmor profiles in complain mode, which is
-   Debian's default. Enforced, they all end as `broken`, while PDFs convert. To
-   tell: `aa-status` lists `libreoffice-soffice` and `libreoffice-oosplash`
-   under "complain mode", not under "enforce mode".
+   Office files need LibreOffice's AppArmor profiles in complain mode, which is Debian's default. Enforced, they
+   all end as `broken`, while PDFs convert. To tell: `aa-status` lists `libreoffice-soffice` and
+   `libreoffice-oosplash` under "complain mode", not under "enforce mode".
 
-5. Put these into `/etc/tritonplan/env` by hand (`nano`), then
-   `systemctl restart tritonplan`:
+3. **Push** (your machine), so that the policy and the README on GitHub say what the site does. The repository is
+   public and everything on `main` goes with it, so read the list first:
+
+   ```sh
+   git fetch origin
+   git log --oneline origin/main..main       # every commit about to become public
+   git push origin main
+   ```
+
+   `PRIVACY.md` on GitHub then has the same date as the site. The push also redeploys the old site's move page.
+
+4. **Switch it on** (on the server). Add or fill these in `/etc/tritonplan/env` with `nano`:
    - `TP_GALLERY=on`
-   - `TP_GALLERY_ADMIN_EMAIL=`: the email of your own account. The address must
-     be verified.
-   - `ANTHROPIC_API_KEY=`: a key from a workspace of its own in the Claude
-     Console, with a spend limit of 5 dollars a month. Without a key, or past the
-     limit, every upload waits for you.
+   - `TP_GALLERY_ADMIN_EMAIL=`: the email of your own account. The address must be verified.
+   - `ANTHROPIC_API_KEY=`: a key from a workspace of its own in the Claude Console, with a spend limit of
+     5 dollars a month. Without a key, or past the limit, every upload waits for you.
 
-Upload one file on the site and check that it shows.
+   ```sh
+   systemctl restart tritonplan
+   curl -fsS http://127.0.0.1:8787/api/health               # {"ok":true}
+   curl -s http://127.0.0.1:8787/api/gallery/courses        # {"courses":[]}
+   journalctl -u tritonplan -n 20 | grep -i gallery         # nothing; "Gallery: off, as ..." says what is missing
+   ```
+
+5. **Try what nobody has tried for real**, in a browser:
+   - The check with UCSD Google. Signed in with an account that has no UCSD address (not the owner's, which needs
+     no check), open <https://tritonplan.cn/gallery/upload>. It says "UCSD account needed"; after **Continue with
+     UCSD Google** the upload form is there.
+   - A file of your own, uploaded there. `journalctl -u tritonplan-convert -n 5` on the server shows
+     `<id> pdf ok 12s`, and within a minute or so it is on its course's page, or on <https://tritonplan.cn/gallery/review>
+     with the reason it was held.
+   - A report: **Report** on that file, once it is listed. A mail "A file in the TritonPlan gallery was reported"
+     reaches the owner's address, with a link to the report. Close it there.
 
 ### What the pages ask first
 
@@ -352,6 +390,10 @@ Upload one file on the site and check that it shows.
   for an answer; for the owner also `waiting`, held files and open reports together.
 - `GET /api/prefs` (signed in): the account's preferences, for the skin. Not part of the gallery, so it answers
   with the gallery off too.
+- `GET /api/gallery/files/:id` (UCSD): one file's labels, number of pages and their `sizes`. The id of a file that
+  was merged into another leads to that one, if it was ever shown.
+- `DELETE /api/gallery/uploads/:id` (the uploader): calls off a file still arriving, or takes back one that waits
+  for an answer; after that it is not in their list.
 
 Browsing (`/api/gallery/courses`, `/api/gallery/courses/:slug`) and reports share 3,000 requests in 15 minutes per
 address; reports also stop at 5 an hour.
@@ -359,11 +401,11 @@ address; reports also stop at 5 an hour.
 ### The owner's actions
 
 A report changes nothing by itself. Only the owner acts, signed in with the
-account above. Mail tells of reports (at most 10 a day), and a daily one says
+account above, on <https://tritonplan.cn/gallery/review> (held files, reports, all files). Mail tells of reports (at most 10 a day), and a daily one says
 what waits. The daily one also comes when files have waited more than an hour for
 the converter (it does not run, or the disk is under 6 GB free) and when uploads
-are off because the disk is nearly full. The routes are under `/api/gallery/owner`; the review page that uses
-them (`/gallery/review`) belongs to the web side of the gallery.
+are off because the disk is nearly full. What that page does goes through the routes under `/api/gallery/owner`,
+listed here; in brackets, the name of the button.
 
 To anybody but the owner every one of them answers like an address that does not
 exist.
@@ -379,7 +421,7 @@ exist.
   - `question`: which quarter, course or instructor the document names instead of
     the one that was entered. Only when the uploader's account is gone, so that
     nobody can be asked: `move` it, or approve it as it is.
-- `POST /recheck`: has every file reviewed again that is held as `unavailable`,
+- `POST /recheck` (**Check them again**): has every file reviewed again that is held as `unavailable`,
   because Claude could not be asked or the day's 300 reviews were used up.
   `count` says how many. The 300 a day stay: what is beyond them is held again.
 - `GET /files?state=hidden` (or `blocked`, `refused`, `shown`): the 200 files that
@@ -388,20 +430,20 @@ exist.
   four states. The queue does not list these files, so this is where you find the id
   of a file to `restore`. A hidden one with a `reason` was hidden while it was held.
 - `POST /files/:id` with `{"action": ...}`:
-  - `approve`: show a held file. It can end elsewhere: `asking` when the document
+  - `approve` (**Approve**): show a held file. It can end elsewhere: `asking` when the document
     names another quarter, course or instructor than its uploader, who is asked
     first; `refused` when it is a copy of a blocked file; `merged` when a better
     copy is shown already.
-  - `refuse`: delete a held, shown or hidden file. For 30 days the same document
+  - `refuse` (**Refuse**): delete a held, shown or hidden file. For 30 days the same document
     is held for you when it comes again; after that it goes through the review
     like any other. To keep it away for good, `block` it.
-  - `refuse_ban`: refuse, and turn uploads off for its uploader. `banned` in the
+  - `refuse_ban` (**Refuse and stop this person's uploads**): refuse, and turn uploads off for its uploader. `banned` in the
     answer says whether they are off now: not when the account is gone, and never
     for you.
-  - `hide`, `restore`: take a file out of sight and back. A held file can be
+  - `hide` (**Hide**, **Hide for now**), `restore` (**Put back**): take a file out of sight and back. A held file can be
     hidden too: it is then kept without a time limit, and `restore` puts it back
     among the held ones, not into the gallery.
-  - `block`: delete the pages and turn away the same document from then on. For
+  - `block` (**Take down for good**): delete the pages and turn away the same document from then on. For
     an instructor's request, and for exams. A document that only holds most of a
     blocked one, or is a part of it, is held as `like_blocked` for you to decide:
     next year's syllabus, the same slides with pages added, or one lecture out of
@@ -410,12 +452,12 @@ exist.
     listed under another course, quarter or instructor. Their answer names what is
     still shown and like it in `alsoShown`: go through that list before you tell
     anybody that their slides are gone.
-  - `remove`: delete without that. For a file that is wrong or out of date. Of a
+  - `remove` (**Remove**; on a blocked file **Allow it again**): delete without that. For a file that is wrong or out of date. Of a
     blocked file it lifts the ban on the document. The answer then names in
     `alsoBlocked` the other blocked files it is a copy of: while one of them is
     left, the document is still turned away.
-  - `move`, with `placement`: correct course, quarter, kind or instructors.
-- `POST /reports/close` with `{"ids": [...]}`: closes these reports, 200 at most.
+  - `move` (**Change course, quarter or instructor**), with `placement`: correct course, quarter, kind or instructors.
+- `POST /reports/close` (**Close report**) with `{"ids": [...]}`: closes these reports, 200 at most.
   One that came in after you read the queue stays open.
 
 A held file nobody decides on is deleted after 30 days, except one held as
@@ -443,6 +485,10 @@ Set `TP_GALLERY=off` in `/etc/tritonplan/env`, then
 `systemctl restart tritonplan`. Everything under `/api/gallery` is 404 at once,
 and no file is deleted. To stop the converter too:
 `systemctl disable --now tritonplan-convert` (provisioning enables it again).
+
+While it is off, nothing is deleted on time either: the privacy policy says that a file waiting for an answer or a
+decision, and a closed report, go after 30 days, and the hourly job that does it runs only with the gallery on. Do
+not leave it off for long with such files in it.
 
 ### Looking at it
 

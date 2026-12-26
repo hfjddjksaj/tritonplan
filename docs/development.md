@@ -320,6 +320,25 @@ in proportion, so that it takes no larger a share of the calendar (`SCENE` and `
    and the type tag 2.04. If one does not, that skin's ground strip is to be drawn fainter
    (`LAYER_OPACITY` in `look.ts` is one value for every skin so far) and the glass formula left alone.
 
+### Syllabus gallery: the web part
+
+The gallery at `/gallery…` is a second app beside the planner, on the same site and account. `web/src/Root.tsx`
+decides by the address and loads `components/gallery/GalleryApp.tsx` with `lazy()`. It is a chunk of its own, its
+stylesheet included, because the planner is what nearly everybody opens and its first load may not grow for pages
+they are not on; the owner's review page (`components/gallery/review/`, `styles/review.css`) is a further chunk
+that only one person ever downloads. So nothing the planner imports may import from the gallery:
+`web/scripts/verify-build.mjs` fails the build when a mark of the gallery turns up in the entry.
+
+- `lib/gallery/` is the logic without pages: the addresses (`routes.ts`), moving between them without a load
+  (`nav.tsx`), the one cache of the server's answers (`answers.ts`), the upload queue and one's own uploads, the
+  loader of page images, the quarters, and the words on screen that are said in more than one place (`copy.ts`).
+- `components/gallery/` is one file to a page or a piece of one. `session.tsx` says who is here and what they may
+  do; it only mirrors what the server says in `/api/gallery/access`.
+- The pages are built from the planner's shared parts (`Dialog`, `MenuSelect`, the `btn` family), and
+  `styles/gallery.css` holds only what is the gallery's.
+- A course that the extension brings while a gallery page is open is parked for the planner
+  (`deferPlanAdds` in `lib/bridge.ts`, `WaitingAdds.tsx`): the extension cannot tell the two apart.
+
 ## Server
 
 `server/` (`@triton/server`) is a Hono app on Node 24 using `node:sqlite`. It handles
@@ -478,7 +497,7 @@ setting `expires_at` in `shared_plans` to the past exercises the expired screen 
   captured fixtures in [`docs/tss-recon/fixtures/`](./tss-recon/fixtures/) that drive the
   parser tests.
 - Privacy policy: [`PRIVACY.md`](../PRIVACY.md), mirrored as the standalone page
-  `web/public/privacy.html` (served at `/privacy.html`); keep the two in sync.
+  `web/public/privacy.html` (served at `/privacy.html`); `web/src/privacy.test.ts` fails when their words or dates differ.
 - The Pages workflow ([`deploy-pages.yml`](../.github/workflows/deploy-pages.yml)) runs on
   every push to `main` and publishes only the old site's move page (`web/dist-migrate`) at
   `https://hfjddjksaj.github.io/tritonplan/`. The planner itself is deployed to tritonplan.cn
