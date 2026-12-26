@@ -8,13 +8,13 @@
 import type { ApptTimes, CourseOffering, SyncOp } from '@triton/shared';
 import type { TermsState } from '../terms-state';
 import { mirrorTokenFromHash } from '../share';
-import { guestSeed, readLocalPrefs, rememberSeed, seedOf, writeLocalPrefs } from '../skins/local';
-import { createPrefsStore, fixedPrefsStore, type PrefsPatch, type PrefsStore } from '../skins/store';
-import { postSync, putPrefs, type Me } from './api';
+import type { PrefsPatch, PrefsStore } from '../skins/store';
+import { postSync, type Me } from './api';
 import { createSyncEngine, idleEngine, type SendResult, type SyncEngine } from './engine';
+import { accountLook, guestLook, type Look } from './look';
 import { termsFromSnapshot, type WebSnapshot } from './records';
 
-export interface CloudBoot {
+export interface CloudBoot extends Look {
   /** Null: signed out. The planner shows what the extension brings and asks for sign-in before any edit. */
   me: Me | null;
   snapshot: WebSnapshot;
@@ -22,9 +22,6 @@ export interface CloudBoot {
   terms: TermsState | null;
   pool: CourseOffering[];
   appt: ApptTimes[] | null;
-  prefs: PrefsStore;
-  /** What the student's seasonal picture is drawn from: the same one on every visit. */
-  seed: number;
 }
 
 /**
@@ -36,14 +33,9 @@ export function makeBoot(
   me: Me,
   snapshot: WebSnapshot,
   send: (ops: SyncOp[]) => Promise<SendResult> = postSync,
-  sendPrefs: (patch: PrefsPatch) => Promise<boolean> = putPrefs,
+  sendPrefs?: (patch: PrefsPatch) => Promise<boolean>,
   keptPrefs?: PrefsStore,
 ): CloudBoot {
-  const prefs = keptPrefs
-    ?? createPrefsStore({ initial: snapshot.prefs ?? null, send: sendPrefs, onChange: writeLocalPrefs });
-  if (!keptPrefs) writeLocalPrefs(prefs.get());
-  const seed = seedOf(me.email);
-  rememberSeed(seed);
   return {
     me,
     snapshot,
@@ -51,8 +43,7 @@ export function makeBoot(
     terms: termsFromSnapshot(snapshot),
     pool: snapshot.pool,
     appt: snapshot.appt,
-    prefs,
-    seed,
+    ...accountLook(me.email, snapshot.prefs ?? null, sendPrefs, keptPrefs),
   };
 }
 
@@ -65,8 +56,7 @@ export function makeGuestBoot(): CloudBoot {
     terms: null,
     pool: [],
     appt: null,
-    prefs: fixedPrefsStore(readLocalPrefs()),
-    seed: guestSeed(),
+    ...guestLook(),
   };
 }
 

@@ -74,7 +74,7 @@ export default function App({
   // Once per boot: Root remounts App with a new boot on refocus, and the old
   // engine's listeners must not outlive it.
   useEffect(() => installUnloadGuard(boot.engine), [boot.engine]);
-  usePrefsSaved(boot.prefs, useCallback(() => flash(PREFS_NOT_SAVED), [flash]));
+  usePrefsSaved(boot.prefs, flash);
   const flushAll = useCallback(async () => {
     await Promise.all([boot.engine.flush(), boot.prefs.flush()]);
   }, [boot]);

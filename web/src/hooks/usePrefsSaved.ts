@@ -5,15 +5,15 @@ export const PREFS_NOT_SAVED = "Couldn't save your appearance settings. Try agai
 
 /**
  * For the page that has the account's appearance settings open. A change still waiting goes out as the page is hidden,
- * which may be the last it hears; `onLost` hears of one that could not be saved.
+ * which may be the last it hears; `say` is told that one could not be saved.
  */
-export function usePrefsSaved(prefs: PrefsStore, onLost: () => void): void {
+export function usePrefsSaved(prefs: PrefsStore, say: (text: string) => void): void {
   useEffect(
     () => prefs.onSaveFailed((lost) => {
       // An announcement that will show once more is not a setting the student lost.
-      if (Object.keys(lost).some((key) => key !== 'news')) onLost();
+      if (Object.keys(lost).some((key) => key !== 'news')) say(PREFS_NOT_SAVED);
     }),
-    [prefs, onLost],
+    [prefs, say],
   );
   useEffect(() => {
     const onHidden = () => { if (document.visibilityState === 'hidden') void prefs.flush(); };
