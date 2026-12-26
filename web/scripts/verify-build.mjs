@@ -112,7 +112,8 @@ for (const stack of ['Inter-Regular', 'Inter-SemiBold']) {
 
 /* ---- 6. The gallery is not in the planner's first load ------------------ */
 // The gallery is a lazy chunk. An import that brings a part of it into the entry, or its stylesheet into the planner's,
-// changes nothing one could see, except that everybody waits longer for the planner.
+// changes nothing one could see, except that everybody waits longer for the planner. Each mark has to be in the gallery's
+// own files as well: one that is nowhere, because its text was changed, would let everything pass.
 const page = await readFile(join(DIST, 'index.html'), 'utf8');
 for (const [ext, marks] of [
   ['js', ['/api/gallery', 'GET /api/prefs']],
@@ -120,6 +121,11 @@ for (const [ext, marks] of [
 ]) {
   const entry = [...page.matchAll(/(?:src|href)="\/(assets\/[^"]+)"/g)].map((m) => m[1]).filter((f) => f.endsWith(`.${ext}`));
   if (!entry.length) fail(`index.html loads no .${ext} file, so what is in the planner's first load cannot be checked`);
+  const own = assets.filter((f) => f.startsWith('GalleryApp-') && f.endsWith(`.${ext}`));
+  const ownSrc = (await Promise.all(own.map((f) => readFile(join(DIST, 'assets', f), 'utf8')))).join('\n');
+  for (const mark of marks) {
+    if (!ownSrc.includes(mark)) fail(`"${mark}" is not in the gallery's chunk (GalleryApp-*.${ext}), so looking for it in the planner's first load proves nothing — change the mark here with the code`);
+  }
   for (const f of entry) {
     const src = await readFile(join(DIST, f), 'utf8');
     for (const mark of marks) {
