@@ -14,6 +14,7 @@ import { LOCAL_PREFS_KEY, readLocalPrefs, resetLocalAppearanceForTests, seedOf, 
 import { menuPick, menuSelects } from '../../test/menu-select';
 import { useSkin, type SkinState } from '../skins/SkinProvider';
 import GalleryApp from './GalleryApp';
+import './review/ReviewPage'; // loaded by itself, which takes a while the first time
 import { useSceneryOf } from './Scene';
 import { useSession, type Session } from './session';
 
@@ -94,6 +95,7 @@ function startServer() {
     if (url === '/api/gallery/access') return json(200, srv.access);
     if (url === '/api/gallery/uploads') return json(200, { of: who.email });
     if (url === `/api/gallery/files/${ID}`) return json(200, FILE);
+    if (url === '/api/gallery/owner/queue') return json(200, { held: [], heldTotal: 0, reports: [], reportsTotal: 0 });
     if (call === 'GET /api/prefs') return json(200, srv.prefs);
     return json(200, { ok: true });
   }));
@@ -880,7 +882,7 @@ describe('the pages', () => {
     ['/gallery/MATH-20D/FA26', 'MATH 20D Fall 2026', 'MATH 20D Fall 2026 · Syllabus Gallery'],
     ['/gallery/upload', 'Upload a syllabus or slides', 'Upload · Syllabus Gallery'],
     ['/gallery/uploads', 'Your uploads', 'Your uploads · Syllabus Gallery'],
-    ['/gallery/review', 'Review', 'Review · Syllabus Gallery'],
+    ['/gallery/review', 'Nothing is waiting.', 'Review · Syllabus Gallery'],
   ])('%s has a heading and a name in the tab', async (path, heading, title) => {
     srv.access.owner = true;
     await mountAs(SAM, path);

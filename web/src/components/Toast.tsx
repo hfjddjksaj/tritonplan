@@ -8,19 +8,22 @@ export function Toast({
   text,
   ticked,
   onDone,
+  ms = TOAST_MS,
 }: {
   text: string | null;
   /** Good news: a tick beside it. */
   ticked: boolean;
   /** Its time is up. */
   onDone: () => void;
+  /** That is how long it has. */
+  ms?: number;
 }) {
   // The latest one, so that a page that renders again does not start the time over.
   const done = useRef(onDone);
   done.current = onDone;
   useEffect(() => {
     if (!text) return;
-    const t = setTimeout(() => done.current(), TOAST_MS);
+    const t = setTimeout(() => done.current(), ms);
     return () => clearTimeout(t);
   }, [text]);
   if (!text) return null;

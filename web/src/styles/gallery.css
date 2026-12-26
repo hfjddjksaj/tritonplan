@@ -10,6 +10,16 @@
   background: var(--conflict-ink);
 }
 
+/* What is said at the foot can be a whole sentence: on a phone it takes the width there is. */
+.gal-top .toast {
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  border-radius: 20px;
+}
+.gal-top .toast__check {
+  flex: none;
+}
+
 /* ------------------------------------------------ the scenery and what lies over it */
 /* The page has all of this and scrolls in it; the scenery stands still behind, at the bottom of the window. What a page puts
    beside itself goes into the first column, and the scene has the rest: it is composed for the width it is seen in. */

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, StrictMode, useState, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { nav } from '../nav';
-import { ask, drop, forget, forgetAccount, renew, resetAnswersForTests, useAnswer } from './answers';
+import { ask, drop, forget, forgetAccount, hold, renew, resetAnswersForTests, useAnswer } from './answers';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -506,5 +506,58 @@ describe('another account', () => {
     await settle();
     await sent[1]!.answer(200, { n: 1 });
     expect(says('/files/1')).toBe('1');
+  });
+});
+
+describe('while an answer is held', () => {
+  it('it is not asked for, whatever becomes of it on the server, and is once it is let go', async () => {
+    await render(<User path="/files/1" />);
+    await sent[0]!.answer(200, { n: 1 });
+    const letGo = hold('/files/1');
+    forget('/files/');
+    again['/files/1']!();
+    await pass(60_000);
+    renew();
+    await settle();
+    expect(sent).toHaveLength(1);
+    expect(says('/files/1')).toBe('1');
+    letGo();
+    letGo();
+    await settle();
+    expect(paths()).toEqual(['/files/1', '/files/1']);
+    const other = hold('/files/1');
+    letGo(); // it has given up its own, not that of another
+    await sent[1]!.answer(200, { n: 2 });
+    expect(says('/files/1')).toBe('1');
+    other();
+    await settle();
+    await sent[2]!.answer(404, { error: 'not_found' });
+    expect(says('/files/1')).toBe('- failed 404');
+  });
+
+  it('nor does one that was on its way take it off the screen; it is asked for again', async () => {
+    await render(<User path="/files/1" />);
+    await sent[0]!.answer(200, { n: 1 });
+    again['/files/1']!();
+    await settle();
+    const letGo = hold('/files/1');
+    await sent[1]!.answer(404, { error: 'not_found' });
+    expect(says('/files/1')).toBe('1');
+    letGo();
+    await settle();
+    expect(sent).toHaveLength(3);
+  });
+
+  it('others are not, and one that is new enough is not asked for afterwards', async () => {
+    await render(<><User path="/files/1" /><User path="/owner/queue" /></>);
+    await sent[0]!.answer(200, { n: 1 });
+    await sent[1]!.answer(200, { n: 2 });
+    const letGo = hold('/files/1');
+    forget('/owner/');
+    await settle();
+    expect(paths().slice(2)).toEqual(['/owner/queue']);
+    letGo();
+    await settle();
+    expect(sent).toHaveLength(3);
   });
 });

@@ -11,6 +11,7 @@ import { loadPendingMigration, savePendingMigration } from '../../lib/migration'
 import { nav } from '../../lib/nav';
 import { LOCAL_PREFS_KEY, resetLocalAppearanceForTests } from '../../lib/skins/local';
 import GalleryApp from './GalleryApp';
+import './review/ReviewPage'; // loaded by itself, which takes a while the first time
 import { useSession, type Session } from './session';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -68,6 +69,7 @@ function startServer() {
     if (init?.method === 'POST') return json(200, { ok: true });
     if (!srv.who) return json(401, { error: 'unauthorized' });
     if (url === '/api/gallery/access') return json(200, { access: srv.access, owner: srv.owner, questions: 0 });
+    if (url === '/api/gallery/owner/queue' && srv.owner) return json(200, { held: [], heldTotal: 0, reports: [], reportsTotal: 0 });
     if (url === `/api/gallery/files/${SYLLABUS}`) return srv.access ? json(200, FILE) : json(403, { error: 'ucsd_only' });
     return json(200, {});
   }));
@@ -627,7 +629,7 @@ describe('the owner’s page', () => {
     expect(heading()).toBe('See a course before you pick it');
     srv.owner = true;
     await signInAs(ANA, true);
-    expect([address(), heading(), dialog()]).toEqual(['/gallery/review/reports', 'Review', null]);
+    expect([address(), heading(), dialog()]).toEqual(['/gallery/review/reports', "The list of reports isn't here yet.", null]);
   });
 
   it('closing that leaves the front page', async () => {

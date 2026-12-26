@@ -2,7 +2,7 @@
  * What the server says about the gallery, kept while the page is open: a page that comes back shows at once what it
  * showed before and asks again when that has grown old, and all who show the same share one request. It is the only cache
  * there is. `useAnswer` shows an answer; after a change of ours, `forget` says which ones no longer hold; `drop` is for one
- * that is worse than none.
+ * that is worse than none, and `hold` keeps one on screen that has gone.
  */
 import { useCallback, useSyncExternalStore } from 'react';
 import type { ApiResult } from '../cloud/api';
@@ -50,6 +50,8 @@ interface Kept {
   due: boolean;
   /** Somebody waits for it from now on: a page that opens, or Try again. A failure alone on screen makes way for that. */
   anew: boolean;
+  /** How many want what is on screen to stay as it is (`hold`). */
+  holds: number;
 }
 
 const kept = new Map<string, Kept>();
@@ -57,7 +59,7 @@ const kept = new Map<string, Kept>();
 function keep(path: string): Kept {
   let k = kept.get(path);
   if (!k) {
-    k = { shown: NOTHING, users: new Set(), sent: 0, out: false, from: 0, since: 0, void: 0, until: 0, due: false, anew: false };
+    k = { shown: NOTHING, users: new Set(), sent: 0, out: false, from: 0, since: 0, void: 0, until: 0, due: false, anew: false, holds: 0 };
     kept.set(path, k);
   }
   return k;
@@ -82,7 +84,7 @@ function look(path: string, k: Kept): void {
     const { anew } = k;
     k.due = k.anew = false;
     const asked = k.out && k.sent >= k.since;
-    if (!k.users.size || (!asked && Date.now() < k.until)) return;
+    if (!k.users.size || k.holds || (!asked && Date.now() < k.until)) return;
     // Asking has to look different from having failed, to whoever has just begun to wait. To nobody else: what is on
     // screen, with all that has been typed under it, does not go before there is news.
     if (anew && k.shown.failed && k.shown.value === null) show(k, NOTHING);
@@ -101,6 +103,10 @@ async function send(path: string, k: Kept): Promise<void> {
   if (n <= k.void) return;
   const last = n === k.sent;
   if (last) k.out = false;
+  if (k.holds) {
+    k.until = 0; // it is asked for again after that
+    return;
+  }
   if (last && n >= k.since) k.until = Date.now() + (answer.ok ? FRESH_MS : FAILED_MS);
   if (answer.ok) {
     if (n < k.from) return; // a newer one is on screen
@@ -151,6 +157,22 @@ export function forget(prefix = ''): void {
     k.since = k.sent + 1;
     look(path, k);
   }
+}
+
+/**
+ * What is on screen of `path` stays as it is, and is not asked for, until the function this gives is called: for a dialog
+ * that has more to ask about a file which its first answer has ended.
+ */
+export function hold(path: string): () => void {
+  const k = keep(path);
+  let held = true;
+  k.holds++;
+  return () => {
+    if (!held) return;
+    held = false;
+    k.holds--;
+    look(path, k);
+  };
 }
 
 /** What is kept of `path` is of no use to whoever shows it: it goes off the screen, and they wait for another. */

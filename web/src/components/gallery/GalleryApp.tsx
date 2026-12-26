@@ -3,15 +3,15 @@
  * load does not carry it. Here is what every page of it stands in: the account, the look, the scenery, the top bar, the
  * sign-in card, the UCSD check in front of what is not for everybody, and the toast.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { courseSlug } from '@triton/shared';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { usePrefsSaved } from '../../hooks/usePrefsSaved';
 import type { Account } from '../../lib/cloud/api';
 import { useAnswer } from '../../lib/gallery/answers';
-import { failedText, pageTitle } from '../../lib/gallery/copy';
+import { failedText } from '../../lib/gallery/copy';
 import { placeOf, type CourseListing } from '../../lib/gallery/listing';
-import { go, OpenRoute, PageHeading, stepNow, takeReturned, useRoute, useTitle, type Returned } from '../../lib/gallery/nav';
+import { go, OpenRoute, stepNow, takeReturned, useRoute, type Returned } from '../../lib/gallery/nav';
 import { isForUcsd, routePath, type GalleryRoute } from '../../lib/gallery/routes';
 import { sceneryOf, seasonShown } from '../../lib/gallery/scenery';
 import { signOut } from '../../lib/leave';
@@ -30,6 +30,9 @@ import { createDesk, DeskContext, SessionContext, useAccount, type Session, type
 import { UcsdGate, type NotPassed, type Wanted } from './UcsdGate';
 import { UploadPage } from './UploadPage';
 import '../../styles/gallery.css';
+
+/** One person sees it, so nobody else loads it. */
+const ReviewPage = lazy(() => import('./review/ReviewPage'));
 
 /** `onClosed`: there is no gallery. Told once, with the account that was read to find out, before anything has shown. */
 export default function GalleryApp({ onClosed }: { onClosed: (account: Account) => void }): JSX.Element {
@@ -195,7 +198,7 @@ function Gallery({
           <SceneryContext.Provider value={place}>
             <div className="app gal-top">
               {/* On a phone the file's own bar takes its place. */}
-              {!(isMobile && reading && filed) && (
+              {!(isMobile && (reading ? filed : route.page === 'review' && route.id)) && (
                 <GalleryTopbar
                   route={route}
                   course={'course' in route ? route.course : filed?.course ?? null}
@@ -216,9 +219,19 @@ function Gallery({
                   />
                 ) : route.page === 'upload' || route.page === 'uploads' ? (
                   <UploadPage at={route.page} phone={isMobile} />
+                ) : route.page === 'review' ? (
+                  <Suspense fallback={<main className="gal-main" aria-busy="true" />}>
+                    <ReviewPage tab={route.tab} id={route.id} phone={isMobile} />
+                  </Suspense>
                 ) : list !== 'page' && <main className="gal-main"><Page route={route} phone={isMobile} /></main>}
               </div>
-              <Toast key={toast.n} text={toast.text} ticked={toast.ticked} onDone={() => setToast((t) => ({ ...t, text: null }))} />
+              <Toast
+                key={toast.n}
+                text={toast.text}
+                ticked={toast.ticked}
+                ms={toast.text && toast.text.length > 40 ? toast.text.length * 65 : undefined}
+                onDone={() => setToast((t) => ({ ...t, text: null }))}
+              />
             </div>
           </SceneryContext.Provider>
           {dialog()}
@@ -234,21 +247,7 @@ function Report({ file, course, onClose }: { file: Reported; course: string | nu
   return <ReportDialog file={{ ...file, ...(value && placeOf(value, file.id)) }} onClose={onClose} />;
 }
 
-/** The page at an address, beside the list of courses or without it. */
-function Page({ route, phone }: { route: GalleryRoute; phone: boolean }) {
-  switch (route.page) {
-    case 'home':
-      return <Home />;
-    case 'course':
-      return <CoursePage route={route} phone={phone} />;
-    default:
-      return <Bare route={route} />;
-  }
-}
-
-/** So far only a heading; what stands under it comes with the page. */
-function Bare({ route }: { route: GalleryRoute }) {
-  const title = pageTitle(route);
-  useTitle(title);
-  return <PageHeading className="gal-title">{title}</PageHeading>;
+/** The page beside the list of courses. */
+function Page({ route, phone }: { route: Extract<GalleryRoute, { page: 'home' | 'course' }>; phone: boolean }) {
+  return route.page === 'home' ? <Home /> : <CoursePage route={route} phone={phone} />;
 }

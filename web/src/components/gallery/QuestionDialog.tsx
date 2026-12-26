@@ -7,9 +7,7 @@ import { flushSync } from 'react-dom';
 import { cleanInstructor, instructorKey, quarterLabel, type GalleryPlacement } from '@triton/shared';
 import { apiDelete, apiPost, type ApiResult } from '../../lib/cloud/api';
 import type { Failed } from '../../lib/gallery/answers';
-import {
-  failedText, NEW_COURSE, NO_COURSE, NO_NAME, NO_QUARTER, NO_TITLE, TITLE_TOO_LONG, UPLOADS_OFF,
-} from '../../lib/gallery/copy';
+import { failedText, NEW_COURSE, NO_NAME, REFUSED } from '../../lib/gallery/copy';
 import { readTitle } from '../../lib/gallery/file-check';
 import type { OwnUpload } from '../../lib/gallery/own-uploads';
 import { readDraft, type PlacementDraft, type PlacementProblems } from '../../lib/gallery/placement';
@@ -19,15 +17,6 @@ import { Choices } from './Choices';
 import { PlacementFields } from './PlacementFields';
 import { useSession } from './session';
 
-/** What the server says of a part that will not do, in the words the form has for it. */
-const REFUSED = new Map([
-  ['bad_course', NO_COURSE],
-  ['bad_quarter', NO_QUARTER],
-  ['bad_instructor', NO_NAME],
-  ['title_required', NO_TITLE],
-  ['bad_title', TITLE_TOO_LONG],
-  ['uploads_off', UPLOADS_OFF],
-]);
 /** The file is not asked about any more: answered or taken back from elsewhere, or gone. */
 const isOver = ({ status, error }: Failed) => status === 404 || error === 'not_asking' || error === 'already_uploaded';
 

@@ -77,6 +77,16 @@ export const NO_FILE = 'Choose a file.';
 export const NO_TITLE = 'Give each file a title, like Lecture 3.';
 export const TITLE_TOO_LONG = 'Titles can be up to 80 characters.';
 
+/** What the server says of a part that will not do, in the words the form has for it. */
+export const REFUSED = new Map([
+  ['bad_course', NO_COURSE],
+  ['bad_quarter', NO_QUARTER],
+  ['bad_instructor', NO_NAME],
+  ['title_required', NO_TITLE],
+  ['bad_title', TITLE_TOO_LONG],
+  ['uploads_off', UPLOADS_OFF],
+]);
+
 /** '6.2 MB', counted as the limit of 500 MB is. */
 export function fileSize(bytes: number): string {
   if (bytes < 999_500) return `${Math.max(1, Math.round(bytes / 1000))} KB`;

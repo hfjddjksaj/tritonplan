@@ -62,4 +62,13 @@ describe('Toast', () => {
     pass(5_000);
     expect(onDone).not.toHaveBeenCalled();
   });
+
+  it('stays longer where there is more to read', () => {
+    const done = vi.fn();
+    act(() => root.render(<Toast text="A long sentence" ticked ms={5000} onDone={done} />));
+    pass(4_999);
+    expect(done).not.toHaveBeenCalled();
+    pass(1);
+    expect(done).toHaveBeenCalledTimes(1);
+  });
 });
