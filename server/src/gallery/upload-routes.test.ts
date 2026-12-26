@@ -992,16 +992,6 @@ describe('taking back a file that is asked about', () => {
     expect(await answer(s.create())).toEqual([429, { error: 'daily_limit' }]);
   });
 
-  test('the same document sent again goes its way like a new one', async () => {
-    const s = setup();
-    const id = await inQuestion(s);
-    await s.remove(id);
-    const again = await s.created();
-    expect(await answer(s.put(again, fileOf('pdf')))).toEqual([200, { status: 'working' }]);
-    expect(s.row(again)).toMatchObject({ state: 'converting', reason: null, merged_into: null });
-    expect(s.queued()).toContain(`${again}.pdf`);
-  });
-
   test.each<GalleryState>(['converting', 'checking', 'held', 'shown', 'merged', 'hidden', 'blocked', 'refused', 'failed'])(
     'a file that is %s stays as it is',
     async (state) => {

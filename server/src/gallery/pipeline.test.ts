@@ -22,7 +22,15 @@ import type { Review, ReviewInput, ReviewResult } from './review';
 import { getFile, insertFile, listCourses, setPlacement, setState, type GalleryState } from './store';
 
 /** Hears of every call to node:fs/promises before it is made. */
-const watch = vi.hoisted(() => ({ fs: (_name: string, _path: string) => {} }));
+const watch = vi.hoisted(() => ({ fs: (_name: string, _path: string) => {}, rmSync: (_path: string) => {} }));
+vi.mock('node:fs', async (original) => {
+  const fs = await original<typeof import('node:fs')>();
+  const rmSync: typeof fs.rmSync = (path, options) => {
+    watch.rmSync(String(path));
+    fs.rmSync(path, options);
+  };
+  return { ...fs, rmSync };
+});
 vi.mock('node:fs/promises', async (original) => {
   const fs = await original<Record<string, unknown>>();
   const watched = (name: string, fn: (...args: unknown[]) => unknown) => (...args: unknown[]) => {
@@ -52,6 +60,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   watch.fs = () => {};
+  watch.rmSync = () => {};
   error.mockRestore();
   log.mockRestore();
   for (const end of close) end(); // Windows does not delete a database that is open
@@ -1452,6 +1461,40 @@ describe('when something goes wrong', () => {
   });
 });
 
+/** The uploader's own request to take a file back. */
+const takeBack = (deps: Deps, uploaderId: string, id: string) =>
+  createApp(deps).request(`/api/gallery/uploads/${id}`, {
+    method: 'DELETE',
+    headers: { Origin: 'https://tritonplan.cn', 'Content-Type': 'application/json', Cookie: `tp_session=${createSession(deps.db, uploaderId, deps.now())}` },
+  });
+
+describe('a file its uploader has taken back', () => {
+  test.each([
+    ['the same bytes', 'sha', 'sha'],
+    ['a near-copy', 'sha', 'another sha'],
+  ])('is no decision about the document: %s come into the gallery', async (_, first, second) => {
+    const { deps, uploaderId, add, to, outcome } = setup();
+    const id = await add({}, {}, first);
+    to(id, 'asking');
+    expect((await takeBack(deps, uploaderId, id)).status).toBe(200);
+    expect(outcome(await add({}, {}, second))).toEqual(['shown', null]);
+  });
+
+  test('stays taken back when its files cannot be deleted at once, which is logged without their path', async () => {
+    const { deps, uploaderId, add, to, outcome, filesDir } = setup();
+    const id = await add();
+    to(id, 'asking');
+    watch.rmSync = (path) => {
+      if (path.includes(id)) throw Object.assign(new Error(`locked: ${path}`), { code: 'EPERM' });
+    };
+    expect((await takeBack(deps, uploaderId, id)).status).toBe(200);
+    expect(outcome(id)).toEqual(['failed', 'withdrawn']);
+    const lines = error.mock.calls.map(String).join('\n');
+    expect(lines).toContain(id);
+    expect(lines).not.toContain(filesDir);
+  });
+});
+
 describe('the sweep', () => {
   const at = (clock: { t: Date }, ms: number) => void (clock.t = new Date(clock.t.getTime() + ms));
 
@@ -1489,11 +1532,7 @@ describe('the sweep', () => {
     const { deps, clock, uploaderId, add, to, row, outcome } = setup();
     const id = await add();
     to(id, 'asking');
-    const res = await createApp(deps).request(`/api/gallery/uploads/${id}`, {
-      method: 'DELETE',
-      headers: { Origin: 'https://tritonplan.cn', 'Content-Type': 'application/json', Cookie: `tp_session=${createSession(deps.db, uploaderId, clock.t)}` },
-    });
-    expect(res.status).toBe(200);
+    expect((await takeBack(deps, uploaderId, id)).status).toBe(200);
     at(clock, 30 * DAY - 1);
     await sweep(deps);
     expect(outcome(id)).toEqual(['failed', 'withdrawn']);

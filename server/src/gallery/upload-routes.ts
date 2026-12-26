@@ -344,10 +344,12 @@ export function uploadRoutes(deps: Deps, limiter: RateLimiter, ucsdOnly: Middlew
     if (!file) return c.json({ error: 'not_found' }, 404);
     // One that is asked about can be taken back. Its row stays, so that doing it over and over does not get past the
     // day's limit; and as `failed` it is no decision about the document, which may be sent again.
-    if (setState(db, file.id, ['asking'], 'failed', { reason: 'withdrawn', question: null }, deps.now())) {
-      files.drop(file.id, 'all');
-      return c.json({ ok: true });
-    }
+    let takenBack = false;
+    decide(deps, (now) => {
+      takenBack = setState(db, file.id, ['asking'], 'failed', { reason: 'withdrawn', question: null }, now);
+      return takenBack ? [{ id: file.id, what: 'all' }] : [];
+    });
+    if (takenBack) return c.json({ ok: true });
     if (file.state !== 'uploading') return c.json({ error: 'already_uploaded' }, 409);
     db.prepare('DELETE FROM gallery_files WHERE id = ?').run(file.id);
     // Ends the PUT, which then clears up after itself. Left alone it could fill the disk with files no limit counts.
