@@ -2,6 +2,7 @@ import { describe, expect, test, vi } from 'vitest';
 import { createUser } from '../auth/users';
 import { testDeps } from '../test-helpers';
 import { knownCourses } from './known-courses';
+import { insertFile, setState } from './store';
 
 /** More pool rows than one page, so that a read gives up its turn halfway. */
 function setup() {
@@ -19,6 +20,20 @@ describe('the known courses', () => {
     const { deps, reads } = setup();
     const all = await Promise.all([knownCourses(deps), knownCourses(deps), knownCourses(deps)]);
     expect(all.map((courses) => courses.size)).toEqual([250, 250, 250]);
+    expect(reads()).toBe(1);
+  });
+
+  test('with a file that is shown a course is one of them at once, and no pool is read for that', async () => {
+    const { deps, reads } = setup();
+    const { db, now } = deps;
+    expect((await knownCourses(deps)).has('MARI 118')).toBe(false);
+    const { id: uploaderId } = db.prepare('SELECT id FROM users').get() as { id: string };
+    const id = insertFile(db, { course: 'MARI 118', quarter: 'WI26', kind: 'syllabus', instructors: ['Jane Doe'], title: null, ext: 'pdf', bytes: 1, uploaderId }, now());
+    setState(db, id, ['uploading'], 'held', { pages: 1 }, now());
+    expect((await knownCourses(deps)).has('MARI 118')).toBe(false);
+    setState(db, id, ['held'], 'shown', {}, now());
+    expect((await knownCourses(deps)).has('MARI 118')).toBe(true);
+    expect((await knownCourses(deps)).size).toBe(251);
     expect(reads()).toBe(1);
   });
 

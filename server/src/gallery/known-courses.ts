@@ -11,25 +11,31 @@ const CODE_LENGTH = 32;
 // The read itself is kept, not its result, so that all who ask while it runs wait for the same one.
 const lastRead = new WeakMap<Db, { courses: Promise<Set<string>>; readAt: number }>();
 
-/** Every course in anybody's pool or on a shown file, read again once an hour. */
-export function knownCourses({ db, now }: Pick<Deps, 'db' | 'now'>, stop?: AbortSignal): Promise<ReadonlySet<string>> {
+/**
+ * Every course in anybody's pool, read again once an hour, or on a shown file. Those are few, and read each time: nobody is
+ * asked whether a course is right that stands in the list of courses.
+ */
+export async function knownCourses({ db, now }: Pick<Deps, 'db' | 'now'>, stop?: AbortSignal): Promise<ReadonlySet<string>> {
   const at = now().getTime();
   let known = lastRead.get(db);
   if (!known || at - known.readAt >= HOUR) {
-    const courses = readKnownCourses(db, stop);
+    const courses = readPools(db, stop);
     known = { courses, readAt: at };
     lastRead.set(db, known);
     courses.catch(() => {
       if (lastRead.get(db)?.courses === courses) lastRead.delete(db);
     });
   }
-  return known.courses;
+  const courses = await known.courses;
+  stop?.throwIfAborted();
+  const shown = db.prepare("SELECT DISTINCT course FROM gallery_files WHERE state = 'shown'").all() as { course: string }[];
+  for (const { course } of shown) courses.add(course);
+  return courses;
 }
 
 /** In pages, because reading all pools at once would hold up every other request. */
-async function readKnownCourses(db: Db, stop?: AbortSignal): Promise<Set<string>> {
-  const shown = db.prepare("SELECT DISTINCT course FROM gallery_files WHERE state = 'shown'").all() as { course: string }[];
-  const known = new Set(shown.map((row) => row.course));
+async function readPools(db: Db, stop?: AbortSignal): Promise<Set<string>> {
+  const known = new Set<string>();
   // Clients write these documents. json_extract throws on one nested too deep, which json_valid finds out first; and
   // node:sqlite throws on a number over 2^53, which as text is only a code that names no course. Of a code of up to a
   // megabyte no more leaves SQLite than shows that it is too long.
