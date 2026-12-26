@@ -1,8 +1,8 @@
 /** The frame every signed-out screen shares: brand, heading, then the screen's own content. */
 import { useId, type ReactNode } from 'react';
-import { useEscapeKey } from '../../hooks/useEscapeKey';
 import { PRODUCT_NAME } from '../../lib/brand';
-import { Trident, X } from '../icons';
+import { Modal } from '../Dialog';
+import { Trident } from '../icons';
 import { SkinBoundary } from '../skins/SkinBoundary';
 import { SkinLayer } from '../skins/SkinLayer';
 import { LocalSkinProvider } from '../skins/SkinProvider';
@@ -44,25 +44,18 @@ export function AuthCard({ heading, children, dialog }: { heading: string; child
 }
 
 function AuthCardDialog({ heading, children, dialog }: { heading: string; children?: ReactNode; dialog: AuthDialog }) {
-  useEscapeKey(dialog.onClose);
   const titleId = useId();
   return (
-    <div className={`authdlg${dialog.delayed ? ' authdlg--delayed' : ''}`} onClick={dialog.onClose}>
-      <div
-        className="auth__card authdlg__card"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <button type="button" className="mappop__close" onClick={dialog.onClose} aria-label="Close">
-          <X size={14} />
-        </button>
-        <Brand />
-        {/* The page under the dialog has its own h1. */}
-        <h2 id={titleId} className="auth__title">{heading}</h2>
-        {children}
-      </div>
-    </div>
+    <Modal
+      backdrop={`authdlg${dialog.delayed ? ' authdlg--delayed' : ''}`}
+      onClose={dialog.onClose}
+      className="auth__card authdlg__card"
+      aria-labelledby={titleId}
+    >
+      <Brand />
+      {/* The page under the dialog has its own h1. */}
+      <h2 id={titleId} className="auth__title">{heading}</h2>
+      {children}
+    </Modal>
   );
 }

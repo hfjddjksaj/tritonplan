@@ -72,6 +72,18 @@ describe('AccountMenuFrame', () => {
     expect(onOpen).toHaveBeenCalledTimes(1); // closing is not opening
   });
 
+  it('gets the focus back from a dialog that one of its rows has opened', async () => {
+    await frame();
+    act(() => accountButton().click());
+    const row = [...container.querySelectorAll<HTMLElement>('[role="menuitem"]')].at(-1)!;
+    act(() => row.focus());
+    await press('Delete account…');
+    expect(document.activeElement).toBe(document.body.querySelector('[role="dialog"] input'));
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(accountButton());
+  });
+
   it('shows the account it is given now; only a Google disconnected here is remembered, for that account', async () => {
     const both = { ...me, hasGoogle: true };
     const rowsNow = () => [...container.querySelectorAll('[role="menuitem"]')].map((el) => el.textContent);

@@ -48,6 +48,10 @@ p {
   outline-offset: 2px;
   border-radius: 3px;
 }
+/* A dialog, the campus map included, takes the focus as it opens, and a ring around all of it is not what that is for. */
+[role='dialog']:focus {
+  outline: none;
+}
 
 /* utility: the "data" voice — times, codes, seats, units */
 .mono {
@@ -3576,12 +3580,6 @@ button.termsw__cell--placeholder {
   border: 1px solid var(--line-strong);
   border-radius: 999px;
   box-shadow: var(--shadow-sm);
-}
-
-/* The dialog takes focus when it opens (see the inert effect in CampusMap.tsx),
-   and a ring around the whole viewport is not what that is for. */
-.campusmap:focus {
-  outline: none;
 }
 
 /* The stage is the positioning context for everything that floats over the map. */

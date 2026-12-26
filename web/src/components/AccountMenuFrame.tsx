@@ -58,6 +58,8 @@ export function AccountMenuFrame<D extends string = never>({
 
   const choose: Choose = (fn) => () => {
     setOpen(false);
+    // The row goes with the menu. A dialog it opens gives the focus back to the button.
+    ref.current!.querySelector('button')!.focus();
     void fn();
   };
 
