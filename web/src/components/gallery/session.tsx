@@ -263,7 +263,7 @@ const isBegun = ({ syllabus, slides, placement }: UploadForm, old: PlacementDraf
 /** For GalleryApp, which has one for as long as the page is open. */
 export function createDesk() {
   const own = createOwnUploads();
-  const queue = createUploadQueue({ onTaken: () => void own.refresh() });
+  const queue = createUploadQueue({ onTaken: () => void own.refresh(true) });
   const listeners = new Set<() => void>();
   /** `old`: a placement that is not theirs to lose. */
   let now = { form: NO_FORM, old: BLANK };

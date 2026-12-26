@@ -83,6 +83,28 @@ describe('AccountMenuFrame', () => {
     expect(document.activeElement).toBe(accountButton());
   });
 
+  it('says that the account is deleted before the page is left, and only then', async () => {
+    const order: string[] = [];
+    vi.mocked(nav.assign).mockImplementation((to) => { order.push(to); });
+    await frame({ onDeleted: () => { order.push('deleted'); } });
+    act(() => accountButton().click());
+    await press('Delete account…');
+    const input = document.body.querySelector<HTMLInputElement>('[role="dialog"] input')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, me.email);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const go = () => act(async () => {
+      input.form!.requestSubmit();
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    });
+    vi.mocked(fetch).mockResolvedValueOnce(new Response('{"error":"server"}', { status: 500 }));
+    await go();
+    expect(order).toEqual([]);
+    await go();
+    expect(order).toEqual(['deleted', '/']);
+  });
+
   it('shows the account it is given now; only a Google disconnected here is remembered, for that account', async () => {
     const both = { ...me, hasGoogle: true };
     const rowsNow = () => [...container.querySelectorAll('[role="menuitem"]')].map((el) => el.textContent);

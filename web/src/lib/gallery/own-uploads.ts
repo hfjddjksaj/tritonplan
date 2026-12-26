@@ -27,8 +27,8 @@ export interface OwnUploads {
   failed(): Failed | null;
   /** For the last file that came into the gallery while one was there. */
   thanks(): string | null;
-  /** Asks now: for the first time, or after something was sent. */
-  refresh(): Promise<void>;
+  /** Asks now. `sent`: something was just sent, which is under way until a list has it. */
+  refresh(sent?: boolean): Promise<void>;
   /** The list is kept up to date for as long as somebody listens. */
   subscribe(fn: () => void): () => void;
   /** Forgets everything, for good: for when another account has signed in. */
@@ -52,6 +52,10 @@ export function createOwnUploads(): OwnUploads {
   let thanked: string | null = null;
   let closed = false;
   let quickUntil = 0;
+  /** The server wants to be left alone until then. */
+  let quietUntil = 0;
+  /** Something was sent, and no list was asked for and had since. */
+  let missing = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   /** The request on its way, and the one that is to follow it. */
   let out: Promise<void> | null = null;
@@ -59,17 +63,20 @@ export function createOwnUploads(): OwnUploads {
 
   const tell = () => { for (const fn of [...listeners]) fn(); };
 
-  /** Whether the rows may be out of date. Without a session there is no use in asking: that is the account's matter. */
-  const isOld = () => rows !== null && (failed ? failed.status !== 401 && failed.status !== 403 : rows.some(isWorking));
+  /** Whether the list may be out of date. Without a session there is no use in asking: that is the account's matter. */
+  const isOld = () => failed?.status !== 401 && failed?.status !== 403 &&
+    (failed?.status === 429 || missing || (rows?.some(isWorking) ?? false));
 
   function plan() {
     clearTimeout(timer);
     if (closed || out || !listeners.size || document.visibilityState === 'hidden' || !isOld()) return;
-    timer = setTimeout(() => void refresh(), Date.now() < quickUntil ? QUICK_MS : SLOW_MS);
+    const now = Date.now();
+    timer = setTimeout(() => void refresh(), Math.max(now < quickUntil ? QUICK_MS : SLOW_MS, quietUntil - now));
   }
 
   function onVisible() {
     if (document.visibilityState === 'hidden') clearTimeout(timer);
+    else if (Date.now() < quietUntil) plan();
     else if (rows || failed) void refresh();
   }
 
@@ -90,16 +97,28 @@ export function createOwnUploads(): OwnUploads {
     clearTimeout(timer);
     const ctl = new AbortController();
     const limit = setTimeout(() => ctl.abort(), GIVE_UP_MS);
+    const awaited = missing;
+    missing = false;
     const r = await ask<{ uploads?: OwnUpload[] } | null>('/uploads', ctl.signal);
     clearTimeout(limit);
     if (closed) return;
-    if (r.ok) take(Array.isArray(r.body?.uploads) ? r.body.uploads : []);
-    else if (failed?.status !== r.status || failed.error !== r.error) failed = r;
+    quietUntil = 0;
+    if (r.ok) {
+      take(Array.isArray(r.body?.uploads) ? r.body.uploads : []);
+    } else {
+      missing ||= awaited;
+      if (r.status === 429) quietUntil = Date.now() + (r.retryAfter ?? 0) * 1000;
+      if (failed?.status !== r.status || failed.error !== r.error) failed = r;
+    }
     tell();
   }
 
-  function refresh(): Promise<void> {
+  function refresh(sent = false): Promise<void> {
     if (closed) return Promise.resolve();
+    if (sent) {
+      missing = true;
+      quickUntil = Date.now() + QUICK_FOR_MS;
+    }
     // What is on its way may have been read before there was what one wants to see.
     if (out) return next ??= out.then(() => { next = null; return refresh(); });
     return out = read().finally(() => {

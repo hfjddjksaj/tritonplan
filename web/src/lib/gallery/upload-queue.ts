@@ -24,6 +24,9 @@ export interface QueueItem {
   again: boolean;
 }
 
+/** Whether it has yet to be uploaded and still can be. */
+export const isUnsent = ({ state, again }: QueueItem): boolean => state !== 'stopped' || again;
+
 export interface Sending { done: Promise<ApiResult>; abort(): void }
 
 export interface QueueDeps {
@@ -178,7 +181,7 @@ export function createUploadQueue(overrides: Partial<QueueDeps> = {}): UploadQue
   let quiet: ReturnType<typeof setTimeout> | undefined;
   let unsaid = false;
 
-  const busy = () => entries.some(({ item }) => item.state !== 'stopped' || item.again);
+  const busy = () => entries.some(({ item }) => isUnsent(item));
 
   const holdUp = (e: BeforeUnloadEvent) => {
     e.preventDefault();

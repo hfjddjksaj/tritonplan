@@ -9,7 +9,12 @@ import { WarnTriangle } from './icons';
 import { failureText } from './auth/copy';
 
 /** Typing the address is the speed bump; the server checks it again. */
-export function DeleteAccountDialog({ me, gallery = false, onClose }: { me: Me; gallery?: boolean; onClose: () => void }) {
+export function DeleteAccountDialog({ me, gallery = false, onDeleted, onClose }: {
+  me: Me;
+  gallery?: boolean;
+  onDeleted?: () => void;
+  onClose: () => void;
+}) {
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -25,6 +30,7 @@ export function DeleteAccountDialog({ me, gallery = false, onClose }: { me: Me; 
       // As at sign-out: on a shared browser the next person must not inherit these.
       clearPendingMigration();
       forgetLocalAppearance();
+      onDeleted?.();
       nav.assign('/'); // stays busy: the page is leaving
       return;
     }

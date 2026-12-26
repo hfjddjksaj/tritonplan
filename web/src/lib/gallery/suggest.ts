@@ -11,9 +11,20 @@ export interface AboutCourse {
 
 const courses = new Map<string, Promise<Answer<AboutCourse>>>();
 
+/** So long an answer is waited for: the button that uploads waits with it. */
+const GIVE_UP_MS = 10_000;
+
+async function askAbout(course: string): Promise<Answer<AboutCourse>> {
+  const ctl = new AbortController();
+  const limit = setTimeout(() => ctl.abort(), GIVE_UP_MS);
+  const r = await ask<AboutCourse>(`/suggest?course=${courseSlug(course)}`, ctl.signal);
+  clearTimeout(limit);
+  return r;
+}
+
 /** Asked once for each course while the page is open; again only if there was no answer. */
 export function aboutCourse(course: string): Promise<Answer<AboutCourse>> {
-  const asked = courses.get(course) ?? ask<AboutCourse>(`/suggest?course=${courseSlug(course)}`);
+  const asked = courses.get(course) ?? askAbout(course);
   courses.set(course, asked);
   void asked.then((r) => { if (!r.ok) courses.delete(course); });
   return asked;

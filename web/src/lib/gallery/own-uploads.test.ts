@@ -86,7 +86,7 @@ describe('the list', () => {
     }
   });
 
-  it('says why it could not be had, once; the last one stays, and is asked for again', async () => {
+  it('says why it could not be had, once; the last one stays', async () => {
     instead = () => json(500, { error: 'server' });
     await own.refresh();
     expect(own.failed()).toMatchObject({ status: 500 });
@@ -104,11 +104,53 @@ describe('the list', () => {
     await own.refresh();
     expect(own.rows()).toEqual(list);
     expect(own.failed()).toMatchObject({ status: 0 });
-    expect(await askedIn(15)).toBe(1);
+    expect(await askedIn(60)).toBe(0); // nothing in it was under way
     instead = null;
-    await after(15);
+    await own.refresh();
     expect(own.failed()).toBeNull();
+  });
+
+  it('is asked for on without an answer while something in the last one is under way', async () => {
+    list = [row('1', 'working')];
+    await own.refresh();
+    instead = () => json(500, { error: 'server' });
+    expect(await askedIn(60)).toBe(4);
+    instead = null;
+    list = [row('1', 'done')];
+    await after(15);
+    expect(own.rows()).toEqual(list);
     expect(await askedIn(60)).toBe(0);
+  });
+
+  it('after too many requests waits as long as it is told, also when one comes back to the tab', async () => {
+    const tooMany = (retryAfter?: number) => () => json(429, { error: 'rate_limited', retryAfter });
+    instead = tooMany(40);
+    await own.refresh();
+    expect(await askedIn(39)).toBe(0);
+    list = [row('1', 'working')];
+    instead = null;
+    expect(await askedIn(1)).toBe(1);
+    expect(own.rows()).toEqual(list);
+
+    instead = tooMany(100);
+    expect(await askedIn(15)).toBe(1);
+    await after(30);
+    tabIs('hidden');
+    await after(20);
+    tabIs('visible');
+    expect(await askedIn(49)).toBe(0);
+    instead = tooMany(3); // no sooner than it would have been
+    expect(await askedIn(1)).toBe(1);
+    expect(await askedIn(14)).toBe(0);
+    instead = tooMany();
+    expect(await askedIn(1)).toBe(1);
+    instead = null;
+    expect(await askedIn(15)).toBe(1);
+    instead = tooMany(100);
+    await own.refresh();
+    instead = null;
+    await own.refresh(); // somebody has asked for it
+    expect(await askedIn(15)).toBe(1);
   });
 
   it.each([401, 403])('after a %d nobody asks on: it is up to the account now', async (status) => {
@@ -150,6 +192,36 @@ describe('while something is under way', () => {
     list = [row('2', 'working'), row('1', 'working')];
     await own.refresh();
     expect(await askedIn(15)).toBe(3);
+  });
+
+  it('every 5 s after something was sent also if there has been no list before', async () => {
+    instead = () => json(500, { error: 'server' });
+    await own.refresh();
+    expect(await askedIn(60)).toBe(0);
+    instead = null;
+    list = [row('1', 'working')];
+    await own.refresh(true);
+    expect(await askedIn(119)).toBe(23);
+    await after(6);
+    expect(await askedIn(60)).toBe(4);
+  });
+
+  it('what was sent is under way until a list has it, however many fail', async () => {
+    list = [row('1', 'done')];
+    await own.refresh();
+    let answer!: (r: Response) => void;
+    instead = () => new Promise((r) => { answer = r; });
+    void own.refresh();
+    void own.refresh(true); // the one on its way was read before
+    instead = () => json(500, { error: 'server' });
+    answer(json(200, { uploads: list }));
+    await after(0);
+    expect(own.failed()).toMatchObject({ status: 500 });
+    expect(await askedIn(60)).toBe(12);
+    instead = null;
+    list = [row('2', 'question'), row('1', 'done')];
+    await after(5);
+    expect(await askedIn(60)).toBe(0);
   });
 
   it('not while the tab is hidden, and at once when it is back', async () => {

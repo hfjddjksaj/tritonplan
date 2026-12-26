@@ -334,11 +334,16 @@ describe('who taught it', () => {
     press('Enter');
     expect(draft.instructors).toEqual(FOUR);
     expect(said(who())).toBe('Up to 4 instructors.');
+    expect(who().getAttribute('aria-invalid')).toBe('true');
     type(who(), '');
     await pause(1);
     click('Marcus Oyelaran');
     expect(draft.instructors).toEqual(FOUR);
     expect(said(who())).toBe('Up to 4 instructors.');
+    expect(who().getAttribute('aria-invalid')).toBeNull(); // nothing is wrong with the four
+    type(course(), 'MATH 20C');
+    expect(said(who())).toBe('Up to 4 instructors.');
+    type(course(), 'MATH 20D');
     click('Remove Leo Porter');
     expect(said(who())).toBe('');
     expect(document.activeElement).toBe(button('Remove Ines Caldera'));

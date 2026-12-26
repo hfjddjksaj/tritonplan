@@ -1,14 +1,11 @@
 /** The files of the upload form: choosing or dropping them, and for slides the title each will have. */
 import { useId, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { useFocusNext } from '../../hooks/useFocusNext';
-import { fileSize } from '../../lib/gallery/copy';
+import { fileSize, firstOf } from '../../lib/gallery/copy';
 import { ACCEPT, checkFile, titleFromName } from '../../lib/gallery/file-check';
 import { X } from '../icons';
 import { Upload } from './icons';
 import { useDesk } from './session';
-
-/** So many of the files that were not taken are named. */
-const NAMED = 3;
 
 const isSame = (a: File, b: File) => a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;
 
@@ -33,7 +30,7 @@ export function FilesField({ phone, problem, titleProblems }: {
     if (!many && files.length > 1) return setRefused(['A syllabus is one file. Slides go under Slides, above.']);
     const good = files.filter((f) => checkFile(f) === null);
     const bad = files.flatMap((f) => { const why = checkFile(f); return why === null ? [] : [`${f.name}: ${why}`]; });
-    setRefused(bad.length > NAMED + 1 ? [...bad.slice(0, NAMED), `And ${bad.length - NAMED} more files.`] : bad);
+    setRefused(firstOf(bad));
     if (!good.length) return;
     if (!many) return setForm({ ...form, syllabus: good[0]! });
     const more = good.filter((f, i) => ![...slides.map((s) => s.file), ...good.slice(0, i)].some((other) => isSame(f, other)));

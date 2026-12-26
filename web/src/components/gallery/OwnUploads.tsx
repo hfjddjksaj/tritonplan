@@ -1,16 +1,40 @@
 /** What became of the files one has added: first those still on their way, then the last 30 days, the newest on top. */
-import { useRef, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { quarterLabel, type GalleryKind } from '@triton/shared';
 import { useFocusNext } from '../../hooks/useFocusNext';
-import { fileName, uploadLine } from '../../lib/gallery/copy';
+import { fileName, firstOf, uploadLine } from '../../lib/gallery/copy';
 import { GalleryLink } from '../../lib/gallery/nav';
 import type { OwnUpload } from '../../lib/gallery/own-uploads';
 import type { QueueItem } from '../../lib/gallery/upload-queue';
-import { Message } from '../Field';
 import { Check, Clock, Eye, WarnCircle } from '../icons';
 import { Away } from './Home';
 import { Minus, Page, Slide } from './icons';
 import { useDesk } from './session';
+
+/** What has changed in the list since it was last told, for those who do not see it. How far a file has got is not. */
+function News({ items, rows }: { items: readonly QueueItem[]; rows: readonly OwnUpload[] | null }) {
+  /** What was so before, by the key of an upload and by the id it has with the server. */
+  const before = useRef(new Map<string, string>());
+  const [news, setNews] = useState({ n: 0, lines: [] as string[] });
+  const say = (lines: string[]) => { if (lines.length) setNews(({ n }) => ({ n: n + 1, lines: firstOf(lines) })); };
+  const isNew = (key: string, state: string) => {
+    const was = before.current.get(key);
+    before.current.set(key, state);
+    return was !== undefined && was !== state;
+  };
+  const lineOf = (file: Pick<OwnUpload, 'kind' | 'title' | 'course'>, line: string) => `${fileName(file)}, ${file.course}: ${line}`;
+  useEffect(() => {
+    say(items.flatMap(({ key, id, state, problem, placement }) => {
+      if (id !== null) before.current.set(id, 'working');
+      return isNew(key, state) && state === 'stopped' ? [lineOf(placement, problem!)] : [];
+    }));
+  }, [items]);
+  useEffect(() => {
+    say((rows ?? []).flatMap((r) => (isNew(r.id, r.status) && MARKS[r.status] ? [lineOf(r, uploadLine(r))] : [])));
+  }, [rows]);
+  // Always there: what comes together with its words is not read out. The same words once more are new ones.
+  return <div className="sr-only" role="status">{news.lines.map((line, i) => <p key={`${news.n} ${i}`}>{line}</p>)}</div>;
+}
 
 /** `onAnswer`: they want to answer the question about this file. */
 export function OwnUploads({ onAnswer }: { onAnswer: (upload: OwnUpload) => void }): JSX.Element {
@@ -30,7 +54,8 @@ export function OwnUploads({ onAnswer }: { onAnswer: (upload: OwnUpload) => void
 
   return (
     <>
-      {thanks && <Message tone="notice">{thanks}</Message>}
+      <News items={items} rows={rows} />
+      {thanks && <p className="msg msg--notice">{thanks}</p>} {/* no `Message`: News has read it out */}
       <ul ref={list} className="gal-list gal-ups" tabIndex={-1}>
         {items.map((item, i) => (
           <Row key={item.key} {...item.placement}>

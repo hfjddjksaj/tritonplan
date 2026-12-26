@@ -43,10 +43,12 @@ export function UploadPage({ at, phone }: { at: 'upload' | 'uploads'; phone: boo
     if (isShut(failed)) void expired();
   }, [failed]);
 
-  // The browser opens a file that is dropped anywhere on a page, in the place of the page.
+  // The browser opens a file or a link that is dropped anywhere on a page, in the place of the page.
   useEffect(() => {
     const keep = (e: DragEvent) => {
-      if (e.defaultPrevented || !e.dataTransfer?.types.includes('Files')) return;
+      if (e.defaultPrevented || !e.dataTransfer) return;
+      // Links and words can go into a text box.
+      if (!e.dataTransfer.types.includes('Files') && (e.target as Element).closest?.('input, textarea')) return;
       e.preventDefault();
       e.dataTransfer.dropEffect = 'none';
     };

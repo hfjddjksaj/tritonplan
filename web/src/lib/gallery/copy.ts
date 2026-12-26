@@ -21,6 +21,11 @@ export const FILE_GONE = 'This file is no longer in the gallery.';
 export const tooManyPages = (minutes: number): string =>
   `You've opened a lot of pages this hour. Try again in ${minutes} ${pluralize(minutes, 'minute')}.`;
 
+/** So many files have a line of their own when there is something to say of several at once. */
+const NAMED = 3;
+export const firstOf = (lines: string[]): string[] =>
+  lines.length > NAMED + 1 ? [...lines.slice(0, NAMED), `And ${lines.length - NAMED} more files.`] : lines;
+
 /** What a file is called. Slides always have a title. */
 export const fileName = ({ kind, title }: Pick<Place, 'kind' | 'title'>): string => title ?? (kind === 'slides' ? 'Slides' : 'Syllabus');
 /** Under its name: 'MATH 20D, Winter 2027, Dana Whitfield'. */

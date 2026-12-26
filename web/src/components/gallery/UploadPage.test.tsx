@@ -274,10 +274,24 @@ describe('files that are dragged', () => {
       expect(e.dataTransfer.dropEffect).toBe('none');
     }
     expect(picked()).toEqual([]);
-    expect((await drag('dragover', field('Course'), [], ['text/plain'])).defaultPrevented).toBe(false); // words are for a field
     act(() => { window.history.pushState(null, '', '/gallery'); window.dispatchEvent(new PopStateEvent('popstate')); });
     await settle();
     expect((await drag('drop', document.body, DECKS)).defaultPrevented).toBe(false);
+  });
+});
+
+describe('links and words that are dragged', () => {
+  it.each([['a link', ['text/uri-list', 'text/plain']], ['words', ['text/plain']]])('%s: for a text box, and beside one they do not take the page away', async (_what, types) => {
+    await open();
+    for (const type of ['dragover', 'drop'] as const) {
+      expect((await drag(type, field('Course'), [], types)).defaultPrevented).toBe(false);
+      for (const beside of [container.querySelector('.gal-drop')!, container.querySelector('h1')!, go()]) {
+        const e = await drag(type, beside, [], types);
+        expect(e.defaultPrevented).toBe(true);
+        expect(e.dataTransfer.dropEffect).toBe('none');
+      }
+    }
+    expect(container.querySelector('.gal-drop')!.hasAttribute('data-over')).toBe(false);
   });
 });
 
@@ -660,6 +674,22 @@ describe('what is filled in', () => {
     });
   });
 
+  it('that a fifth name is too many is no problem of the other four, and is not said any more after the upload', async () => {
+    srv.known['CSE-12'] = ['Dana Whitfield', 'Leo Porter', 'Ines Caldera', 'Theo Lindqvist', 'Lea Brandt'];
+    await open();
+    await fill('CSE 12');
+    await type(field('Instructor'), '');
+    await act(async () => { await new Promise((r) => { setTimeout(r, 450); }); });
+    for (const name of srv.known['CSE-12']!) await click(name);
+    expect(said(field('Instructor'))).toBe('Up to 4 instructors.');
+    await send();
+    expect(document.activeElement!.textContent).toBe('choose a file'); // that is what is missing
+    await chosen(file('syllabus.pdf'));
+    await send();
+    expect(srv.sent).toMatchObject([{ instructors: ['Dana Whitfield', 'Leo Porter', 'Ines Caldera', 'Theo Lindqvist'] }]);
+    expect(said(field('Instructor'))).toBe('');
+  });
+
   it('counts as half done from the first letter or file, and holds nobody up', async () => {
     await open();
     expect(desk.halfDone).toBe(false);
@@ -725,6 +755,24 @@ describe('leaving the account', () => {
     await click('Sign out');
     expect(srv.calls.at(-1)).toBe('POST /api/auth/logout');
     expect(assign.mock.calls).toEqual([['/gallery']]);
+    expect(held).toBe(false);
+    nothingLeft();
+  });
+
+  it('deleting it leaves nothing of it either, and is not held up', async () => {
+    await sending();
+    await click('Account');
+    await click('Delete account…');
+    await type(document.body.querySelector<HTMLInputElement>('input[name="confirmEmail"]')!, SAM.email);
+    let held: boolean | null = null;
+    assign.mockImplementation(() => { held = holdsUp(); });
+    srv.instead['DELETE /api/account'] = () => json(500, { error: 'server' });
+    await click('Delete account');
+    expect(holdsUp()).toBe(true); // it is still there, and so is all that is theirs
+    expect(whole.queue.items()).toHaveLength(1);
+    delete srv.instead['DELETE /api/account'];
+    await click('Delete account');
+    expect(assign.mock.calls).toEqual([['/']]);
     expect(held).toBe(false);
     nothingLeft();
   });

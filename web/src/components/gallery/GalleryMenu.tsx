@@ -4,6 +4,7 @@ import type { Me } from '../../lib/cloud/api';
 import { isPlainClick, OpenRoute } from '../../lib/gallery/nav';
 import { signOut } from '../../lib/leave';
 import { parseRoute, routePath, type GalleryRoute } from '../../lib/gallery/routes';
+import { isUnsent } from '../../lib/gallery/upload-queue';
 import { nav } from '../../lib/nav';
 import { pluralize } from '../../lib/format';
 import { AccountMenuFrame } from '../AccountMenuFrame';
@@ -43,6 +44,7 @@ export function GalleryMenu({ me, flush }: { me: Me; flush: () => Promise<void> 
       gallery
       onFlash={(text) => say(text, true)}
       onSignOut={(show) => (queue.busy() ? show('leaving') : leave())}
+      onDeleted={clear}
       rows={(choose, show) => (
         <>
           {access && (
@@ -81,7 +83,7 @@ export function GalleryMenu({ me, flush }: { me: Me; flush: () => Promise<void> 
 /** Signing out stops what has not been uploaded yet, and nobody can go on with it. */
 function LeavingDialog({ onLeave, onClose }: { onLeave: () => void; onClose: () => void }) {
   const { queue } = useDesk();
-  const n = useSyncExternalStore(queue.subscribe, queue.items).filter((item) => item.state !== 'stopped' || item.again).length;
+  const n = useSyncExternalStore(queue.subscribe, queue.items).filter(isUnsent).length;
   return (
     <Dialog
       label="Sign out now?"

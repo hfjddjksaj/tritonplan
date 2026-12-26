@@ -212,6 +212,78 @@ describe('what is still on its way', () => {
   });
 });
 
+describe('for those who do not see it', () => {
+  const region = () => container.querySelector('.sr-only[role="status"]')!;
+  const told = () => [...region().querySelectorAll('p')].map((p) => p.textContent);
+  const now = (...uploads: typeof srv.uploads) => {
+    srv.uploads = uploads;
+    return act(() => desk.own.refresh());
+  };
+
+  it('one line says what has become of a file, and not what was so before or how far one has got', async () => {
+    srv.uploads = [upload('1', 'working'), upload('2', 'question'), upload('3', 'done'), upload('4', 'failed', { reason: 'locked' })];
+    await open('/gallery/upload');
+    const line = region();
+    expect(told()).toEqual([]);
+    await now(upload('5', 'working'), ...srv.uploads);
+    await add('A');
+    await settle();
+    await Put.all[0]!.progress(500);
+    expect(told()).toEqual([]);
+    await now(upload('5', 'dormant' as 'working'), upload('1', 'question', { course: 'MATH 20C' }), ...srv.uploads.slice(2));
+    expect(told()).toEqual(['Lecture 1, MATH 20C: We have a question about this one']);
+    const said = region().firstElementChild;
+    await now(...srv.uploads);
+    await Put.all[0]!.progress(700);
+    expect(region().firstElementChild).toBe(said); // nothing new: nothing is read out again
+    await now(upload('5', 'refused', { reason: 'exam' }), upload('1', 'working'), ...srv.uploads.slice(2));
+    expect(told()).toEqual(["Lecture 5, MATH 20D: Not added. Exams, quizzes, homework and answers can't go in the gallery."]);
+    expect(region()).toBe(line); // or it would not be read out
+  });
+
+  it('a file that got in is said once: the thanks are for the eye', async () => {
+    srv.uploads = [upload('1', 'working')];
+    await open();
+    await now(upload('1', 'done'));
+    expect(told()).toEqual(['Lecture 1, MATH 20D: In the gallery']);
+    expect(container.querySelector('.msg--notice')!.closest('[role]')).toBeNull();
+  });
+
+  it('an upload that stops is said each time it does, but not that one goes on with it', async () => {
+    await open();
+    await add('A');
+    await settle();
+    await Put.all[0]!.answer(507, { error: 'full' });
+    const line = ["A, MATH 20D: The gallery can't take more files right now. Try again later."];
+    expect(told()).toEqual(line);
+    const first = region().firstElementChild;
+    await click('Try again to upload A');
+    expect(region().firstElementChild).toBe(first);
+    await Put.all[1]!.answer(507, { error: 'full' });
+    expect(told()).toEqual(line);
+    expect(region().firstElementChild).not.toBe(first);
+  });
+
+  it('what becomes of a file at once after it has arrived is said too', async () => {
+    await open();
+    await add('A');
+    await settle();
+    srv.uploads = [upload('up-1', 'failed', { title: 'A', reason: 'locked' })];
+    await Put.all[0]!.answer(200);
+    expect(told()).toEqual(['A, MATH 20D: This file needs a password. Upload a copy without one.']);
+  });
+
+  it('many at once are not all read out', async () => {
+    const many = (n: number, status: 'working' | 'done') => Array.from({ length: n }, (_, i) => upload(`${i}`, status));
+    srv.uploads = many(50, 'working');
+    await open();
+    await now(...many(50, 'done'));
+    expect(told()).toEqual([
+      'Lecture 0, MATH 20D: In the gallery', 'Lecture 1, MATH 20D: In the gallery', 'Lecture 2, MATH 20D: In the gallery', 'And 47 more files.',
+    ]);
+  });
+});
+
 describe('where it stands', () => {
   it('beside the form, whichever of the two addresses it is', async () => {
     srv.uploads = [upload('1', 'done')];

@@ -23,6 +23,7 @@ export function AccountMenuFrame<D extends string = never>({
   gallery,
   onFlash,
   onSignOut,
+  onDeleted,
   onOpen,
   rows,
   children,
@@ -33,6 +34,8 @@ export function AccountMenuFrame<D extends string = never>({
   onFlash: (msg: string) => void;
   /** Signs out and leaves the page. `show` opens one of the menu's own dialogs, to ask something first. */
   onSignOut: (show: (d: D) => void) => void;
+  /** The account is gone, and the page is about to be left. */
+  onDeleted?: () => void;
   onOpen?: () => void;
   /** The menu's own rows, between the head and the account's. `show(d)` is the click that opens the dialog `d`. */
   rows: (choose: Choose, show: (d: D) => () => void) => ReactNode;
@@ -130,7 +133,7 @@ export function AccountMenuFrame<D extends string = never>({
       </div>
       {dialog.account === 'password' && <ChangePasswordDialog onClose={close} onFlash={onFlash} />}
       {children?.(dialog.own, close)}
-      {dialog.account === 'delete' && <DeleteAccountDialog me={me} gallery={gallery} onClose={close} />}
+      {dialog.account === 'delete' && <DeleteAccountDialog me={me} gallery={gallery} onDeleted={onDeleted} onClose={close} />}
     </>
   );
 }

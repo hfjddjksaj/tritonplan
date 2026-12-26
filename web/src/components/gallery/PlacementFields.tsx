@@ -94,9 +94,10 @@ function Instructors({ draft, problem, taught, onChange }: {
   const box = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const { instructors: names, typing } = draft;
-  /** What was wrong with the last name that was to be entered. */
-  const [refused, setRefused] = useState<string | null>(null);
-  const wrong = refused ?? problem;
+  /** What was wrong with the last name that was to be entered, for as long as the names are those it was to join. */
+  const [refused, setRefused] = useState<{ why: string; typed: boolean; names: string[] } | null>(null);
+  const no = refused?.names === names ? refused : null;
+  const wrong = no?.why ?? problem;
 
   const isDown = (name: string) => names.some((n) => instructorKey(n) === instructorKey(name));
   const offers = taught.filter((name) => !isDown(name));
@@ -125,7 +126,7 @@ function Instructors({ draft, problem, taught, onChange }: {
   function enter(name: string, typed: boolean): boolean {
     const more = withName(names, name);
     setHeld(null);
-    setRefused('problem' in more ? more.problem : null);
+    setRefused('problem' in more ? { why: more.problem, typed, names } : null);
     if ('problem' in more) return false;
     onChange({ ...draft, instructors: more.names, typing: typed ? '' : typing });
     setOpen(false);
@@ -202,7 +203,7 @@ function Instructors({ draft, problem, taught, onChange }: {
           aria-controls={listed ? `${id}l` : undefined}
           aria-autocomplete="list"
           aria-activedescendant={at < 0 ? undefined : optionId(at)}
-          aria-invalid={wrong ? true : undefined}
+          aria-invalid={problem || no?.typed ? true : undefined} // one that was offered is not in here
           aria-describedby={wrong && `${id}p`}
           autoComplete="off"
           autoCapitalize="words"
