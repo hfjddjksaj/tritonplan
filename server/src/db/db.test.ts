@@ -69,7 +69,7 @@ test('accounts and plans from before the gallery schema survive it', () => {
   }
 });
 
-test('a gallery file from before page sizes comes through, with none', () => {
+test('a gallery file from before page sizes comes through, with none and never shown', () => {
   const dir = mkdtempSync(join(tmpdir(), 'tp-db-'));
   let db: Db | undefined;
   try {
@@ -84,7 +84,7 @@ test('a gallery file from before page sizes comes through, with none', () => {
     before.close();
 
     db = openDb(path);
-    expect(db.prepare('SELECT * FROM gallery_files').all()).toEqual([{ ...row, sizes: null }]);
+    expect(db.prepare('SELECT * FROM gallery_files').all()).toEqual([{ ...row, sizes: null, shown_at: null }]);
   } finally {
     db?.close();
     rmSync(dir, { recursive: true, force: true });

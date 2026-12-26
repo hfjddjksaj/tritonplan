@@ -151,6 +151,46 @@ async function versions() {
   return { ...all, other, ids, last: ids[2] };
 }
 
+describe('an old link to a file merged away', () => {
+  const longer = `${TEXT} ${words(1000, 1060)}`;
+  /** Whom each id answers: the id it gives, or the status. */
+  const opens = async (s: ReturnType<typeof setup>, id: string, who: Who) => {
+    const res = await s.get(`/files/${id}`, who);
+    return res.status === 200 ? ((await res.json()) as { id: string }).id : res.status;
+  };
+
+  test('leads on when the file was in the gallery', async () => {
+    const s = setup();
+    const old = await s.upload(TEXT);
+    const better = await s.upload(longer);
+    expect(s.row(old)).toMatchObject({ state: 'merged', merged_into: better });
+    expect(await opens(s, old, s.reader)).toBe(better);
+  });
+
+  test('leads on when the file was hidden in between', async () => {
+    const s = setup();
+    const old = await s.upload(TEXT);
+    await s.acted(old, 'hide');
+    await s.acted(old, 'restore');
+    const better = await s.upload(longer);
+    expect(s.row(old)).toMatchObject({ state: 'merged', merged_into: better });
+    expect(await opens(s, old, s.reader)).toBe(better);
+  });
+
+  test.each([
+    ['on arrival', TEXT],
+    ['after its conversion', NEARLY],
+  ])('tells only the owner of a copy merged %s, which was never shown', async (_when, text) => {
+    const s = setup();
+    const other = s.signIn('other@ucsd.edu');
+    const there = await s.upload(text === TEXT ? TEXT : longer);
+    const copy = await s.upload(text, {}, { who: other });
+    expect(s.row(copy)).toMatchObject({ state: 'merged', merged_into: there, shown_at: null });
+    for (const who of [other, s.reader]) expect(await answer(s.get(`/files/${copy}`, who))).toEqual(NOT_FOUND);
+    expect(await opens(s, copy, s.owner)).toBe(there);
+  });
+});
+
 describe('a report', () => {
   test.each(['instructor', 'wrong', 'exam', 'other'])('for the reason "%s" is taken from anyone, tells the owner and leaves the file as it is', async (reason) => {
     const { deps, upload, report, row, get, reader, onDisk, all } = setup();

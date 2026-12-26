@@ -84,5 +84,7 @@ CREATE TABLE gallery_reports (id TEXT PRIMARY KEY,
 CREATE TABLE gallery_banned (who_sha256 TEXT PRIMARY KEY, created_at TEXT NOT NULL); -- sha256 of 'email:<normalized>' or 'google:<sub>'
 `,
   // [[width, height], …], one pair per page, so that the reader can leave room for a page before it has come.
-  `ALTER TABLE gallery_files ADD COLUMN sizes TEXT;`,
+  // shown_at: when a file first got into the gallery, so only a link somebody could have kept leads on after a merge.
+  `ALTER TABLE gallery_files ADD COLUMN sizes TEXT;
+ALTER TABLE gallery_files ADD COLUMN shown_at TEXT;`,
 ];

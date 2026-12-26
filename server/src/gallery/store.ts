@@ -22,6 +22,8 @@ export interface FileRow {
   pages: number | null;
   /** JSON [[width, height], …], one pair per page. */
   sizes: string | null;
+  /** When it first got into the gallery; `setState` writes it, once. Not sent to anybody. */
+  shown_at: string | null;
   doc_modified_at: string | null;
   uploader_id: string | null;
   created_at: string;
@@ -107,12 +109,15 @@ export function setState(
   now: Date,
 ): boolean {
   const columns = SETTABLE.filter((column) => set[column] !== undefined);
+  const at = now.toISOString();
+  // Here, so that no caller can forget it.
+  const first = to === 'shown' ? [at] : [];
   const res = db
     .prepare(
-      `UPDATE gallery_files SET state = ?, updated_at = ?${columns.map((c) => `, ${c} = ?`).join('')}
+      `UPDATE gallery_files SET state = ?, updated_at = ?${first.length ? ', shown_at = COALESCE(shown_at, ?)' : ''}${columns.map((c) => `, ${c} = ?`).join('')}
        WHERE id = ? AND state IN (${from.map(() => '?').join(', ')})`,
     )
-    .run(to, now.toISOString(), ...columns.map((c) => set[c]!), id, ...from);
+    .run(to, at, ...first, ...columns.map((c) => set[c]!), id, ...from);
   return res.changes > 0;
 }
 

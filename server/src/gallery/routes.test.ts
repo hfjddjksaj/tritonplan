@@ -44,9 +44,16 @@ function setup({ enabled = true } = {}) {
     }
     return id;
   };
+  /** A file that was shown until a better copy took its place, and its pages with it. */
+  const mergedAway = () => {
+    const id = add();
+    setState(deps.db, id, ['shown'], 'merged', {}, now);
+    rmSync(files.pagesDir(id), { recursive: true });
+    return id;
+  };
   const get = (path: string, who?: { cookie: string }, ip?: string) =>
     app.request(`/api/gallery${path}`, { headers: { ...(who && { Cookie: who.cookie }), ...(ip && { 'X-Real-IP': ip }) } });
-  return { deps, app, files, add, get, uploader, owner, gmail, ucsd };
+  return { deps, app, files, add, mergedAway, get, uploader, owner, gmail, ucsd };
 }
 
 const answer = async (res: Response) => [res.status, await res.json()];
@@ -164,10 +171,20 @@ describe('opening a file', () => {
     expect(await (await get(`/files/${id}`, ucsd)).json()).toMatchObject({ sizes: [[1700, 2200], [2000, 1125]] });
   });
 
+  test('only the file asked for must have been in the gallery, not those it went through', async () => {
+    const { deps, add, mergedAway, get, ucsd } = setup();
+    const [a, b, c] = [mergedAway(), add('merged', null), add()];
+    const into = deps.db.prepare('UPDATE gallery_files SET merged_into = ? WHERE id = ?');
+    into.run(b, a);
+    into.run(c, b);
+    expect(await (await get(`/files/${a}`, ucsd)).json()).toMatchObject({ id: c });
+    expect(await answer(await get(`/files/${b}`, ucsd))).toEqual([404, { error: 'not_found' }]);
+  });
+
   test('a file merged away answers with the one that stands, however many merges ago', async () => {
-    const { deps, add, get, owner, ucsd } = setup();
+    const { deps, add, mergedAway, get, owner, ucsd } = setup();
     const c = add();
-    const [a, b] = [add('merged', null), add('merged', null)];
+    const [a, b] = [mergedAway(), mergedAway()];
     const into = deps.db.prepare('UPDATE gallery_files SET merged_into = ? WHERE id = ?');
     into.run(b, a);
     into.run(c, b);

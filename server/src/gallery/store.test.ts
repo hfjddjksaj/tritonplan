@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import type { GalleryPlacement } from '@triton/shared';
 import { createUser } from '../auth/users';
 import { testDeps } from '../test-helpers';
-import { addInstructors, getFile, insertFile, listCourse, listCourses, setPlacement, setState } from './store';
+import { addInstructors, getFile, insertFile, listCourse, listCourses, setPlacement, setState, type GalleryState } from './store';
 
 const at = (day: string) => new Date(`${day}T12:00:00.000Z`);
 
@@ -33,11 +33,26 @@ describe('a file row', () => {
     expect(getFile(db, id)).toEqual({
       id, kind: 'slides', course: 'MATH 20D', quarter: 'WI26', title: 'Lecture 1',
       state: 'uploading', reason: null, question: null, confirmed: 0, merged_into: null,
-      ext: 'pptx', bytes: 99, pages: null, sizes: null, doc_modified_at: null, uploader_id: uploaderId,
+      ext: 'pptx', bytes: 99, pages: null, sizes: null, shown_at: null, doc_modified_at: null, uploader_id: uploaderId,
       created_at: '2026-01-15T12:00:00.000Z', updated_at: '2026-01-15T12:00:00.000Z',
       instructors: [{ key: 'zed young', name: 'Zed Young' }, { key: 'jane doe', name: 'Jane Q Doe' }],
     });
     expect(getFile(db, 'nothing')).toBeNull();
+  });
+
+  test('keeps when it first got into the gallery, whatever happens to it later', () => {
+    const { db, uploaderId } = setup();
+    const labels = { course: 'MATH 20D', quarter: 'WI26', kind: 'syllabus' as const, instructors: ['Jane Doe'], title: null };
+    const id = insertFile(db, { ...labels, ext: 'pdf', bytes: 10, uploaderId }, at('2026-01-15'));
+    const moveTo = (from: GalleryState, to: GalleryState, day: number) =>
+      expect(setState(db, id, [from], to, {}, new Date(`2026-02-0${day}T00:00:00.000Z`))).toBe(true);
+    moveTo('uploading', 'checking', 1);
+    expect(getFile(db, id)!.shown_at).toBeNull();
+    moveTo('checking', 'shown', 2);
+    moveTo('shown', 'hidden', 3);
+    moveTo('hidden', 'shown', 4);
+    moveTo('shown', 'merged', 5);
+    expect(getFile(db, id)!.shown_at).toBe('2026-02-02T00:00:00.000Z');
   });
 
   test('one person named twice is filed once', () => {
