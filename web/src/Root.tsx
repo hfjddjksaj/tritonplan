@@ -3,9 +3,10 @@
  * state have loaded, so a signed-out visitor never sees it and an extension
  * push waits in the bridge hub until usePlan subscribes. Emailed links
  * (/reset, /verify) are handled first: they work signed out. So does a shared
- * plan (/s/<code>), which is nobody's account and never loads one to show.
+ * plan (/s/<code>), which is nobody's account and never loads one to show. The
+ * gallery (/gallery…) is an app of its own and asks for its account itself.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import App from './App';
 import { AuthCard } from './components/auth/AuthCard';
 import { AUTH_NOTICES } from './components/auth/copy';
@@ -17,7 +18,7 @@ import { ResetPasswordScreen } from './components/auth/ResetPasswordScreen';
 import { VerifyScreen } from './components/auth/VerifyScreen';
 import { SharedPlanPage } from './components/share/SharedPlanPage';
 import { NoSkin } from './components/skins/SkinProvider';
-import { fetchMe, fetchState, UnauthorizedError, type Me } from './lib/cloud/api';
+import { fetchMe, fetchState, UnauthorizedError, type Account, type Me } from './lib/cloud/api';
 import { nav } from './lib/nav';
 import {
   clearPendingShare,
@@ -34,15 +35,23 @@ import { loadPendingMigration, type MigrationPayload } from './lib/migration';
 import { ACCOUNT_CHANGED_KEY } from './lib/shared-save';
 import { dropRetiredState } from './lib/storage';
 
+/** Nothing yet: who this is, or the code for the page, is on its way. */
+const LOADING = <main className="auth" aria-busy="true" />;
+
+const GalleryApp = lazy(() => import('./components/gallery/GalleryApp'));
+
 type Entry =
   | { kind: 'reset'; token: string }
   | { kind: 'verify'; token: string }
   | { kind: 'migrate' }
   | { kind: 'shared'; code: string }
-  | { kind: 'planner'; notice?: string; hasAuthParam: boolean };
+  /** `gallery`: at an address of the gallery's, which is the planner's when there is no gallery. */
+  | { kind: 'planner'; notice?: string; hasAuthParam: boolean; gallery: boolean };
 
 /** A shared plan's path. Its code is not checked here: a mistyped one gets the server's 404, and with it the expired page. */
 const SHARE_PATH = /^\/s\/([^/]+)\/?$/;
+/** The gallery's addresses. Which page each one is, it knows itself. */
+const GALLERY_PATH = /^\/gallery(\/|$)/;
 
 /** What this page load is for. Pure — StrictMode calls it twice — so the address bar is cleaned in an effect. */
 function readEntry(): Entry {
@@ -63,6 +72,7 @@ function readEntry(): Entry {
     kind: 'planner',
     notice: auth === null ? undefined : AUTH_NOTICES.get(auth),
     hasAuthParam: auth !== null,
+    gallery: GALLERY_PATH.test(pathname),
   };
 }
 
@@ -70,6 +80,8 @@ export default function Root() {
   const [entry] = useState(readEntry);
   const [received, setReceived] = useState(false);
   const onReceived = useCallback(() => setReceived(true), []);
+  // Who this is, asked by the gallery to find that there is none.
+  const [closed, setClosed] = useState<Account>();
 
   useEffect(() => dropRetiredState(), []);
 
@@ -107,7 +119,21 @@ export default function Root() {
       </NoSkin>
     );
   }
-  return <SignInGate notice={entry.kind === 'planner' ? entry.notice : undefined} />;
+  if (entry.kind === 'planner' && entry.gallery && !closed) {
+    return (
+      <ErrorBoundary>
+        <Suspense fallback={LOADING}>
+          <GalleryApp
+            onClosed={(account) => {
+              window.history.replaceState(null, '', '/');
+              setClosed(account);
+            }}
+          />
+        </Suspense>
+      </ErrorBoundary>
+    );
+  }
+  return <SignInGate notice={entry.kind === 'planner' ? entry.notice : undefined} account={closed} />;
 }
 
 type Screen =
@@ -148,7 +174,8 @@ async function loadAccount(whoIsThis: () => Promise<Me | null>): Promise<Loaded>
   }
 }
 
-function SignInGate({ notice }: { notice?: string }) {
+/** `account`: read just now, so the first load does not ask for it again. */
+function SignInGate({ notice, account }: { notice?: string; account?: Account }) {
   const [screen, setScreen] = useState<Screen>({ kind: 'loading' });
   // The ?auth= notice explains this page load only; a later sign-out must not repeat it.
   const [pageNotice, setPageNotice] = useState(notice);
@@ -163,10 +190,12 @@ function SignInGate({ notice }: { notice?: string }) {
   // When the planner last got the server's state (boot or refresh), for REFRESH_MIN_GAP_MS.
   const lastFresh = useRef(0);
 
+  const known = useRef(account);
   const whoIsThis = useCallback(async () => {
-    const account = await fetchMe();
-    setGallery(account.gallery);
-    return account.me;
+    const { me, gallery } = known.current ?? (await fetchMe());
+    known.current = undefined;
+    setGallery(gallery);
+    return me;
   }, []);
 
   const show = useCallback((next: Screen) => {
@@ -346,7 +375,7 @@ function SignInGate({ notice }: { notice?: string }) {
 
   switch (screen.kind) {
     case 'loading':
-      return <main className="auth" aria-busy="true" />;
+      return LOADING;
     case 'offline':
       return (
         <AuthCard heading="Can't reach TritonPlan right now.">

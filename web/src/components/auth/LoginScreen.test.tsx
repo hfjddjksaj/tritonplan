@@ -77,6 +77,22 @@ describe('LoginScreen', () => {
     expect(navSpy).toHaveBeenCalledWith('/migrate');
   });
 
+  it('a page that can follow a sign-in itself is told instead, and stays', async () => {
+    answers['/api/auth/login'] = () => json(200, { ok: true });
+    const onSignedIn = vi.fn();
+    await render({ onSignedIn });
+    await signIn();
+    expect(onSignedIn).toHaveBeenCalledTimes(1);
+    expect(navSpy).not.toHaveBeenCalled();
+    // Nothing to press meanwhile: closing the card is the page's business.
+    expect(container.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true);
+    answers['/api/auth/login'] = () => json(401, { error: 'x' });
+    onSignedIn.mockClear();
+    await act(async () => root.render(<LoginScreen key="2" returnTo="/" onSignedIn={onSignedIn} />));
+    await signIn();
+    expect(onSignedIn).not.toHaveBeenCalled();
+  });
+
   it('a returnTo that would leave the site falls back to /', async () => {
     answers['/api/auth/login'] = () => json(200, { ok: true });
     await render({ returnTo: '//evil.com' });

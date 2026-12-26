@@ -110,6 +110,24 @@ for (const stack of ['Inter-Regular', 'Inter-SemiBold']) {
   else if ((await stat(pbf)).size === 0) fail(`${stack}/0-255.pbf is empty`);
 }
 
+/* ---- 6. The gallery is not in the planner's first load ------------------ */
+// The gallery is a lazy chunk. An import that brings a part of it into the entry, or its stylesheet into the planner's,
+// changes nothing one could see, except that everybody waits longer for the planner.
+const page = await readFile(join(DIST, 'index.html'), 'utf8');
+for (const [ext, marks] of [
+  ['js', ['/api/gallery', 'GET /api/prefs']],
+  ['css', ['.gal-']],
+]) {
+  const entry = [...page.matchAll(/(?:src|href)="\/(assets\/[^"]+)"/g)].map((m) => m[1]).filter((f) => f.endsWith(`.${ext}`));
+  if (!entry.length) fail(`index.html loads no .${ext} file, so what is in the planner's first load cannot be checked`);
+  for (const f of entry) {
+    const src = await readFile(join(DIST, f), 'utf8');
+    for (const mark of marks) {
+      if (src.includes(mark)) fail(`${f} is in the planner's first load and contains "${mark}", which belongs to the gallery's chunk`);
+    }
+  }
+}
+
 if (problems.length) {
   console.error('\nverify-build FAILED:');
   for (const p of problems) console.error('  • ' + p);

@@ -1,0 +1,676 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, StrictMode } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import type { UserPrefs } from '@triton/shared';
+import type { Account, Me } from '../../lib/cloud/api';
+import { go } from '../../lib/gallery/nav';
+import { resetAnswersForTests, useAnswer } from '../../lib/gallery/answers';
+import { nav } from '../../lib/nav';
+import { savePendingMigration, loadPendingMigration, type MigrationPayload } from '../../lib/migration';
+import { LOCAL_PREFS_KEY, readLocalPrefs, resetLocalAppearanceForTests, seedOf, SKIN_SEED_KEY } from '../../lib/skins/local';
+import { menuPick, menuSelects } from '../../test/menu-select';
+import { useSkin, type SkinState } from '../skins/SkinProvider';
+import GalleryApp from './GalleryApp';
+import { useSession, type Session } from './session';
+
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+// The planner stays out of the gallery's own code: what saves plans, and the page it saves them from.
+vi.mock('../../lib/cloud/engine', () => { throw new Error('the gallery has loaded the sync engine'); });
+vi.mock('../../App', () => { throw new Error('the gallery has loaded the planner'); });
+
+/** Looks at the page from where a page of the gallery stands. */
+let session: Session;
+let skin: SkinState | null;
+let uploads: string;
+let courses: string;
+vi.mock('./GalleryTopbar', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('./GalleryTopbar')>();
+  function Spy() {
+    session = useSession();
+    skin = useSkin();
+    const read = (a: { value: { of?: string } | null; failed: { status: number } | null }) => a.value?.of ?? (a.failed ? String(a.failed.status) : '…');
+    uploads = read(useAnswer<{ of: string }>('/uploads'));
+    courses = read(useAnswer<{ of: string }>('/courses/MATH-20D'));
+    return null;
+  }
+  return { ...mod, GalleryTopbar: (p: Parameters<typeof mod.GalleryTopbar>[0]) => <><mod.GalleryTopbar {...p} /><Spy /></> };
+});
+
+const ID = '0b0e1a52-7c1f-4d7e-9a55-3f1f6d1c2b3a';
+const SAM: Me = { email: 'sam@ucsd.edu', hasPassword: true, hasGoogle: false };
+const ANA: Me = { email: 'ana@ucsd.edu', hasPassword: true, hasGoogle: true };
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+
+/** Whose cookie the browser has, and what the server knows about them. */
+function startServer() {
+  const srv = {
+    who: null as Me | null,
+    gallery: true,
+    down: false,
+    access: { access: true, owner: false, questions: 0 } as { access: boolean; owner: boolean; questions: number; waiting?: number },
+    prefs: {} as UserPrefs,
+    /** Answers instead of the usual ones, by 'GET /path'. */
+    instead: {} as Record<string, () => Response | Promise<Response>>,
+    calls: [] as string[],
+    bodies: [] as unknown[],
+  };
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    const call = `${init?.method ?? 'GET'} ${url}`;
+    srv.calls.push(call);
+    srv.bodies.push(typeof init?.body === 'string' ? JSON.parse(init.body) : undefined);
+    if (srv.down) throw new TypeError('Failed to fetch');
+    const instead = srv.instead[call];
+    if (instead) return instead();
+    const open = srv.gallery ? { gallery: true } : {};
+    const who = srv.who;
+    if (url === '/api/me') return who ? json(200, { ...who, ...open }) : json(401, { error: 'unauthorized', ...open });
+    if (url.startsWith('/api/gallery') && !srv.gallery) return json(404, { error: 'not_found' });
+    if (url === '/api/gallery/courses/MATH-20D') return json(200, { of: 'everybody' });
+    if (!who) return json(401, { error: 'unauthorized' });
+    if (url === '/api/gallery/access') return json(200, srv.access);
+    if (url === '/api/gallery/uploads') return json(200, { of: who.email });
+    if (call === 'GET /api/prefs') return json(200, srv.prefs);
+    return json(200, { ok: true });
+  }));
+  return srv;
+}
+
+let srv: ReturnType<typeof startServer>;
+let container: HTMLDivElement;
+let root: Root;
+let closed: Account[];
+let assign: ReturnType<typeof vi.spyOn>;
+let reload: ReturnType<typeof vi.spyOn>;
+
+beforeEach(() => {
+  srv = startServer();
+  localStorage.clear();
+  sessionStorage.clear();
+  closed = [];
+  assign = vi.spyOn(nav, 'assign').mockImplementation(() => {});
+  reload = vi.spyOn(nav, 'reload').mockImplementation(() => {});
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+  resetAnswersForTests();
+  resetLocalAppearanceForTests();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  window.history.replaceState(null, '', '/');
+});
+
+async function settle() {
+  for (let i = 0; i < 8; i++) await act(() => new Promise<void>((r) => { setImmediate(r); }));
+}
+async function mount(path = '/gallery', strict = false) {
+  window.history.replaceState(null, '', path);
+  const app = <GalleryApp onClosed={(a) => closed.push(a)} />;
+  act(() => root.render(strict ? <StrictMode>{app}</StrictMode> : app));
+  await settle();
+}
+const mountAs = (me: Me | null, path?: string) => {
+  srv.who = me;
+  return mount(path);
+};
+const text = () => container.textContent;
+const asked = (path: string) => srv.calls.filter((c) => c === `GET ${path}`).length;
+const el = <E extends HTMLElement>(selector: string) => document.body.querySelector<E>(selector);
+const named = (label: string) =>
+  [...document.body.querySelectorAll<HTMLElement>('button, a')].find((b) => (b.getAttribute('aria-label') ?? b.textContent?.trim()) === label);
+async function click(label: string) {
+  const target = named(label);
+  if (!target) throw new Error(`no "${label}" in: ${document.body.textContent}`);
+  await act(async () => target.click());
+  await settle();
+}
+async function pageIs(state: DocumentVisibilityState) {
+  const spy = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state);
+  await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+  await settle();
+  spy.mockRestore();
+}
+const accountButton = () => el<HTMLButtonElement>('.acctbtn');
+const dialogs = () => [...document.body.querySelectorAll('[role="dialog"]')];
+const menuRows = () => [...document.body.querySelectorAll('.acctmenu [role="menuitem"], .acctmenu [role="separator"]')].map((r) => r.textContent || '—');
+
+describe('the start', () => {
+  it('asks who this is, what they may do and their look, once each, and nothing else of the account', async () => {
+    srv.who = SAM;
+    await mount('/gallery', true);
+    expect(asked('/api/me')).toBe(1);
+    expect(asked('/api/gallery/access')).toBe(1);
+    expect(asked('/api/prefs')).toBe(1);
+    expect(srv.calls.filter((c) => /state|sync|calendar/.test(c))).toEqual([]);
+    expect(accountButton()!.textContent).toBe('S');
+    expect(session).toMatchObject({ me: SAM, access: true, owner: false, questions: 0, waiting: 0 });
+    expect(closed).toEqual([]);
+  });
+
+  it('signed out everybody may look around', async () => {
+    await mountAs(null);
+    expect(accountButton()).toBeNull();
+    expect(named('Sign in')).toBeDefined();
+    expect(session).toMatchObject({ me: null, access: false, owner: false, questions: 0, waiting: 0 });
+    expect(skin!.canEdit).toBe(false);
+  });
+
+  it.each([[SAM], [null]])('no gallery: hands back the account it has read, and shows and moves nothing (%o)', async (me) => {
+    srv.gallery = false;
+    await mountAs(me, '/gallery/math-20d');
+    expect(closed).toEqual([{ me, gallery: false }]);
+    expect(asked('/api/me')).toBe(1);
+    expect(container.querySelector('.topbar')).toBeNull();
+    expect(window.location.pathname).toBe('/gallery/math-20d');
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it("closed between two answers is closed too", async () => {
+    srv.instead['GET /api/gallery/access'] = () => json(404, { error: 'not_found' });
+    await mountAs(SAM);
+    expect(closed).toEqual([{ me: SAM, gallery: false }]);
+  });
+
+  it.each<[string, () => void, string]>([
+    ['no answer', () => { srv.down = true; }, "Can't reach the gallery right now."],
+    ['/api/me fails', () => { srv.instead['GET /api/me'] = () => json(502, ''); }, "Can't reach the gallery right now."],
+    ['/access has no answer', () => { srv.instead['GET /api/gallery/access'] = () => { throw new TypeError('x'); }; }, "Can't reach the gallery right now."],
+    ['/access is asked too often', () => { srv.instead['GET /api/gallery/access'] = () => json(429, { error: 'rate_limited', retryAfter: 700 }); },
+      'Too many requests from this network. Try again in 12 minutes.'],
+  ])('%s: says so, and Try again works once it does', async (_, breakIt, heading) => {
+    breakIt();
+    await mountAs(SAM);
+    expect(container.querySelector('h1')!.textContent).toBe(heading);
+    await click('Try again');
+    expect(container.querySelector('h1')!.textContent).toBe(heading);
+    srv.down = false;
+    srv.instead = {};
+    await click('Try again');
+    expect(accountButton()).not.toBeNull();
+    expect(container.querySelector('h1')!.textContent).toBe('Syllabus Gallery');
+  });
+
+  it('coming back to the tab tries again too', async () => {
+    srv.down = true;
+    await mountAs(SAM);
+    srv.down = false;
+    await pageIs('visible');
+    expect(accountButton()).not.toBeNull();
+  });
+});
+
+describe('the look', () => {
+  it("is the account's, and this browser remembers it for when nobody is signed in", async () => {
+    srv.prefs = { skin: 'winter' };
+    await mountAs(SAM);
+    expect(skin).toMatchObject({ skin: 'winter', canEdit: true, seed: seedOf(SAM.email) });
+    expect(readLocalPrefs()).toEqual({ skin: 'winter' });
+    expect(localStorage.getItem(SKIN_SEED_KEY)).toBe(String(seedOf(SAM.email)));
+  });
+
+  it('could not be had: what this browser remembers, which stays as it was', async () => {
+    localStorage.setItem(LOCAL_PREFS_KEY, '{"skin":"spring"}');
+    srv.instead['GET /api/prefs'] = () => json(500, {});
+    await mountAs(SAM);
+    expect(skin).toMatchObject({ skin: 'spring', canEdit: true });
+    expect(localStorage.getItem(LOCAL_PREFS_KEY)).toBe('{"skin":"spring"}');
+  });
+
+  it('signed out: what this browser remembers, and nobody changes it', async () => {
+    localStorage.setItem(LOCAL_PREFS_KEY, '{"skin":"spring"}');
+    await mountAs(null);
+    expect(skin).toMatchObject({ skin: 'spring', canEdit: false });
+  });
+
+  const saved = () => srv.calls.flatMap((c, i) => (c === 'PUT /api/prefs' ? [srv.bodies[i]] : []));
+
+  it('a change still unsaved goes out as the page is hidden, and before the switch leads to the planner', async () => {
+    await mountAs(SAM);
+    act(() => skin!.setPrefs({ skin: 'spring' }));
+    expect(saved()).toEqual([]);
+    await pageIs('hidden');
+    expect(saved()).toEqual([{ skin: 'spring' }]);
+
+    act(() => skin!.setPrefs({ skin: 'off' }));
+    let answer!: () => void;
+    srv.instead['PUT /api/prefs'] = () => new Promise((r) => { answer = () => r(json(200, {})); });
+    await click('TritonPlan Syllabus Gallery: switch between Planner and Syllabus Gallery');
+    await click('Planner');
+    expect(saved()).toHaveLength(2);
+    expect(assign).not.toHaveBeenCalled();
+    await act(async () => answer());
+    await settle();
+    expect(assign.mock.calls).toEqual([['/']]);
+  });
+
+  it('one that could not be saved is said, without a tick', async () => {
+    srv.instead['PUT /api/prefs'] = () => json(500, {});
+    await mountAs(SAM);
+    act(() => skin!.setPrefs({ skin: 'spring' }));
+    await pageIs('hidden');
+    expect(el('.toast')!.textContent).toBe(" Couldn't save your appearance settings. Try again.");
+    expect(el('.toast__check')).toBeNull();
+  });
+});
+
+describe('the top bar', () => {
+  const badge = (label: string) => named(label)?.querySelector('.tab__badge')?.textContent ?? null;
+
+  it('leads to the planner and says where one is', async () => {
+    await mountAs(null);
+    expect(el('.topbar .brandsw > button')!.textContent).toBe('TritonPlan Syllabus Gallery');
+    await click('TritonPlan Syllabus Gallery: switch between Planner and Syllabus Gallery');
+    expect(named('Planner')!.getAttribute('href')).toBe('/');
+    expect(named('Syllabus Gallery')!.getAttribute('aria-current')).toBe('page');
+  });
+
+  it('Upload says how many questions wait for an answer', async () => {
+    srv.access.questions = 2;
+    await mountAs(SAM);
+    expect(badge('Upload, 2 questions for you')).toBe('2');
+    srv.access.questions = 1;
+    await act(() => session.refresh());
+    expect(badge('Upload, 1 question for you')).toBe('1');
+    srv.access.questions = 0;
+    await act(() => session.refresh());
+    expect(named('Upload')!.querySelector('.tab__badge')).toBeNull();
+  });
+
+  it('only the owner has Review, with how much waits', async () => {
+    srv.access = { access: true, owner: true, questions: 0, waiting: 5 };
+    await mountAs(SAM);
+    expect(named('Review, 5 waiting')!.getAttribute('href')).toBe('/gallery/review');
+    expect(badge('Review, 5 waiting')).toBe('5');
+    srv.access.waiting = 0;
+    await act(() => session.refresh());
+    expect(named('Review')!.querySelector('.tab__badge')).toBeNull();
+    srv.access = { access: true, owner: false, questions: 0 };
+    await act(() => session.refresh());
+    expect(text()).not.toContain('Review');
+  });
+
+  it.each([
+    ['/gallery', '/gallery/upload'],
+    ['/gallery/MATH-20D/FA26', '/gallery/upload?course=MATH-20D'],
+    [`/gallery/f/${ID}`, '/gallery/upload'],
+    ['/gallery/upload?course=MATH-18', '/gallery/upload?course=MATH-18'],
+    ['/gallery/uploads', '/gallery/upload'],
+  ])('on %s, Upload leads to %s', async (path, href) => {
+    await mountAs(null, path);
+    expect(named('Upload')!.getAttribute('href')).toBe(href);
+  });
+
+  it('is gold except where one has come to do something, and says where one is', async () => {
+    srv.access = { access: true, owner: true, questions: 0, waiting: 0 };
+    await mountAs(SAM, '/gallery/MATH-20D/FA26');
+    const state = () => ['Upload', 'Review'].map((l) => [named(l)!.classList.contains('btn--primary'), named(l)!.getAttribute('aria-current')]);
+    expect(state()).toEqual([[true, null], [false, null]]);
+    act(() => go({ page: 'upload', course: null }));
+    expect(state()).toEqual([[false, 'page'], [false, null]]);
+    act(() => go({ page: 'review', tab: 'files', id: null }));
+    expect(state()).toEqual([[false, null], [false, 'page']]);
+    act(() => go({ page: 'uploads' }));
+    expect(state()).toEqual([[false, null], [false, null]]);
+  });
+});
+
+describe('signing in', () => {
+  const type = (name: string, value: string) => act(() => {
+    const input = el<HTMLInputElement>(`input[name="${name}"]`)!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  async function signIn() {
+    await click('Sign in');
+    type('email', SAM.email);
+    type('password', 'correct horse');
+    srv.instead['POST /api/auth/login'] = () => { srv.who = SAM; return json(200, { ok: true }); };
+    await act(async () => el<HTMLButtonElement>('form button[type="submit"]')!.click());
+    await settle();
+  }
+
+  it('opens over the page; Google comes back to the present address', async () => {
+    await mountAs(null, '/gallery/math-20d/fa26');
+    await click('Sign in');
+    expect(dialogs()).toHaveLength(1);
+    expect(dialogs()[0]!.querySelector('h2')!.textContent).toBe('Sign in to TritonPlan');
+    expect(el('.authdlg--delayed')).toBeNull();
+    expect(el<HTMLAnchorElement>('.auth__google')!.getAttribute('href'))
+      .toBe(`/api/auth/google?returnTo=${encodeURIComponent('/gallery/MATH-20D/FA26')}`);
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+    expect(dialogs()).toEqual([]);
+  });
+
+  it('with a password the page stays, and everything about the account follows', async () => {
+    srv.prefs = { skin: 'winter' };
+    srv.access.questions = 2;
+    await mountAs(null, '/gallery/MATH-20D/FA26');
+    expect(uploads).toBe('401');
+    expect(courses).toBe('everybody');
+    const heading = container.querySelector('h1');
+    const listed = asked('/api/gallery/courses/MATH-20D');
+    await signIn();
+    expect(dialogs()).toEqual([]);
+    expect(assign).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+    expect(accountButton()!.textContent).toBe('S');
+    expect(named('Upload, 2 questions for you')).toBeDefined();
+    expect(skin).toMatchObject({ skin: 'winter', canEdit: true, seed: seedOf(SAM.email) });
+    expect(uploads).toBe(SAM.email);
+    // What one was looking at is still the same thing, and was not asked for again.
+    expect(container.querySelector('h1')).toBe(heading);
+    expect(asked('/api/gallery/courses/MATH-20D')).toBe(listed);
+  });
+
+  it('signed in, but the server does not say who: the page is loaded again', async () => {
+    await mountAs(null, '/gallery/MATH-20D/FA26');
+    srv.instead['GET /api/gallery/access'] = () => json(500, {});
+    await signIn();
+    expect(assign.mock.calls).toEqual([['/gallery/MATH-20D/FA26']]);
+  });
+
+  it("leaves the planner's own business for the planner", async () => {
+    const payload: MigrationPayload = {
+      kind: 'tritonplan-migration', version: 1, exportedAt: '2026-10-01T00:00:00.000Z',
+      terms: null, plans: null, plan: null, pool: [], appt: null, received: null, hashPlan: null,
+    };
+    savePendingMigration(payload);
+    const waiting = loadPendingMigration();
+    await mountAs(null);
+    await signIn();
+    expect(accountButton()).not.toBeNull();
+    expect(loadPendingMigration()).toEqual(waiting);
+    expect(srv.calls.filter((c) => /state|sync/.test(c))).toEqual([]);
+  });
+
+  it('signed in from another tab meanwhile: the dialog has nothing left to ask', async () => {
+    await mountAs(null);
+    await click('Sign in');
+    srv.who = SAM;
+    await pageIs('visible');
+    expect(dialogs()).toEqual([]);
+    srv.who = null;
+    await pageIs('visible');
+    expect(named('Sign in')).toBeDefined();
+    expect(dialogs()).toEqual([]);
+  });
+});
+
+describe('the account menu', () => {
+  const open = () => act(() => accountButton()!.click());
+
+  it('has what is of use here, and then what every account has', async () => {
+    await mountAs(SAM);
+    open();
+    expect(menuRows()).toEqual([
+      '—', 'Your uploads', 'Appearance', '—', 'Report a bug', '—', 'Change password', 'Sign out', 'Delete account…',
+    ]);
+    expect(named('Your uploads')!.getAttribute('href')).toBe('/gallery/uploads');
+    await click('Your uploads');
+    expect(window.location.pathname).toBe('/gallery/uploads');
+    expect(el('.acctmenu')).toBeNull();
+  });
+
+  it('has no uploads for whoever may not open files', async () => {
+    srv.access.access = false;
+    await mountAs(SAM);
+    open();
+    expect(menuRows()).toEqual(['—', 'Appearance', '—', 'Report a bug', '—', 'Change password', 'Sign out', 'Delete account…']);
+  });
+
+  it('a click that means a new tab is left to the browser', async () => {
+    await mountAs(SAM);
+    open();
+    const e = new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true });
+    let leftToTheBrowser = false;
+    window.addEventListener('click', (ev) => { leftToTheBrowser = !ev.defaultPrevented; ev.preventDefault(); }, { once: true });
+    act(() => { named('Your uploads')!.dispatchEvent(e); });
+    expect(leftToTheBrowser).toBe(true);
+    expect(window.location.pathname).toBe('/gallery');
+  });
+
+  it('Appearance is one of its dialogs: never two at once, and what is picked is saved', async () => {
+    await mountAs(SAM);
+    open();
+    await click('Change password');
+    open();
+    await click('Appearance');
+    expect(dialogs().map((d) => d.getAttribute('aria-label'))).toEqual(['Appearance']);
+    menuPick(menuSelects(dialogs()[0])[0]!, 'winter');
+    expect(skin!.skin).toBe('winter');
+    open();
+    await click('Delete account…');
+    expect(dialogs().map((d) => d.getAttribute('aria-label'))).toEqual(['Delete account']);
+    expect(dialogs()[0]!.textContent).toContain('Files you added to the gallery stay there');
+  });
+
+  it.each([
+    ['/gallery', '/gallery'],
+    ['/gallery/MATH-20D/FA26', '/gallery/MATH-20D/FA26'],
+    [`/gallery/f/${ID}`, '/gallery'],
+    ['/gallery/upload?course=MATH-20D', '/gallery'],
+    ['/gallery/uploads', '/gallery'],
+    ['/gallery/review/reports', '/gallery'],
+  ])('signing out on %s leads to %s', async (path, to) => {
+    await mountAs(SAM, path);
+    open();
+    await click('Sign out');
+    expect(srv.calls.at(-1)).toBe('POST /api/auth/logout');
+    expect(assign.mock.calls).toEqual([[to]]);
+  });
+});
+
+describe('coming back to the tab', () => {
+  it("signed out elsewhere: the name goes, and with it what was theirs; the page stays", async () => {
+    srv.prefs = { skin: 'winter' };
+    await mountAs(SAM, '/gallery/MATH-20D/FA26');
+    expect(uploads).toBe(SAM.email);
+    act(() => accountButton()!.click());
+    const heading = container.querySelector('h1');
+    localStorage.clear(); // as signing out does
+    srv.who = null;
+    await pageIs('visible');
+    expect(accountButton()).toBeNull();
+    expect(document.body.textContent).not.toContain(SAM.email);
+    expect(session).toMatchObject({ me: null, access: false });
+    expect(uploads).toBe('401');
+    expect(skin!.canEdit).toBe(false);
+    expect(container.querySelector('h1')).toBe(heading);
+    expect(reload).not.toHaveBeenCalled();
+    expect(readLocalPrefs()).toBeNull();
+  });
+
+  it('signed in as somebody else: nothing of the first stays on screen, and the page is loaded again', async () => {
+    await mountAs(SAM);
+    srv.who = ANA;
+    await pageIs('visible');
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('.topbar')).toBeNull();
+  });
+
+  it('the same account: its details, its rights, its counts and its look are up to date', async () => {
+    await mountAs(SAM);
+    expect(uploads).toBe(SAM.email);
+    const before = asked('/api/gallery/uploads');
+    srv.who = { ...SAM, hasGoogle: true };
+    srv.access = { access: true, owner: false, questions: 3 };
+    srv.prefs = { skin: 'spring' };
+    await pageIs('visible');
+    act(() => accountButton()!.click());
+    expect(menuRows()).toContain('Disconnect Google');
+    expect(session.questions).toBe(3);
+    expect(skin!.skin).toBe('spring');
+    expect(asked('/api/gallery/uploads')).toBe(before);
+  });
+
+  it('may now open files, checked in another tab: what was refused is asked for again', async () => {
+    srv.access.access = false;
+    srv.instead['GET /api/gallery/uploads'] = () => json(403, { error: 'ucsd_only' });
+    await mountAs(SAM);
+    expect(uploads).toBe('403');
+    srv.instead = {};
+    srv.access.access = true;
+    await pageIs('visible');
+    expect(session.access).toBe(true);
+    expect(uploads).toBe(SAM.email);
+  });
+
+  it('a look changed here while the answer is on its way is newer than the answer', async () => {
+    srv.prefs = { skin: 'winter' };
+    await mountAs(SAM);
+    let answer!: () => void;
+    srv.instead['GET /api/prefs'] = () => new Promise((r) => { answer = () => r(json(200, { skin: 'winter' })); });
+    await pageIs('visible');
+    act(() => skin!.setPrefs({ skin: 'spring' }));
+    await pageIs('hidden'); // saved
+    await act(async () => answer());
+    await settle();
+    expect(skin!.skin).toBe('spring');
+  });
+
+  it('so is one whose save was still out when the question was asked', async () => {
+    srv.prefs = { skin: 'winter' };
+    await mountAs(SAM);
+    let saved!: () => void;
+    let answer!: () => void;
+    srv.instead['PUT /api/prefs'] = () => new Promise((r) => { saved = () => r(json(200, { ok: true })); });
+    srv.instead['GET /api/prefs'] = () => new Promise((r) => { answer = () => r(json(200, { skin: 'winter' })); });
+    act(() => skin!.setPrefs({ skin: 'spring' }));
+    await pageIs('hidden');
+    await pageIs('visible');
+    await act(async () => saved());
+    await settle();
+    await act(async () => answer());
+    await settle();
+    expect(skin!.skin).toBe('spring');
+    expect(readLocalPrefs()).toEqual({ skin: 'spring' });
+  });
+
+  it('a server that does not answer changes nothing', async () => {
+    srv.access.questions = 2;
+    await mountAs(SAM, '/gallery/MATH-20D/FA26');
+    srv.down = true;
+    await pageIs('visible');
+    expect(accountButton()).not.toBeNull();
+    expect(session.questions).toBe(2);
+  });
+
+  it('the gallery has been closed meanwhile: to the planner', async () => {
+    await mountAs(SAM);
+    srv.gallery = false;
+    await pageIs('visible');
+    expect(assign.mock.calls).toEqual([['/']]);
+    expect(closed).toEqual([]);
+  });
+});
+
+describe('the session', () => {
+  it('refresh asks for the counts and nothing else; a failure keeps the old ones', async () => {
+    await mountAs(SAM);
+    srv.calls = [];
+    srv.access.questions = 4;
+    await act(() => session.refresh());
+    expect(srv.calls).toEqual(['GET /api/gallery/access']);
+    expect(session.questions).toBe(4);
+    srv.instead['GET /api/gallery/access'] = () => json(500, {});
+    await act(() => session.refresh());
+    expect(session.questions).toBe(4);
+    expect(accountButton()).not.toBeNull();
+  });
+
+  it('refresh finds the session over, or the gallery closed', async () => {
+    await mountAs(SAM);
+    srv.who = null;
+    await act(() => session.refresh());
+    expect(session.me).toBeNull();
+    srv.who = SAM;
+    await act(() => session.expired());
+    srv.gallery = false;
+    await act(() => session.refresh());
+    expect(assign.mock.calls).toEqual([['/']]);
+  });
+
+  it('signed out there is nothing to refresh', async () => {
+    await mountAs(null);
+    srv.calls = [];
+    await act(() => session.refresh());
+    expect(srv.calls).toEqual([]);
+  });
+
+  it('expired asks who this is and what they may do; four pages refused at once ask twice at most', async () => {
+    await mountAs(SAM);
+    srv.who = null;
+    srv.calls = [];
+    await act(async () => { await Promise.all([1, 2, 3, 4].map(() => session.expired())); });
+    expect(srv.calls.filter((c) => c !== 'GET /api/gallery/uploads').sort()).toEqual(['GET /api/gallery/access', 'GET /api/me']);
+    expect(session.me).toBeNull();
+    expect(accountButton()).toBeNull();
+  });
+
+  it('an account that comes back that way has its look', async () => {
+    await mountAs(null);
+    srv.who = SAM;
+    srv.prefs = { skin: 'spring' };
+    await act(() => session.expired());
+    expect(session.me).toEqual(SAM);
+    expect(skin).toMatchObject({ skin: 'spring', canEdit: true });
+  });
+
+  it('one answer at a time: a slow one never lands on top of a newer one', async () => {
+    await mountAs(SAM);
+    let first!: () => void;
+    srv.instead['GET /api/gallery/access'] = () => {
+      srv.instead = {};
+      return new Promise((r) => { first = () => r(json(200, { access: true, owner: false, questions: 1 })); });
+    };
+    srv.access.questions = 7;
+    let both!: Promise<unknown>;
+    act(() => { both = Promise.all([session.refresh(), session.refresh()]); });
+    await settle();
+    await act(async () => { first(); await both; });
+    expect(session.questions).toBe(7);
+  });
+
+  it('say shows a line for 2.6 s, with a tick if it is told to; the same line again starts over', async () => {
+    await mountAs(null);
+    vi.useFakeTimers();
+    act(() => session.say('Report sent', true));
+    expect(el('.toast')!.textContent).toBe(' Report sent');
+    expect(el('.toast__check')).not.toBeNull();
+    act(() => { vi.advanceTimersByTime(2_000); });
+    act(() => session.say('Report sent'));
+    expect(el('.toast__check')).toBeNull();
+    act(() => { vi.advanceTimersByTime(2_000); });
+    expect(el('.toast')).not.toBeNull();
+    act(() => { vi.advanceTimersByTime(600); });
+    expect(el('.toast')).toBeNull();
+  });
+});
+
+describe('the pages', () => {
+  it.each([
+    ['/gallery', 'Syllabus Gallery', 'Syllabus Gallery · TritonPlan'],
+    ['/gallery/MATH-20D/FA26', 'MATH 20D Fall 2026', 'MATH 20D Fall 2026 · Syllabus Gallery'],
+    ['/gallery/upload', 'Upload', 'Upload · Syllabus Gallery'],
+    ['/gallery/uploads', 'Your uploads', 'Your uploads · Syllabus Gallery'],
+    ['/gallery/review', 'Review', 'Review · Syllabus Gallery'],
+  ])('%s has a heading and a name in the tab', async (path, heading, title) => {
+    await mountAs(SAM, path);
+    expect([...container.querySelectorAll('main h1')].map((h) => h.textContent)).toEqual([heading]);
+    expect(document.title).toBe(title);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('going to another moves the focus to its heading', async () => {
+    await mountAs(SAM);
+    named('Upload')!.focus();
+    await click('Upload');
+    expect(document.activeElement).toBe(container.querySelector('h1'));
+    expect(document.activeElement!.textContent).toBe('Upload');
+  });
+});

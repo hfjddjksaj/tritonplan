@@ -1,7 +1,8 @@
 /**
  * Sign in, sign up, or ask for a reset link. Every success that creates a
  * session leaves the page (returnTo), so the planner always boots fresh from
- * the server; sign-up and reset requests end on a "check your inbox" screen.
+ * the server, unless the page takes it from there (onSignedIn, the gallery);
+ * sign-up and reset requests end on a "check your inbox" screen.
  */
 import { useState, type FormEvent } from 'react';
 import { apiPost } from '../../lib/cloud/api';
@@ -21,11 +22,14 @@ export function LoginScreen({
   notice,
   heading,
   returnTo,
+  onSignedIn,
   dialog,
 }: {
   notice?: string;
   heading?: string;
   returnTo: string;
+  /** Signed in with a password: the page follows by itself, and closes this. Google still comes back to returnTo. */
+  onSignedIn?: () => void;
   /** Shown over the signed-out planner rather than as a page. */
   dialog?: AuthDialog;
 }) {
@@ -67,7 +71,9 @@ export function LoginScreen({
     if (mode === 'signin') {
       const r = await apiPost('/api/auth/login', { email: addr, password });
       if (r.ok) {
-        nav.assign(target); // stays busy: the page is leaving
+        // Stays busy: the page is leaving, or closes this.
+        if (onSignedIn) onSignedIn();
+        else nav.assign(target);
         return;
       }
       if (r.status === 403) setUnconfirmed(addr);

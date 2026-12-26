@@ -1,0 +1,276 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, StrictMode, type ReactNode } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { GalleryLink, go, OpenRoute, PageHeading, takeReturned, useRoute, useTitle } from './nav';
+import { routePath, type GalleryRoute } from './routes';
+
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const ID = '0b0e1a52-7c1f-4d7e-9a55-3f1f6d1c2b3a';
+const HOME: GalleryRoute = { page: 'home' };
+const MATH: GalleryRoute = { page: 'course', course: 'MATH 20D', quarter: 'FA26' };
+const WINTER: GalleryRoute = { page: 'course', course: 'MATH 20D', quarter: 'WI27' };
+const UPLOADS: GalleryRoute = { page: 'uploads' };
+
+let container: HTMLDivElement;
+let root: Root;
+/** What a click on a link would have done in a browser; jsdom cannot navigate. */
+let followed: string[];
+const onDocClick = (e: MouseEvent) => {
+  const a = (e.target as Element).closest('a');
+  if (a && !e.defaultPrevented) followed.push(a.getAttribute('href')!);
+  e.preventDefault();
+};
+
+beforeEach(() => {
+  followed = [];
+  window.history.pushState(null, '', '/gallery');
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  window.addEventListener('click', onDocClick);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+  window.removeEventListener('click', onDocClick);
+  vi.restoreAllMocks();
+});
+
+const address = () => window.location.pathname + window.location.search;
+const visit = (path: string) => window.history.replaceState(null, '', path);
+/** The browser's own Back and Forward, which take effect a moment later. */
+const travel = (by: number) => act(async () => {
+  const arrived = new Promise((r) => { window.addEventListener('popstate', r, { once: true }); });
+  window.history.go(by);
+  await arrived;
+});
+
+let renders = 0;
+function Where() {
+  const route = useRoute();
+  renders += 1;
+  return <p id="where">{routePath(route)}</p>;
+}
+const where = () => container.querySelector('#where')!.textContent;
+const render = (node: ReactNode) => act(() => root.render(node));
+
+describe('an address', () => {
+  it.each([
+    ['/gallery/math-020d/fa26', '/gallery/MATH-20D/FA26'],
+    ['/gallery/f/nonsense', '/gallery'],
+    ['/gallery/upload?course=math-20d&x=1', '/gallery/upload?course=MATH-20D&x=1'],
+    ['/gallery/MATH-20D/XX99?open=1&ucsd=ok', '/gallery/MATH-20D?open=1&ucsd=ok'],
+  ])('%s is replaced by its proper form, %s, and Back is where it was', (written, proper) => {
+    visit(written);
+    const entries = window.history.length;
+    render(<StrictMode><Where /></StrictMode>);
+    expect(address()).toBe(proper);
+    expect(where()).toBe(routePath({ page: 'home' }) === proper ? '/gallery' : proper.replace(/[?&](x|open|ucsd)=\w+/g, ''));
+    expect(window.history.length).toBe(entries);
+  });
+
+  it('in its proper form is left alone', () => {
+    visit('/gallery/MATH-20D/FA26?x=%20y#z');
+    const replaced = vi.spyOn(window.history, 'replaceState');
+    render(<Where />);
+    expect(replaced).not.toHaveBeenCalled();
+  });
+});
+
+describe('go', () => {
+  it('adds one entry and shows the page; replacing adds none; to where one is, nothing happens', () => {
+    render(<Where />);
+    const entries = window.history.length;
+    act(() => go(MATH));
+    expect(address()).toBe('/gallery/MATH-20D/FA26');
+    expect(where()).toBe('/gallery/MATH-20D/FA26');
+    expect(window.history.length).toBe(entries + 1);
+    act(() => go(WINTER, 'replace'));
+    expect(where()).toBe('/gallery/MATH-20D/WI27');
+    expect(window.history.length).toBe(entries + 1);
+    const drawn = renders;
+    act(() => go({ ...WINTER }));
+    act(() => go({ ...WINTER }, 'replace'));
+    expect(window.history.length).toBe(entries + 1);
+    expect(renders).toBe(drawn);
+  });
+
+  it('Back and Forward show the pages they lead to', async () => {
+    render(<Where />);
+    act(() => go(MATH));
+    act(() => go(UPLOADS));
+    await travel(-1);
+    expect(where()).toBe('/gallery/MATH-20D/FA26');
+    await travel(-1);
+    expect(where()).toBe('/gallery');
+    await travel(2);
+    expect(where()).toBe('/gallery/uploads');
+  });
+});
+
+describe('GalleryLink', () => {
+  const link = () => container.querySelector('a')!;
+  const press = (init: MouseEventInit = {}) => act(() => {
+    link().dispatchEvent(new MouseEvent(init.button ? 'auxclick' : 'click', { bubbles: true, cancelable: true, ...init }));
+  });
+
+  it('is a real link, and a plain click on it stays in the page', () => {
+    render(<><Where /><GalleryLink to={MATH} className="btn" aria-current="page">MATH 20D</GalleryLink></>);
+    expect(link().outerHTML).toBe('<a class="btn" aria-current="page" href="/gallery/MATH-20D/FA26">MATH 20D</a>');
+    press();
+    expect(followed).toEqual([]);
+    expect(where()).toBe('/gallery/MATH-20D/FA26');
+  });
+
+  it.each<[string, MouseEventInit]>([
+    ['Ctrl', { ctrlKey: true }], ['Cmd', { metaKey: true }], ['Shift', { shiftKey: true }], ['Alt', { altKey: true }],
+    ['the middle button', { button: 1 }],
+  ])('with %s the click is left to the browser', (_, init) => {
+    render(<><Where /><GalleryLink to={MATH}>MATH 20D</GalleryLink></>);
+    press(init);
+    if (!init.button) expect(followed).toEqual(['/gallery/MATH-20D/FA26']);
+    expect(where()).toBe('/gallery');
+  });
+
+  it('with a target it is the browser’s too', () => {
+    render(<><Where /><GalleryLink to={MATH} target="_blank">MATH 20D</GalleryLink></>);
+    press();
+    expect(followed).toEqual(['/gallery/MATH-20D/FA26']);
+    expect(where()).toBe('/gallery');
+  });
+
+  it('its own onClick comes first, and may keep one here', () => {
+    const onClick = vi.fn((e: React.MouseEvent) => e.preventDefault());
+    render(<><Where /><GalleryLink to={MATH} onClick={onClick}>MATH 20D</GalleryLink></>);
+    press();
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(where()).toBe('/gallery');
+  });
+
+  it('what a plain click does can be changed from above', () => {
+    const open = vi.fn();
+    render(<OpenRoute.Provider value={open}><Where /><GalleryLink to={UPLOADS}>Your uploads</GalleryLink></OpenRoute.Provider>);
+    press({ ctrlKey: true });
+    expect(open).not.toHaveBeenCalled();
+    press();
+    expect(open.mock.calls).toEqual([[UPLOADS]]);
+    expect(where()).toBe('/gallery');
+  });
+});
+
+describe('takeReturned', () => {
+  it('reads what the sign-in added to the address, once, and leaves the rest', async () => {
+    visit(`/gallery/MATH-20D/FA26?open=${ID}&ucsd=ok&x=1`);
+    render(<Where />);
+    const entries = window.history.length;
+    expect(takeReturned()).toEqual({ open: ID, ucsd: 'ok' });
+    expect(address()).toBe('/gallery/MATH-20D/FA26?x=1');
+    expect(window.history.length).toBe(entries);
+    expect(takeReturned()).toEqual({ open: null, ucsd: null });
+    act(() => go(HOME));
+    await travel(-1);
+    expect(address()).toBe('/gallery/MATH-20D/FA26?x=1');
+    await travel(1);
+    expect(address()).toBe('/gallery');
+  });
+
+  it.each([
+    ['?open=nonsense&ucsd=taken', { open: null, ucsd: 'taken' }],
+    ['?ucsd=anything', { open: null, ucsd: null }],
+    [`?open=${ID}`, { open: ID, ucsd: null }],
+    ['', { open: null, ucsd: null }],
+  ])('%s', (query, returned) => {
+    visit(`/gallery${query}`);
+    expect(takeReturned()).toEqual(returned);
+    expect(address()).toBe('/gallery');
+  });
+});
+
+describe('a change of page', () => {
+  /** A page whose text scrolls in a box of its own, as the gallery's do. */
+  function Page() {
+    const route = useRoute();
+    useTitle(route.page === 'home' ? null : routePath(route));
+    return (
+      <div>
+        <input />
+        <a href="/x">Beside</a>
+        <div id="scroller" style={{ overflowY: 'auto' }}>
+          <PageHeading key={route.page} className="gal-title">{routePath(route)}</PageHeading>
+        </div>
+      </div>
+    );
+  }
+  const heading = () => container.querySelector('h1')!;
+  const scroller = () => container.querySelector('#scroller')!;
+  beforeEach(() => render(<StrictMode><Page /></StrictMode>));
+
+  it('leaves the focus where it was on the first load', () => {
+    expect(document.activeElement).toBe(document.body);
+    expect(heading().outerHTML).toBe('<h1 tabindex="-1" class="gal-title">/gallery</h1>');
+  });
+
+  it('gives the focus to the new heading, also when that is the same element', () => {
+    const at = vi.spyOn(HTMLElement.prototype, 'focus');
+    act(() => go(MATH));
+    expect(document.activeElement).toBe(heading());
+    expect(at).toHaveBeenLastCalledWith({ preventScroll: true });
+    container.querySelector('a')!.focus();
+    act(() => go(WINTER));
+    expect(document.activeElement).toBe(heading());
+    expect(heading().textContent).toBe('/gallery/MATH-20D/WI27');
+  });
+
+  it('a correction of the address is no change of page', () => {
+    act(() => go(MATH, 'replace'));
+    expect(document.activeElement).toBe(document.body);
+    container.querySelector('input')!.focus();
+    act(() => go(WINTER, 'replace'));
+    expect(document.activeElement).toBe(container.querySelector('input'));
+  });
+
+  it('takes the focus from nobody who has moved on before the heading came', () => {
+    function Late({ ready }: { ready: boolean }) {
+      useRoute();
+      return <><input />{ready && <PageHeading>Lecture 1</PageHeading>}</>;
+    }
+    render(<Late ready={false} />);
+    act(() => go(MATH));
+    render(<Late ready />);
+    expect(document.activeElement).toBe(heading());
+
+    render(<Late ready={false} />);
+    act(() => go(WINTER));
+    container.querySelector('input')!.focus();
+    render(<Late ready />);
+    expect(document.activeElement).toBe(container.querySelector('input'));
+    // And it is over: what comes later is no change of page either.
+    container.querySelector('input')!.blur();
+    render(<Late ready={false} />);
+    render(<Late ready />);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('begins at the top, and Back is where one was', async () => {
+    scroller().scrollTop = 300;
+    act(() => go(MATH));
+    expect(scroller().scrollTop).toBe(0);
+    scroller().scrollTop = 120;
+    act(() => go(WINTER));
+    expect(scroller().scrollTop).toBe(0);
+    await travel(-1);
+    expect(scroller().scrollTop).toBe(120);
+    expect(document.activeElement).toBe(heading());
+    await travel(-1);
+    expect(scroller().scrollTop).toBe(300);
+    await travel(2);
+    expect(scroller().scrollTop).toBe(0);
+  });
+
+  it('names the page in the tab', () => {
+    expect(document.title).toBe('Syllabus Gallery · TritonPlan');
+    act(() => go(MATH));
+    expect(document.title).toBe('/gallery/MATH-20D/FA26 · Syllabus Gallery');
+  });
+});

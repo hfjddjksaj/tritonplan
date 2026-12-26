@@ -1,0 +1,41 @@
+/* What the gallery adds to the planner's stylesheet. It loads with the gallery's own code. */
+
+/* ------------------------------------------------ the top bar */
+/* The planner's "UCSD" is an ornament; this says where one is, so it must be readable. */
+.gal-top .brand__sub {
+  color: var(--text-muted);
+}
+
+/* ------------------------------------------------ a page */
+.gal-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+  padding: 30px 36px 48px;
+}
+.gal-title {
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  color: var(--ink);
+}
+
+@media (max-width: 760px) {
+  /* The planner's bar is down to icons on a phone. This one has room for its words. */
+  .gal-top .topbar__actions .btn,
+  .gal-top .topbar > .btn {
+    height: 36px;
+    padding: 0 12px;
+    font-size: 13px;
+    gap: 6px;
+  }
+  .gal-main {
+    padding: 14px 16px 40px;
+  }
+  .gal-title {
+    font-size: 25px;
+  }
+}

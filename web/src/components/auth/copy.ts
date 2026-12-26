@@ -38,10 +38,14 @@ const BY_ERROR: ReadonlyMap<string, string> = new Map([
   ['mail_failed', "We couldn't send the confirmation email right now. Try again in a few minutes, or continue with Google."],
 ]);
 
-export function tooManyAttempts(retryAfterSec: number | undefined): string {
-  const n = Math.max(1, Math.ceil((retryAfterSec ?? 60) / 60));
-  return `Too many attempts. Try again in ${n} ${pluralize(n, 'minute')}.`;
+/** How long a 429 says to wait, as "12 minutes". */
+export function inMinutes(retryAfterSec = 60): string {
+  const n = Math.max(1, Math.ceil(retryAfterSec / 60));
+  return `${n} ${pluralize(n, 'minute')}`;
 }
+
+export const tooManyAttempts = (retryAfterSec: number | undefined): string =>
+  `Too many attempts. Try again in ${inMinutes(retryAfterSec)}.`;
 
 /** 429 → wait; then the caller's per-status wording; then the server's error code; else the generic line. */
 export function failureText(

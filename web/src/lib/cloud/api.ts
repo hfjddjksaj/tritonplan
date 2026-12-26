@@ -94,7 +94,7 @@ export async function postSync(ops: SyncOp[]): Promise<SendResult> {
   }
 }
 
-export const NO_ANSWER: ApiResult = { ok: false, status: 0, error: 'network' };
+export const NO_ANSWER: Extract<ApiResult, { ok: false }> = { ok: false, status: 0, error: 'network' };
 
 export async function resultOf(r: Response): Promise<ApiResult> {
   const body = await bodyOf(r);

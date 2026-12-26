@@ -1455,6 +1455,87 @@ describe('Root: the gallery', () => {
   });
 });
 
+describe("Root: the gallery's addresses", () => {
+  const requests = () => srv.calls.map((c) => `${c.method} ${c.url}`);
+  /** The gallery's code arrives when it does. */
+  async function mountAndLoad(path: string) {
+    await mount(path);
+    await act(async () => { await import('./components/gallery/GalleryApp'); });
+    await settle();
+  }
+  beforeEach(() => {
+    srv.auth['GET /api/prefs'] = () => json(200, {});
+    srv.auth['GET /api/gallery/access'] = () => json(200, { access: true, owner: false, questions: 0 });
+  });
+  afterEach(() => { document.title = ''; });
+
+  it('/gallery/MATH-20D asks who this is and for their look, and never for the plans', async () => {
+    srv.me = 'in';
+    srv.gallery = true;
+    await mountAndLoad('/gallery/MATH-20D');
+    await advance(5000);
+    expect(requests().sort()).toEqual(['GET /api/gallery/access', 'GET /api/me', 'GET /api/prefs']);
+    expect(container.querySelector('.topbar .brand')!.textContent).toBe('TritonPlan Syllabus Gallery');
+    expect(accountPlanner()).not.toBeNull();
+    expect(boots).toHaveLength(0);
+    expect(window.location.pathname).toBe('/gallery/MATH-20D');
+  });
+
+  it.each(['/', '/galleryx', '/x/gallery'])('%s is the planner', async (path) => {
+    srv.me = 'in';
+    srv.gallery = true;
+    await mountAndLoad(path);
+    expect(boots).toHaveLength(1);
+    expect(callsTo('GET', '/api/state')).toHaveLength(1);
+    expect(callsTo('GET', '/api/gallery/access')).toHaveLength(0);
+    expect(window.location.pathname).toBe(path);
+  });
+
+  it('no gallery: the address becomes / and the planner starts with the account that was read, asked for once', async () => {
+    srv.me = 'in';
+    srv.state = snapshotOf(mine('Fall schedule'));
+    const entries = window.history.length;
+    await mountAndLoad('/gallery/MATH-20D?open=1#x');
+    expect(window.location.href).toBe(`${window.location.origin}/`);
+    expect(window.history.length).toBe(entries);
+    expect(container.querySelector('.planswitch__name')?.textContent).toBe('Fall schedule');
+    expect(container.querySelector('.brandsw')).toBeNull();
+    expect(callsTo('GET', '/api/me')).toHaveLength(1);
+    expect(callsTo('GET', '/api/state')).toHaveLength(1);
+    // From then on it asks for itself.
+    await waitOutThrottle();
+    await becomeVisible();
+    expect(callsTo('GET', '/api/me')).toHaveLength(2);
+  });
+
+  it('no gallery and nobody signed in: the planner under its sign-in card, which leads back to /', async () => {
+    await mountAndLoad('/gallery');
+    expect(window.location.pathname).toBe('/');
+    expect(accountPlanner()).toBeNull();
+    expect(dialog()?.querySelector('h2')?.textContent).toBe('Sign in to TritonPlan');
+    expect(googleHref()).toBe('/api/auth/google?returnTo=%2F');
+    expect(callsTo('GET', '/api/me')).toHaveLength(1);
+    expect(callsTo('GET', '/api/state')).toHaveLength(0);
+    // Signed in from another tab since.
+    srv.me = 'in';
+    await becomeVisible();
+    expect(accountPlanner()).not.toBeNull();
+  });
+
+  it('the server cannot be reached: says so, and Try again opens the page once it is back', async () => {
+    srv.me = 'down';
+    srv.gallery = true;
+    await mountAndLoad('/gallery/MATH-20D');
+    expect(text()).toContain("Can't reach the gallery right now.");
+    await click('Try again');
+    expect(text()).toContain("Can't reach the gallery right now.");
+    srv.me = 'in';
+    await click('Try again');
+    expect(accountPlanner()).not.toBeNull();
+    expect(window.location.pathname).toBe('/gallery/MATH-20D');
+  });
+});
+
 describe('Root: email links', () => {
   it('/reset#token=abc posts the token and new password to /api/auth/reset', async () => {
     srv.auth['POST /api/auth/reset'] = () => json(200, { ok: true });
