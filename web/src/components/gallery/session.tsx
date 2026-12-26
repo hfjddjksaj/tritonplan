@@ -253,6 +253,8 @@ export interface Desk {
   setForm: (form: UploadForm, sent?: PlacementDraft) => void;
   /** A file is chosen, or something was filled in since the last upload. */
   halfDone: boolean;
+  /** The desk has been cleared: what was begun at it is not gone on with. */
+  isOver: () => boolean;
 }
 
 const NO_FORM: UploadForm = { kind: 'syllabus', placement: BLANK, syllabus: null, slides: [] };
@@ -267,6 +269,7 @@ export function createDesk() {
   const listeners = new Set<() => void>();
   /** `old`: a placement that is not theirs to lose. */
   let now = { form: NO_FORM, old: BLANK };
+  let over = false;
   const set = (form: UploadForm, old: PlacementDraft) => {
     now = { form, old };
     for (const fn of [...listeners]) fn();
@@ -275,6 +278,7 @@ export function createDesk() {
     queue,
     own,
     now: () => now,
+    isOver: () => over,
     subscribe(fn: () => void) {
       listeners.add(fn);
       return () => { listeners.delete(fn); };
@@ -294,6 +298,7 @@ export function createDesk() {
     },
     /** Stops and forgets everything, for good: before the page is left with the account. */
     clear() {
+      over = true;
       queue.close();
       own.close();
       set(NO_FORM, BLANK);
@@ -310,9 +315,9 @@ function useWholeDesk() {
 }
 
 export function useDesk(): Desk {
-  const { queue, own, setForm, subscribe, now } = useWholeDesk();
+  const { queue, own, setForm, subscribe, now, isOver } = useWholeDesk();
   const { form, old } = useSyncExternalStore(subscribe, now);
-  return { queue, own, form, setForm, halfDone: isBegun(form, old) };
+  return { queue, own, form, setForm, halfDone: isBegun(form, old), isOver };
 }
 
 /** For whoever leaves the page with the account. */

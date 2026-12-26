@@ -708,6 +708,20 @@ describe('what is filled in', () => {
 });
 
 describe('leaving the account', () => {
+  it('an answer about the course that comes after the desk was cleared opens nothing', async () => {
+    let answer!: (r: Response) => void;
+    srv.instead['GET /suggest?course=CSE-12'] = () => new Promise((r) => { answer = r; });
+    await open();
+    await fill('CSE 12');
+    await chosen(file('syllabus.pdf'));
+    await send();
+    act(() => whole.clear());
+    await act(async () => answer(json(200, { known: false, instructors: [] })));
+    await settle();
+    expect(dialog()).toBeNull();
+    expect(srv.sent).toEqual([]);
+  });
+
   async function sending() {
     await open();
     await fill();

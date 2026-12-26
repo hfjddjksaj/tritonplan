@@ -5,7 +5,7 @@ import { normalizeCourse, type GalleryKind, type GalleryPlacement } from '@trito
 import type { Failed } from '../../lib/gallery/answers';
 import { failedText, NO_FILE, pageTitle } from '../../lib/gallery/copy';
 import { readTitle } from '../../lib/gallery/file-check';
-import { GalleryLink, go, PageHeading, useTitle } from '../../lib/gallery/nav';
+import { GalleryLink, go, PageHeading, stepNow, useTitle } from '../../lib/gallery/nav';
 import type { OwnUpload } from '../../lib/gallery/own-uploads';
 import { readDraft, type PlacementProblems } from '../../lib/gallery/placement';
 import { aboutCourse } from '../../lib/gallery/suggest';
@@ -17,17 +17,16 @@ import { FilesField } from './FilesField';
 import { ChevronLeft, Page, Slide } from './icons';
 import { OwnUploads } from './OwnUploads';
 import { PlacementFields } from './PlacementFields';
+import { QuestionDialog } from './QuestionDialog';
 import { useDesk, useQuestions, useSession, type UploadForm } from './session';
 
 /** Without a session, or without the right to be here: the account finds out, and the page stands behind what it then asks. */
 const isShut = (failed: Failed | null) => failed?.status === 401 || failed?.status === 403;
 
-/** Opens the question about a file. There is nothing to answer it with yet. */
-function answer(_upload: OwnUpload): void {}
-
 export function UploadPage({ at, phone }: { at: 'upload' | 'uploads'; phone: boolean }): JSX.Element {
   const { access, expired } = useSession();
-  const { own } = useDesk();
+  const { own, halfDone } = useDesk();
+  const { answer, question } = useQuestion(at, halfDone);
   /** On a phone the list has a page of its own, and opening that is asking for it. */
   const alone = phone && at === 'uploads';
   useTitle(pageTitle(at === 'upload' ? { page: 'upload', course: null } : { page: 'uploads' }));
@@ -69,11 +68,14 @@ export function UploadPage({ at, phone }: { at: 'upload' | 'uploads'; phone: boo
 
   if (alone) {
     return (
-      <main className="gal-main gal-main--plain">
-        <GalleryLink to={{ page: 'upload', course: null }} className="gal-back"><ChevronLeft size={15} /> New upload</GalleryLink>
-        <PageHeading className="gal-title">Your uploads</PageHeading>
-        <OwnUploads onAnswer={answer} />
-      </main>
+      <>
+        <main className="gal-main gal-main--plain">
+          <GalleryLink to={{ page: 'upload', course: null }} className="gal-back"><ChevronLeft size={15} /> New upload</GalleryLink>
+          <PageHeading className="gal-title">Your uploads</PageHeading>
+          <OwnUploads onAnswer={answer} />
+        </main>
+        {question}
+      </>
     );
   }
   const form = (
@@ -84,7 +86,14 @@ export function UploadPage({ at, phone }: { at: 'upload' | 'uploads'; phone: boo
       <Form phone={phone} onSent={onSent} />
     </div>
   );
-  if (phone) return <main className="gal-main"><ToOwnUploads />{form}</main>;
+  if (phone) {
+    return (
+      <>
+        <main className="gal-main"><ToOwnUploads />{form}</main>
+        {question}
+      </>
+    );
+  }
   return (
     <>
       <aside className="rail gal-rail" aria-label="Your uploads">
@@ -97,8 +106,52 @@ export function UploadPage({ at, phone }: { at: 'upload' | 'uploads'; phone: boo
         <div ref={list} className="rail__scroll"><OwnUploads onAnswer={answer} /></div>
       </aside>
       <main className="gal-main">{form}</main>
+      {question}
     </>
   );
+}
+
+/**
+ * The question about a file: from its row, or by itself for the newest, once in a visit of these pages. It does not come
+ * over another dialog, nor while somebody is in the middle of something.
+ */
+function useQuestion(at: string, halfDone: boolean) {
+  const { access } = useSession();
+  const { own } = useDesk();
+  const rows = useSyncExternalStore(own.subscribe, own.rows);
+  /** `over`: the step of the history it was opened on, with which it goes. */
+  const [asked, setAsked] = useState<{ upload: OwnUpload; over: string } | null>(null);
+  /** There has been one in this visit. */
+  const had = useRef(false);
+  function answer(upload: OwnUpload) {
+    had.current = true;
+    setAsked({ upload, over: stepNow() });
+  }
+  useEffect(() => setAsked((a) => (a?.over === stepNow() ? a : null)), [at]);
+  // Only news of the list brings it: not the last letter being taken out of a field, with the reader still in it.
+  useEffect(() => {
+    if (!access || had.current || halfDone) return;
+    const first = rows?.find((r) => r.status === 'question');
+    if (first && !document.querySelector('[role="dialog"]')) answer(first);
+  }, [rows]);
+
+  const now = useRef(asked);
+  now.current = asked;
+  /** It has been answered, or there is nothing left to answer. */
+  function done(upload: OwnUpload) {
+    void own.refresh(true);
+    if (now.current?.upload !== upload) return; // closed while the answer was on its way
+    flushSync(() => setAsked(null));
+    // The button the focus would go back to is about to go.
+    (document.querySelector<HTMLElement>('.gal-ups') ?? document.querySelector<HTMLElement>('h1'))!.focus({ preventScroll: true });
+  }
+
+  return {
+    answer,
+    question: asked && access && asked.over === stepNow() && (
+      <QuestionDialog key={asked.upload.id} upload={asked.upload} onDone={() => done(asked.upload)} onClose={() => setAsked(null)} />
+    ),
+  };
 }
 
 /** The way from the form to one's own uploads, where they are not beside it. */
@@ -144,7 +197,7 @@ function readForm({ kind, placement, syllabus, slides }: UploadForm): Ready | { 
 
 function Form({ phone, onSent }: { phone: boolean; onSent: () => void }) {
   const { access, expired } = useSession();
-  const { queue, form, setForm } = useDesk();
+  const { queue, form, setForm, isOver } = useDesk();
   const { kind, placement } = form;
   const el = useRef<HTMLFormElement>(null);
 
@@ -189,7 +242,7 @@ function Form({ phone, onSent }: { phone: boolean; onSent: () => void }) {
     if (sure.includes(ready.course)) return send(pressed, true);
     setAsking(true);
     const r = await aboutCourse(ready.course);
-    if (!here.current) return;
+    if (!here.current || isOver()) return; // gone, or about to be with the account
     setAsking(false);
     if (!r.ok) return isShut(r) ? expired() : setFailed(r);
     if (r.body.known) send(pressed, false);

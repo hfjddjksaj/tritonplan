@@ -1087,6 +1087,11 @@
 .gal-ask__one {
   margin-top: 14px;
 }
+.gal-ask__lead {
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: var(--ink);
+}
 .gal-ask__rows {
   margin-top: 6px;
 }
@@ -1108,6 +1113,37 @@
 }
 .gal-radio:checked {
   border: 5px solid var(--gold);
+}
+/* In little room the note takes a second line, not the course or the quarter. */
+.gal-ask__rows .plist__name {
+  flex: 1 0 auto;
+}
+.gal-ask__note {
+  min-width: 0;
+  text-align: right;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+.gal-ask__acts {
+  align-items: center;
+  gap: 16px;
+}
+.gal-ask__acts .tlink {
+  font-size: 12.5px;
+}
+/* The whole form in the question about a file: its fields are a dialog's, all alike. */
+.gal-question .msel,
+.gal-question .gal-who__box {
+  font-size: 12.5px;
+  background: var(--surface-2);
+}
+.gal-question .msel {
+  max-width: none;
+  height: 32px;
+}
+.gal-question .mappop__foot .tlink {
+  align-self: flex-start;
+  font-size: 12.5px;
 }
 
 @media (max-width: 900px) {
@@ -1403,6 +1439,20 @@
   .gal-ask__rows .plist__row {
     min-height: 44px;
     font-size: 13.5px;
+  }
+  .gal-ask__acts .tlink,
+  .gal-question .mappop__foot .tlink {
+    min-height: 40px;
+  }
+  .gal-question input.field__input,
+  .gal-question .msel {
+    height: 40px;
+  }
+  /* Under 16px, iOS zooms the page when a field takes focus. */
+  .gal-question input.field__input,
+  .gal-question .msel,
+  .gal-question .gal-who__box {
+    font-size: 16px;
   }
 }
 @media (max-width: 350px) {
