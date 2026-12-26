@@ -5,7 +5,8 @@ import type { Me } from '../lib/cloud/api';
 import { nav } from '../lib/nav';
 import { makeTestBoot } from '../test/boot';
 import { AccountMenu } from './AccountMenu';
-import { AccountMenuFrame, MenuRow } from './AccountMenuFrame';
+import { AccountMenuFrame } from './AccountMenuFrame';
+import { MenuRow } from './MenuRow';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

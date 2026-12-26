@@ -7,8 +7,8 @@ import { useClickAway } from '../hooks/useClickAway';
 import { useEscapeKey } from '../hooks/useEscapeKey';
 import { GALLERY_NAME, PRODUCT_NAME } from '../lib/brand';
 import { nav } from '../lib/nav';
-import { MenuRow } from './AccountMenuFrame';
 import { Calendar, ChevronDown, Pages, Trident } from './icons';
+import { MenuRow } from './MenuRow';
 
 const PLACES = [
   { place: 'planner', href: '/', name: 'Planner', Icon: Calendar },

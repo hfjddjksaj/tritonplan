@@ -2,16 +2,17 @@
  * The account's button and menu, in the planner and in the gallery: whose account it is, and the rows about the account
  * itself (password, Google, signing out, deleting it) with their dialogs. What else its menu offers, each app brings.
  */
-import { useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { apiPost, type Me } from '../lib/cloud/api';
 import { saveBeforeLeaving } from '../lib/leave';
 import { nav } from '../lib/nav';
 import { clearPendingMigration } from '../lib/migration';
 import { forgetLocalAppearance } from '../lib/skins/local';
 import { useClickAway } from '../hooks/useClickAway';
-import { Check, ChevronDown, External, Key, SignOut, Trash, Unlink } from './icons';
+import { ChevronDown, Key, SignOut, Trash, Unlink } from './icons';
 import { ChangePasswordDialog } from './ChangePasswordDialog';
 import { DeleteAccountDialog } from './DeleteAccountDialog';
+import { MenuRow } from './MenuRow';
 import { failureText } from './auth/copy';
 
 /** The letter on the account's button. */
@@ -145,50 +146,5 @@ export function AccountMenuFrame<D extends string = never>({
       {children?.(dialog.own, close)}
       {dialog.account === 'delete' && <DeleteAccountDialog me={me} gallery={gallery} onClose={close} />}
     </>
-  );
-}
-
-/** One row of a menu: a button, or with `href` a link. One that leaves the site opens in a new tab and is marked ↗. */
-export function MenuRow({
-  icon,
-  danger = false,
-  href,
-  here = false,
-  onClick,
-  children,
-}: {
-  icon: ReactNode;
-  danger?: boolean;
-  /** A real link, so middle-click and "copy link" work; the click handler then only closes the menu. */
-  href?: string;
-  /** The link leads to where you are: ticked. */
-  here?: boolean;
-  onClick: (e: MouseEvent) => void;
-  children: ReactNode;
-}) {
-  const out = href?.startsWith('http');
-  const row = {
-    className: `menu__row${danger ? ' menu__row--danger' : ''}`,
-    role: 'menuitem',
-    onClick,
-    children: (
-      <>
-        <span className="menu__icon" aria-hidden="true">{icon}</span>
-        <span className="menu__label">{children}</span>
-        {out && <span className="menu__icon" aria-hidden="true"><External size={11} /></span>}
-        {here && <span className="menu__check" aria-hidden="true"><Check size={14} strokeWidth={2.6} /></span>}
-      </>
-    ),
-  };
-  return href ? (
-    <a
-      {...row}
-      href={href}
-      target={out ? '_blank' : undefined}
-      rel={out ? 'noopener noreferrer' : undefined}
-      aria-current={here ? 'page' : undefined}
-    />
-  ) : (
-    <button type="button" {...row} />
   );
 }
