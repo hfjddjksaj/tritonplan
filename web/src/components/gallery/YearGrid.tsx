@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { quarterLabel } from '@triton/shared';
 import { isPlainClick } from '../../lib/gallery/nav';
 import { isSummer, seasonName, type YearTable } from '../../lib/gallery/quarters';
@@ -49,13 +49,19 @@ export function YearGrid({ table, current, onPick, cell, href }: {
 }): JSX.Element {
   const grid = useRef<HTMLDivElement>(null);
   const [last, setLast] = useState(current); // the one that has, or had, the focus
-  const codes = table.years.flatMap((y) => y.cells);
-  const stop = last !== null && codes.includes(last) ? last : codes.find((c) => c !== null);
+  const held = useRef<Element | null>(null); // its place, while it has it
+  const codes = table.years.flatMap((y) => y.cells).filter((c) => c !== null);
+  const stop = [last, current].find((c) => c !== null && codes.includes(c)) ?? codes[0];
 
-  useLayoutEffect(() => {
+  const enter = () => {
     const el = grid.current!.querySelector<HTMLElement>('[tabindex="0"]');
     if (el) show(grid.current!, el);
-  }, []);
+  };
+  useLayoutEffect(enter, []);
+  // A quarter may go while it has the focus.
+  useLayoutEffect(() => {
+    if (held.current && !held.current.isConnected) enter();
+  }, [table]);
 
   function onKeyDown(e: KeyboardEvent) {
     const el = (e.target as Element).closest<HTMLElement>('[data-quarter]');
@@ -77,7 +83,11 @@ export function YearGrid({ table, current, onPick, cell, href }: {
       'aria-label': quarterLabel(code),
       'aria-current': code === current || undefined,
       tabIndex: code === stop ? 0 : -1,
-      onFocus: () => setLast(code),
+      onFocus: (e: FocusEvent) => {
+        setLast(code);
+        held.current = e.currentTarget;
+      },
+      onBlur: () => { held.current = null; },
       children: cell(code),
     };
     if (!href) return <button key={code} type="button" {...own} onClick={() => onPick(code)} />;

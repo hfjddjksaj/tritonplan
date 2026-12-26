@@ -368,7 +368,7 @@
   aspect-ratio: 56 / 40;
   margin-bottom: 6px;
   border-radius: 10px;
-  background: var(--canvas);
+  background: color-mix(in srgb, var(--canvas) 84%, var(--surface));
 }
 .gal-album__pic {
   overflow: hidden;

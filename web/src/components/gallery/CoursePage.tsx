@@ -12,7 +12,7 @@ import { useSceneryOf } from './Scene';
 
 export function CoursePage({ route, phone }: { route: Extract<GalleryRoute, { page: 'course' }>; phone: boolean }): JSX.Element {
   const { course } = route;
-  const { value, failed, again } = useListing(course);
+  const { value, failed, again } = useListing(course, route.quarter);
   const list = useCourses().value;
   const nothing = failed?.status === 404;
 
@@ -21,15 +21,16 @@ export function CoursePage({ route, phone }: { route: Extract<GalleryRoute, { pa
     () => value?.quarters.map((q) => q.quarter) ?? list?.courses.find((c) => c.course === course)?.quarters ?? [],
     [value, list, course],
   );
-  const quarter = route.quarter !== null && quarters.includes(route.quarter) ? route.quarter : null;
+  const there = route.quarter !== null && quarters.includes(route.quarter);
   // But only the course's own answer sends one elsewhere: the list may be older.
-  const newest = value && !nothing && !quarter ? quarters[0] : undefined;
+  const newest = value && !there ? quarters[0]! : null;
+  const quarter = there ? route.quarter : newest;
   useEffect(() => {
     if (newest) go({ page: 'course', course, quarter: newest }, 'replace');
   }, [course, newest]);
 
   useSceneryOf(nothing ? null : undefined);
-  useTitle(quarter && !nothing ? pageTitle(route) : course);
+  useTitle(quarter && !nothing ? pageTitle({ ...route, quarter }) : course);
 
   const instructors = value?.quarters.find((q) => q.quarter === quarter)?.instructors;
   const away = value ? null : failed;

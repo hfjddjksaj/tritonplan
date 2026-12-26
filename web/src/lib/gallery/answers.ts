@@ -1,7 +1,8 @@
 /**
  * What the server says about the gallery, kept while the page is open: a page that comes back shows at once what it
  * showed before and asks again when that has grown old, and all who show the same share one request. It is the only cache
- * there is. `useAnswer` shows an answer; after a change of ours, `forget` says which ones no longer hold.
+ * there is. `useAnswer` shows an answer; after a change of ours, `forget` says which ones no longer hold; `drop` is for one
+ * that is worse than none.
  */
 import { useCallback, useSyncExternalStore } from 'react';
 import type { ApiResult } from '../cloud/api';
@@ -106,7 +107,10 @@ async function send(path: string, k: Kept): Promise<void> {
     k.from = n;
     show(k, { value: answer.body, failed: last ? null : k.shown.failed });
   } else if (last && !sameFailure(k.shown.failed, answer)) {
-    show(k, { value: k.shown.value, failed: answer });
+    // That it is not there is an answer as well, and no old value stands beside it, nor one that was asked for before.
+    const gone = answer.status === 404;
+    if (gone) k.from = n;
+    show(k, { value: gone ? null : k.shown.value, failed: answer });
   }
 }
 
@@ -116,8 +120,9 @@ async function send(path: string, k: Kept): Promise<void> {
  * news, and `failed` stays the same object: whoever asks every few seconds goes by a clock, not by what came back. `again`
  * asks now, unless the answer is on its way (Try again, or every few seconds). After a change of ours use `forget`: what
  * is on its way may have been read before it.
+ * `current`: the value is as good as new. One that is not may be shown, but that something is missing in it means nothing.
  */
-export function useAnswer<T>(path: string | null): { value: T | null; failed: Failed | null; again(): void } {
+export function useAnswer<T>(path: string | null): { value: T | null; current: boolean; failed: Failed | null; again(): void } {
   const watch = useCallback((tell: () => void) => {
     if (path === null) return () => {};
     const k = keep(path);
@@ -134,7 +139,8 @@ export function useAnswer<T>(path: string | null): { value: T | null; failed: Fa
     k.anew = true;
     look(path!, k);
   }, [path]);
-  return { value: value as T | null, failed, again };
+  const current = value !== null && failed === null && Date.now() < keep(path!).until;
+  return { value: value as T | null, current, failed, again };
 }
 
 /** What begins with `prefix` is no longer new: whoever shows it asks again, and keeps what is on screen meanwhile. */
@@ -145,6 +151,14 @@ export function forget(prefix = ''): void {
     k.since = k.sent + 1;
     look(path, k);
   }
+}
+
+/** What is kept of `path` is of no use to whoever shows it: it goes off the screen, and they wait for another. */
+export function drop(path: string): void {
+  const k = keep(path);
+  k.until = 0;
+  if (k.shown !== NOTHING) show(k, NOTHING);
+  look(path, k);
 }
 
 /** For whoever comes back to the page: what is on screen and no longer new is asked for again, and stays until then. */

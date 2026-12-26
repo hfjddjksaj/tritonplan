@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, StrictMode, useState, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { nav } from '../nav';
-import { ask, forget, forgetAccount, renew, resetAnswersForTests, useAnswer } from './answers';
+import { ask, drop, forget, forgetAccount, renew, resetAnswersForTests, useAnswer } from './answers';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -287,6 +287,56 @@ describe('useAnswer', () => {
     await pass(1);
     await settle();
     expect(says('/courses')).toBe('- failed 0');
+  });
+});
+
+describe('an answer that is no longer new', () => {
+  let current: boolean;
+  function Now() { ({ current } = useAnswer('/courses/CSE-130')); return null; }
+  const look = async () => { await render(null); await render(<Now />); return current; };
+
+  it('says so from 60 s on, after a change of ours and after a failure, until the next answer', async () => {
+    await render(<Now />);
+    expect(current).toBe(false); // there is none
+    await sent[0]!.answer(200, { n: 1 });
+    expect(current).toBe(true);
+    await pass(59_999);
+    expect(await look()).toBe(true);
+    await pass(1);
+    expect(await look()).toBe(false);
+    await sent[1]!.answer(200, { n: 1 });
+    expect(current).toBe(true);
+    act(() => forget('/courses'));
+    expect(await look()).toBe(false);
+    await sent[2]!.drop();
+    expect(current).toBe(false);
+    expect(await look()).toBe(false);
+  });
+
+  it('dropped, it goes off the screen, and what is on its way already will do', async () => {
+    await render(<User path="/courses/CSE-130" />);
+    await sent[0]!.answer(200, { n: 1 });
+    act(() => drop('/courses/CSE-130'));
+    await settle();
+    expect([says('/courses/CSE-130'), sent.length]).toEqual(['-', 2]);
+    act(() => drop('/courses/CSE-130'));
+    await settle();
+    expect(sent).toHaveLength(2);
+    await sent[1]!.answer(200, { n: 2 });
+    expect(says('/courses/CSE-130')).toBe('2');
+  });
+
+  it('does not stand beside a 404, which says that it is gone', async () => {
+    await render(<User path="/courses/CSE-130" />);
+    await sent[0]!.answer(200, { n: 1 });
+    act(() => forget('/courses'));
+    await settle();
+    act(() => forget('/courses'));
+    await settle();
+    await sent[2]!.answer(404, { error: 'not_found' });
+    expect(says('/courses/CSE-130')).toBe('- failed 404');
+    await sent[1]!.answer(200, { n: 1 }); // asked before it
+    expect(says('/courses/CSE-130')).toBe('- failed 404');
   });
 });
 

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { renew, resetAnswersForTests } from '../../lib/gallery/answers';
+import { forget, renew, resetAnswersForTests } from '../../lib/gallery/answers';
 import type { CourseListing, InstructorFiles } from '../../lib/gallery/listing';
 import { go, useRoute } from '../../lib/gallery/nav';
 import { resetTabForTests } from '../../lib/gallery/tab';
@@ -75,11 +75,15 @@ async function mount(path: string, phone = false) {
   act(() => root.render(<StrictMode><Gallery phone={phone} /></StrictMode>));
   await settle();
 }
-/** Somebody comes back to the tab, and what is on screen has grown old. */
-async function aMinuteLater() {
+/** All that has been answered has grown old. */
+function pass() {
   const then = Date.now() + 61_000;
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(then);
+}
+/** Somebody comes back to the tab after that. */
+async function aMinuteLater() {
+  pass();
   act(() => renew());
   await settle();
 }
@@ -117,6 +121,114 @@ describe('the address of a course', () => {
     answers['/courses/MATH-18'] = () => json(200, listing('MATH 18', ['FA26', 'FA25']));
     await aMinuteLater();
     expect([address(), heading()!.textContent]).toEqual(['/gallery/MATH-18/FA26', 'MATH 18 Fall 2026']);
+  });
+
+  describe('with a listing kept from before', () => {
+    /** Every address there has been, and what the page said under it. */
+    let seen: string[];
+    const note = () => {
+      const now = `${address()}: ${heading()?.textContent ?? ''} ${cards().length}`;
+      if (seen.at(-1) !== now) seen.push(now);
+    };
+    const visit = async (quarter: string | null) => {
+      act(() => go({ page: 'course', course: 'MATH 18', quarter }));
+      note();
+      await settle();
+      note();
+    };
+    const asked = () => calls.filter((c) => c === '/courses/MATH-18').length;
+    let arrive: (r: Response) => Promise<void>;
+    const onItsWay = () => {
+      answers['/courses/MATH-18'] = () => new Promise((r) => { arrive = async (a) => { await act(async () => r(a)); await settle(); note(); }; });
+    };
+
+    beforeEach(async () => {
+      seen = [];
+      answers['/courses'] = () => json(200, { courses: [] });
+      answers['/courses/MATH-18'] = () => json(200, listing('MATH 18', ['FA26', 'FA25']));
+      await mount('/gallery/MATH-18/FA26');
+      await act(async () => go({ page: 'home' }));
+    });
+
+    it.each([['that has grown old', pass], ['that a change of ours has made old', () => act(() => forget('/courses'))]])(
+      '%s: a quarter that has come since is shown, and nothing else before it',
+      async (_, age) => {
+        age();
+        onItsWay();
+        await visit('WI27');
+        await arrive(json(200, listing('MATH 18', ['WI27', 'FA26', 'FA25'])));
+        expect(seen).toEqual(['/gallery/MATH-18/WI27:  0', '/gallery/MATH-18/WI27: MATH 18 Winter 2027 1']);
+        expect(asked()).toBe(2);
+      },
+    );
+
+    it('and the quarter is not there either: only the new answer says so', async () => {
+      pass();
+      onItsWay();
+      await visit('WI27');
+      expect(address()).toBe('/gallery/MATH-18/WI27');
+      await arrive(json(200, listing('MATH 18', ['SP26', 'FA25'])));
+      expect(seen).toEqual(['/gallery/MATH-18/WI27:  0', '/gallery/MATH-18/SP26: MATH 18 Spring 2026 1']);
+    });
+
+    it('a new answer that cannot be had: the address stays, it says why, and Try again asks', async () => {
+      pass();
+      answers['/courses/MATH-18'] = () => json(500, { error: 'server' });
+      await visit('WI27');
+      expect([address(), cards().length]).toEqual(['/gallery/MATH-18/WI27', 0]);
+      expect(main().querySelector('[role="alert"]')).not.toBeNull();
+      onItsWay();
+      act(() => [...main().querySelectorAll('button')].find((b) => b.textContent === 'Try again')!.click());
+      await settle();
+      expect(main().textContent).toBe('');
+      await arrive(json(200, listing('MATH 18', ['WI27', 'FA26'])));
+      expect(seen.at(-1)).toBe('/gallery/MATH-18/WI27: MATH 18 Winter 2027 1');
+    });
+
+    it('the course alone leads to the newest there is now, not to the newest there was', async () => {
+      pass();
+      onItsWay();
+      await visit(null);
+      await arrive(json(200, listing('MATH 18', ['WI27', 'FA26', 'FA25'])));
+      expect(seen).toEqual(['/gallery/MATH-18:  0', '/gallery/MATH-18/WI27: MATH 18 Winter 2027 1']);
+    });
+
+    it.each([null, 'WI19'])('that is still new, it leads on at once, and nobody is asked: %s', async (quarter) => {
+      await visit(quarter);
+      expect(seen).toEqual(['/gallery/MATH-18/FA26: MATH 18 Fall 2026 1']);
+      expect(asked()).toBe(1);
+    });
+
+    it('that has the quarter, it is shown at once, however old', async () => {
+      pass();
+      onItsWay();
+      await visit('FA25');
+      expect(seen).toEqual(['/gallery/MATH-18/FA25: MATH 18 Fall 2025 1']);
+      expect(asked()).toBe(2);
+    });
+
+    it('while one looks at the course: a quarter it does not know is asked for as well', async () => {
+      await visit('FA26');
+      pass();
+      answers['/courses/MATH-18'] = () => json(200, listing('MATH 18', ['WI27', 'FA26']));
+      await visit('WI27');
+      expect(seen).toEqual(['/gallery/MATH-18/FA26: MATH 18 Fall 2026 1', '/gallery/MATH-18/WI27:  0', '/gallery/MATH-18/WI27: MATH 18 Winter 2027 1']);
+    });
+
+    it('a course that had lost its files and has one again never says that there is nothing', async () => {
+      const lost = answers['/courses/MATH-18']!;
+      delete answers['/courses/MATH-18'];
+      await visit('FA26');
+      await aMinuteLater();
+      expect(heading()!.textContent).toBe('Nothing for MATH 18 yet');
+      await act(async () => go({ page: 'home' }));
+      pass();
+      seen = [];
+      answers['/courses/MATH-18'] = lost;
+      await visit('FA26');
+      expect(seen.at(-1)).toBe('/gallery/MATH-18/FA26: MATH 18 Fall 2026 1');
+      expect(document.activeElement).toBe(heading());
+    });
   });
 });
 
@@ -229,6 +341,43 @@ describe('the album', () => {
     expect(calls.filter((c) => c === '/courses/MATH-18')).toHaveLength(2);
     expect([album(), document.activeElement]).toEqual([box, at]);
   });
+
+  describe('a listing that comes with less, while it is open', () => {
+    const now = async (...quarters: string[]) => {
+      answers['/courses/MATH-18'] = () => json(200, listing('MATH 18', quarters));
+      await aMinuteLater();
+    };
+    beforeEach(async () => {
+      await mount('/gallery/MATH-18/SP26');
+      open();
+    });
+
+    it('without the quarter that has the focus: the current one takes it', async () => {
+      press('ArrowLeft');
+      expect(focused()).toBe('Fall 2025');
+      await now('WI27', 'SP26');
+      expect(album()).not.toBeNull();
+      expect(focused()).toBe('Spring 2026');
+    });
+
+    it('with a single one: there is nothing to choose, it closes, and the heading has the focus', async () => {
+      await now('SP26');
+      expect([album(), opener(), heading()!.textContent]).toEqual([null, null, 'MATH 18 Spring 2026']);
+      expect(document.activeElement).toBe(heading());
+    });
+
+    it('without the one on screen: the newest is, it closes, and the heading has the focus', async () => {
+      await now('WI27', 'FA26');
+      expect([address(), album(), heading()!.textContent]).toEqual(['/gallery/MATH-18/WI27', null, 'MATH 18 Winter 2027']);
+      expect(document.activeElement).toBe(opener());
+    });
+
+    it('without any: what says so has the focus', async () => {
+      delete answers['/courses/MATH-18'];
+      await aMinuteLater();
+      expect(document.activeElement!.textContent).toBe('Nothing for MATH 18 yet');
+    });
+  });
 });
 
 describe('the instructors', () => {
@@ -274,6 +423,20 @@ describe('until there is an answer, and without one', () => {
     await settle();
     expect([heading(), cards().length]).toEqual([node, 1]);
     expect(album()).not.toBeNull();
+  });
+
+  it.each([
+    ['there is nothing after all', () => json(404, { error: 'not_found' }), 'Nothing for MATH 18 yet'],
+    ['that quarter is gone', () => json(200, listing('MATH 18', ['WI27', 'SP26'])), 'MATH 18 Winter 2027'],
+  ])('the heading had it from the list, and %s: the focus is on what it says then', async (_, answer, says) => {
+    await mount('/gallery/MATH-20D/FA26');
+    let arrive!: () => void;
+    answers['/courses/MATH-18'] = () => new Promise((r) => { arrive = () => r(answer()); });
+    await act(async () => go({ page: 'course', course: 'MATH 18', quarter: 'FA26' }));
+    expect(document.activeElement!.textContent).toBe('MATH 18 Fall 2026');
+    await act(async () => arrive());
+    await settle();
+    expect([heading()!.textContent, document.activeElement]).toEqual([says, heading()]);
   });
 
   it('nothing is said that may turn out otherwise', async () => {

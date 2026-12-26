@@ -3,7 +3,7 @@
  * Forward, and what a change of page asks for (the focus, the scroll position, the name in the tab).
  */
 import {
-  createContext, useContext, useEffect, useRef, useSyncExternalStore,
+  createContext, useContext, useEffect, useLayoutEffect, useRef, useSyncExternalStore,
   type AnchorHTMLAttributes, type HTMLAttributes, type MouseEvent,
 } from 'react';
 import { GALLERY_NAME, PRODUCT_NAME } from '../brand';
@@ -47,7 +47,7 @@ function tidy(): void {
 function watch(fn: () => void): () => void {
   if (!watching.size) {
     entry = entryKey();
-    arriving = null;
+    arriving = had = null;
     window.addEventListener('popstate', onTravel);
     tidy();
   }
@@ -167,6 +167,8 @@ const LEFT_MAX = 50;
 let heading: HTMLElement | null = null;
 /** The page has changed and is not all there yet. `from`: what had the focus then. `met`: its heading has been seen. */
 let arriving: { from: Element | null; top: number; met?: boolean } | null = null;
+/** What had the focus when the last heading went. */
+let had: Element | null = null;
 
 /** What a page scrolls in: the box around its heading that scrolls. */
 function scrollerOf(el: HTMLElement): Element {
@@ -187,21 +189,27 @@ function leave(route: GalleryRoute): void {
  * The heading of a page, once on each. After a change of page it gets the focus, and the box it scrolls in is at its
  * top, or where one left it: after Back and Forward, and always on the front page. A heading may come late, once the page
  * knows what it is about; the focus is then left to whoever has moved on meanwhile. Nothing of this on the first load.
+ * One that takes the place of another on the same page has the focus if that went with the other.
  * `ready`: what stands under it is there as well. Until then the page may be too short for the place one is to come back to.
  */
 export function PageHeading({ ready = true, ...props }: { ready?: boolean } & HTMLAttributes<HTMLHeadingElement>): JSX.Element {
   const route = useRoute();
   const ref = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => () => { had = document.activeElement; }, []); // this runs while it is still there
   useEffect(() => {
     const el = ref.current!;
     heading = el;
+    const at = document.activeElement;
+    const free = !at || at === document.body;
+    let take = free && had !== null && !had.isConnected;
+    had = null;
     if (arriving) {
       const { from, top, met } = arriving;
       arriving = ready ? null : { from, top, met: true };
-      const at = document.activeElement;
-      if (!met && (!at || at === document.body || at === from)) el.focus({ preventScroll: true });
+      if (!met && (free || at === from)) take = true;
       if (ready) scrollerOf(el).scrollTop = top;
     }
+    if (take) el.focus({ preventScroll: true });
     return () => {
       if (heading === el) heading = null;
     };

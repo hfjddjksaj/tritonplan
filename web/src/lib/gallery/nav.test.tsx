@@ -345,6 +345,44 @@ describe('a change of page', () => {
     });
   });
 
+  describe('a heading that gives way to another on the same page', () => {
+    function Two({ first, gap = false }: { first: boolean; gap?: boolean }) {
+      useRoute();
+      return (
+        <>
+          <input />
+          {!gap && (first ? <section><PageHeading ready={false}>One</PageHeading></section> : <div><PageHeading>Two</PageHeading></div>)}
+        </>
+      );
+    }
+    const input = () => container.querySelector('input')!;
+    const focused = () => `${document.activeElement!.tagName} ${document.activeElement!.textContent}`;
+
+    it('hands the focus on, also when there is none for a while', () => {
+      render(<Two first />);
+      act(() => go(MATH));
+      expect(focused()).toBe('H1 One');
+      render(<Two first={false} />);
+      expect(focused()).toBe('H1 Two');
+      render(<Two first={false} gap />);
+      expect(document.activeElement).toBe(document.body);
+      render(<Two first />);
+      expect(focused()).toBe('H1 One');
+    });
+
+    it('if it had it: not on the first load, and not from whoever has moved on', () => {
+      act(() => root.render(null));
+      render(<Two first />);
+      render(<Two first={false} />);
+      expect(document.activeElement).toBe(document.body);
+      act(() => go(MATH));
+      expect(focused()).toBe('H1 Two');
+      input().focus();
+      render(<Two first />);
+      expect(document.activeElement).toBe(input());
+    });
+  });
+
   it('names the page in the tab', () => {
     expect(document.title).toBe('Syllabus Gallery · TritonPlan');
     act(() => go(MATH));

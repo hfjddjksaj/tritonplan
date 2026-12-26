@@ -69,6 +69,21 @@ describe('the grid of quarters', () => {
     expect(container.querySelector('[aria-current]')).toBeNull();
   });
 
+  it('a quarter that goes while it has the focus gives it to the current one; one that has not changes nothing', () => {
+    render();
+    press('End');
+    expect(focused()).toBe('Summer I 2024');
+    render({ table: schoolYears(['WI27', 'FA26', 'SP26', 'S124', 'WI24']) });
+    expect(focused()).toBe('Summer I 2024');
+    render({ table: schoolYears(['WI27', 'FA26', 'SP26']) });
+    expect(focused()).toBe('Winter 2027');
+    press('ArrowLeft');
+    expect(focused()).toBe('Fall 2026');
+    act(() => (document.activeElement as HTMLElement).blur());
+    render({ table: schoolYears(['WI27', 'SP26']) });
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it('the arrow keys go through it in the order one reads it, past the empty places, and stop at the ends', () => {
     render({ current: 'FA26' });
     const way = ['Winter 2027', 'Fall 2025', 'Spring 2026', 'Winter 2024', 'Summer I 2024'];

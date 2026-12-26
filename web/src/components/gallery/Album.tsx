@@ -50,8 +50,10 @@ export function Album({ course, quarter, quarters, ready }: {
   const box = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const table = useMemo(() => schoolYears(quarters), [quarters]);
+  const several = quarters.length > 1;
+  /** The focus to the heading. */
+  const back = () => (button.current ?? box.current?.querySelector('h1'))?.focus({ preventScroll: true });
   const close = () => {
-    const back = () => button.current?.focus({ preventScroll: true });
     setOpen(false);
     back();
     // After a press elsewhere the browser gives it to what was pressed, or, where that is nothing, to nobody.
@@ -61,11 +63,14 @@ export function Album({ course, quarter, quarters, ready }: {
   };
   useClickAway(open, box, close);
   useEscapeKey(close, open);
-  // Back and Forward lead to another quarter as well.
-  useLayoutEffect(() => setOpen(false), [course, quarter]);
+  // Another quarter is on screen, by Back or because this one is gone; or there is nothing left to choose.
+  useLayoutEffect(() => {
+    if (!open) return;
+    setOpen(false);
+    back();
+  }, [course, quarter, several]);
 
   const at = (code: string): GalleryRoute => ({ page: 'course', course, quarter: code });
-  const several = quarters.length > 1;
   const words = (
     <>
       {course}
