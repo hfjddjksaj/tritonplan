@@ -3,7 +3,7 @@ import { act, StrictMode, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { GalleryLink, go, OpenRoute, PageHeading, takeReturned, useRoute, useTitle } from './nav';
 import { routePath, type GalleryRoute } from './routes';
-import { resetTabForTests } from './tab';
+import { leaveForCheck, resetTabForTests, takeCheck } from './tab';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -164,6 +164,7 @@ describe('GalleryLink', () => {
 describe('takeReturned', () => {
   it('reads what the sign-in added to the address, once, and leaves the rest', async () => {
     visit(`/gallery/MATH-20D/FA26?open=${ID}&ucsd=ok&x=1`);
+    leaveForCheck(`/gallery/MATH-20D/FA26?open=${ID}&x=1`);
     render(<Where />);
     const entries = window.history.length;
     expect(takeReturned()).toEqual({ open: ID, ucsd: 'ok' });
@@ -184,9 +185,22 @@ describe('takeReturned', () => {
     ['', { open: null, ucsd: null }],
   ])('%s', (query, returned) => {
     visit(`/gallery${query}`);
+    leaveForCheck(`/gallery${query.replace(/[?&]ucsd=.*/, '')}`);
     expect(takeReturned()).toEqual(returned);
     expect(address()).toBe('/gallery');
   });
+
+  it.each([null, '/gallery', `/gallery/MATH-20D/FA26?open=${ID.replace('0', '1')}`, '', '{', 'null'])(
+    'how a check went counts only for the address it was made for: %s is another',
+    (begun) => {
+      sessionStorage.clear();
+      if (begun !== null) leaveForCheck(begun);
+      visit(`/gallery/MATH-20D/FA26?open=${ID}&ucsd=taken`);
+      expect(takeReturned()).toEqual({ open: ID, ucsd: null });
+      expect(address()).toBe('/gallery/MATH-20D/FA26');
+      expect(takeCheck()).toBeNull();
+    },
+  );
 });
 
 describe('a change of page', () => {

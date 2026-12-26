@@ -24,14 +24,17 @@ export function useListing(course: string, quarter: string | null) {
   return useless ? { ...answer, value: null, failed: null } : answer;
 }
 
-/** Where a file of the course belongs, or null when it is not among them. */
-export function placeOf({ course, quarters }: CourseListing, id: string): { course: string; quarter: string; kind: GalleryKind; title: string | null } | null {
+/** Where a file belongs, and what it is called. */
+export interface Place { course: string; quarter: string; kind: GalleryKind; title: string | null; instructors: string[] }
+
+/** That of a file of the course, or null when it is not among them. */
+export function placeOf({ course, quarters }: CourseListing, id: string): Place | null {
   for (const { quarter, instructors } of quarters) {
-    for (const { syllabi, slides } of instructors) {
-      for (const [kind, files] of [['syllabus', syllabi], ['slides', slides]] as const) {
-        const file = files.find((f) => f.id === id);
-        if (file) return { course, quarter, kind, title: file.title };
-      }
+    for (const kind of ['syllabus', 'slides'] as const) {
+      const files = (i: InstructorFiles) => (kind === 'slides' ? i.slides : i.syllabi);
+      const theirs = instructors.filter((i) => files(i).some((f) => f.id === id));
+      const file = theirs[0] && files(theirs[0]).find((f) => f.id === id);
+      if (file) return { course, quarter, kind, title: file.title, instructors: theirs.map((i) => i.name) };
     }
   }
   return null;

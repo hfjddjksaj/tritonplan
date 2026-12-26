@@ -8,7 +8,7 @@ import {
 } from 'react';
 import { GALLERY_NAME, PRODUCT_NAME } from '../brand';
 import { fileId, parseRoute, routePath, type GalleryRoute } from './routes';
-import { inTab, keepInTab } from './tab';
+import { inTab, keepInTab, takeCheck } from './tab';
 
 /* ------------------------------------------------------------------ where one is */
 
@@ -126,7 +126,7 @@ const RESULTS = ['ok', 'not-ucsd', 'taken', 'failed'] as const;
 export interface Returned {
   /** The file that was to be opened. */
   open: string | null;
-  /** How the check with the UCSD account went. */
+  /** How the check with the UCSD account went that this tab had left for. Without one, somebody has written it there. */
   ucsd: (typeof RESULTS)[number] | null;
 }
 
@@ -140,13 +140,15 @@ export function takeReturned(): Returned {
   const params = new URLSearchParams(search);
   const open = params.get('open');
   const ucsd = params.get('ucsd');
-  if (open !== null || ucsd !== null) {
-    params.delete('open');
-    params.delete('ucsd');
+  const without = (name: string) => {
+    params.delete(name);
     const rest = params.toString();
-    rewrite(pathname + (rest && `?${rest}`) + hash);
-  }
-  return { open: fileId(open), ucsd: RESULTS.find((r) => r === ucsd) ?? null };
+    return pathname + (rest && `?${rest}`);
+  };
+  const checked = takeCheck() === without('ucsd');
+  const address = without('open');
+  if (open !== null || ucsd !== null) rewrite(address + hash);
+  return { open: fileId(open), ucsd: (checked && RESULTS.find((r) => r === ucsd)) || null };
 }
 
 /* ------------------------------------------------------------------ a change of page */
@@ -158,9 +160,9 @@ const entryKey = () => (window.history.state as { gallery?: string } | null)?.ga
  * Whose position it is: an entry's own, or the front page's, however one comes to it. On a phone that is the list of
  * courses, which is one and the same behind them all.
  */
-const placeOf = (route: GalleryRoute) => (route.page === 'home' ? 'home' : entry);
+const spotOf = (route: GalleryRoute) => (route.page === 'home' ? 'home' : entry);
 /** How far down it was when one left it. */
-const leftAt = (route: GalleryRoute) => new Map(inTab().left).get(placeOf(route)) ?? 0;
+const leftAt = (route: GalleryRoute) => new Map(inTab().left).get(spotOf(route)) ?? 0;
 /** So many of them are remembered. */
 const LEFT_MAX = 50;
 /** The heading on screen. */
@@ -180,7 +182,7 @@ function scrollerOf(el: HTMLElement): Element {
 
 function leave(route: GalleryRoute): void {
   if (!heading || arriving) return; // left before it was there: what is remembered of it holds
-  const place = placeOf(route);
+  const place = spotOf(route);
   const others = inTab().left.filter(([p]) => p !== place);
   keepInTab({ left: [...others, [place, scrollerOf(heading).scrollTop] as [string, number]].slice(-LEFT_MAX) });
 }

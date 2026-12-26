@@ -1,14 +1,15 @@
 /** Tells the gallery's owner that something is wrong with a file. For everybody, without an account; the file stays as it is. */
 import { useState, type FormEvent } from 'react';
-import { quarterLabel, type GalleryKind } from '@triton/shared';
+import { quarterLabel } from '@triton/shared';
 import { apiPost } from '../../lib/cloud/api';
 import { failedText, FILE_GONE } from '../../lib/gallery/copy';
+import type { Place } from '../../lib/gallery/listing';
 import { Dialog } from '../Dialog';
 import { Field, Message } from '../Field';
 import { Choices } from './Choices';
 
 /** All but the id is unknown behind a link one cannot open. */
-export interface Reported { id: string; course?: string; quarter?: string; kind?: GalleryKind; title?: string | null }
+export interface Reported extends Partial<Place> { id: string }
 
 const REASONS = [
   ['instructor', 'I teach this course and want it taken down'],
@@ -18,9 +19,9 @@ const REASONS = [
 ] as const;
 const TOO_MANY = "That's all the reports we can take from here for now. Try again in an hour.";
 
-/** 'MATH 20D slides, Winter 2027, Lecture 1', or as much of it as is known. */
-const about = ({ course, quarter, kind, title }: Reported): string =>
-  [[course, kind].filter(Boolean).join(' '), quarter && quarterLabel(quarter), title].filter(Boolean).join(', ');
+/** 'MATH 20D slides, Winter 2027, Dana Whitfield, Lecture 1', or as much of it as is known. */
+const about = ({ course, quarter, kind, title, instructors = [] }: Reported): string =>
+  [[course, kind].filter(Boolean).join(' '), quarter && quarterLabel(quarter), ...instructors, title].filter(Boolean).join(', ');
 
 export function ReportDialog({ file, onClose }: { file: Reported; onClose: () => void }): JSX.Element {
   const [reason, setReason] = useState<(typeof REASONS)[number][0] | null>(null);

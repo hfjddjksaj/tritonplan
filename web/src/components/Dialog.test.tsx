@@ -62,6 +62,69 @@ const CARD = (close: () => void) => (
   <AuthCard heading="Sign in" dialog={{ onClose: close, delayed: false }}><a href="/y">Last</a></AuthCard>
 );
 
+/** [name, group, more] of radio buttons, a field where there is only a name, and a button that is off, as before an answer. */
+const CHOICES = (...rows: [name: string, group?: string, more?: { defaultChecked?: boolean; disabled?: boolean }][]) => (close: () => void) => (
+  <Dialog label="One" onClose={close}>
+    {rows.map(([name, group, more]) => <input key={name} aria-label={name} type={group ? 'radio' : 'text'} name={group} {...more} />)}
+    <button type="button" disabled>Save</button>
+  </Dialog>
+);
+describe('a group of radio buttons is one stop for Tab', () => {
+  const ON = { defaultChecked: true };
+  /** From `at`, to where the dialog takes the focus itself; null: that is the browser's to do. */
+  const from = (at: string, shift = false) => {
+    named(at).focus();
+    return tab(shift) ? null : focused()!.getAttribute('aria-label');
+  };
+
+  it('at the end, none of them chosen: out by any of them, in by the last', () => {
+    render(<Page dialog={CHOICES(['Field'], ['a', 'g'], ['b', 'g'], ['c', 'g'])} />);
+    click('Open');
+    expect([from('Field'), from('a'), from('b'), from('c')]).toEqual([null, 'Close', 'Close', 'Close']);
+    expect([from('Close', true), from('c', true), from('a', true), from('Field', true)]).toEqual(['c', null, null, null]);
+  });
+
+  it('at the end, one of them chosen: that one, both ways', () => {
+    render(<Page dialog={CHOICES(['Field'], ['a', 'g'], ['b', 'g', ON], ['c', 'g'])} />);
+    click('Open');
+    expect([from('Field'), from('b'), from('Close', true), from('b', true)]).toEqual([null, 'Close', 'b', null]);
+  });
+
+  it('at the beginning, chosen or not: the browser goes on from there', () => {
+    for (const more of [undefined, ON]) {
+      render(<Page key={String(more)} dialog={CHOICES(['a', 'g', more], ['b', 'g'], ['Field'])} />);
+      click('Open');
+      expect([from('Close'), from('a'), from('b'), from('Field')]).toEqual([null, null, null, 'Close']);
+      expect([from('a', true), from('Close', true)]).toEqual([null, 'Field']);
+    }
+  });
+
+  it('with something between its buttons, as "Save to my plans" has it: the end is what comes last by Tab', () => {
+    render(<Page dialog={CHOICES(['new', 'mode', ON], ['Name'], ['replace', 'mode'])} />);
+    click('Open');
+    expect([from('new'), from('Name'), from('Close', true)]).toEqual([null, 'Close', 'Name']);
+  });
+
+  it('one that is off is none of it, and another group is another stop', () => {
+    render(<Page dialog={CHOICES(['a', 'g', ON], ['b', 'h'], ['c', 'h', { disabled: true }])} />);
+    click('Open');
+    expect([from('a'), from('b'), from('Close', true)]).toEqual([null, 'Close', 'b']);
+  });
+
+  it('those of another form are not of it either, nor are those without a name of one another', () => {
+    render(<Page dialog={(close) => (
+      <Dialog label="One" onClose={close}>
+        <form><input type="radio" name="g" aria-label="a" defaultChecked /></form>
+        <form><input type="radio" name="g" aria-label="b" /></form>
+        <input type="radio" aria-label="c" defaultChecked />
+        <input type="radio" aria-label="d" />
+      </Dialog>
+    )} />);
+    click('Open');
+    expect([from('a'), from('b'), from('c'), from('d'), from('Close', true)]).toEqual([null, null, null, 'Close', 'd']);
+  });
+});
+
 describe.each([
   ['Dialog', PLAIN, () => panel()],
   ['the sign-in card over a page', CARD, () => document.body.querySelector<HTMLElement>('.authdlg__card')!],

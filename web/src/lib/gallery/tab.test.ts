@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { SEARCH_MAX } from './course-search';
-import { inTab, keepInTab, resetTabForTests } from './tab';
+import { inTab, keepInTab, leaveForCheck, resetTabForTests, takeCheck } from './tab';
 
 const KEY = 'triton-planner:gallery-tab:v1';
 const NOTHING = { left: [], search: '' };
@@ -60,4 +60,22 @@ it('works for as long as the page is open where the browser keeps nothing', () =
   expect(inTab()).toEqual(NOTHING);
   keepInTab({ search: 'cse' });
   expect(inTab().search).toBe('cse');
+});
+
+it('a check at Google is remembered until it comes back, which loads the page anew, and only once', () => {
+  load('navigate');
+  expect(takeCheck()).toBeNull();
+  leaveForCheck('/gallery/uploads');
+  leaveForCheck('/gallery/upload');
+  load('navigate');
+  expect(takeCheck()).toBe('/gallery/upload');
+  expect(takeCheck()).toBeNull();
+  expect(inTab()).toEqual(NOTHING);
+});
+
+it('without a place to remember it, it is no check of ours', () => {
+  vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked'); });
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked'); });
+  leaveForCheck('/gallery/upload');
+  expect(takeCheck()).toBeNull();
 });

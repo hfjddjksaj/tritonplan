@@ -4,6 +4,7 @@
  */
 import { useEffect, useState } from 'react';
 import type { GalleryRoute } from '../../lib/gallery/routes';
+import { leaveForCheck } from '../../lib/gallery/tab';
 import { nav } from '../../lib/nav';
 import { GoogleMark, LoginScreen } from '../auth/LoginScreen';
 import { Dialog } from '../Dialog';
@@ -64,6 +65,10 @@ export function UcsdGate({ wanted: { route, returnTo }, failed, onReport, onClos
     await signOut();
     then();
   }
+  function toGoogle() {
+    leaveForCheck(returnTo);
+    nav.assign(google);
+  }
 
   return (
     <Dialog
@@ -75,9 +80,9 @@ export function UcsdGate({ wanted: { route, returnTo }, failed, onReport, onClos
       {why && <Message tone="error">{NOT_PASSED[why]}</Message>}
       <div className="mappop__actions">
         {refused ? (
-          <button type="button" className={look} disabled={busy} onClick={() => void leaveThisAccount(() => nav.assign(google))}>{text}</button>
+          <button type="button" className={look} disabled={busy} onClick={() => void leaveThisAccount(toGoogle)}>{text}</button>
         ) : (
-          <a className={look} href={google}>{text}</a>
+          <a className={look} href={google} onClick={() => leaveForCheck(returnTo)}>{text}</a>
         )}
       </div>
       <p className="mappop__hint gal-hint">

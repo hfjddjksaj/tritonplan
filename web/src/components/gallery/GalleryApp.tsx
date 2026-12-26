@@ -62,7 +62,7 @@ const ask = (on: GalleryRoute, route: GalleryRoute, failed: NotPassed | null = n
   returnTo: on.page === 'course' && route.page === 'file' ? `${routePath(on)}?open=${route.id}` : routePath(route),
 });
 
-/** The check has led here, or somebody has written that it did: nothing in this says that they may go on. */
+/** The check has led here, or somebody has written this address: nothing in it says that they may go on. */
 function cameBack(on: GalleryRoute, { open, ucsd }: Returned): Asked | null {
   const failed = ucsd === 'ok' ? null : ucsd;
   if (open && on.page === 'course') return ask(on, { page: 'file', id: open }, failed);
@@ -117,7 +117,8 @@ function Gallery({
   };
   const open = useCallback((to: GalleryRoute) => {
     if (access || !isForUcsd(to)) go(to);
-    else void settled().then(() => setAsked(ask(at, to)));
+    // Another dialog opened meanwhile is what they are at now.
+    else void settled().then(() => { if (!document.querySelector('[aria-modal]')) setAsked(ask(at, to)); });
   }, [access, at, settled]);
   // They may after all, or by now: on to what was asked for, unless they have gone elsewhere.
   useEffect(() => {

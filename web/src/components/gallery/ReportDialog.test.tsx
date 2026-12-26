@@ -6,7 +6,7 @@ import { ReportDialog, type Reported } from './ReportDialog';
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const ID = '0b0e1a52-7c1f-4d7e-9a55-3f1f6d1c2b3a';
-const FILE: Reported = { id: ID, course: 'MATH 20D', quarter: 'WI27', kind: 'syllabus', title: null };
+const FILE: Reported = { id: ID, course: 'MATH 20D', quarter: 'WI27', kind: 'syllabus', title: null, instructors: ['Dana Whitfield'] };
 let container: HTMLDivElement;
 let root: Root;
 let answer: () => Response | Promise<Response>;
@@ -46,7 +46,7 @@ describe('ReportDialog', () => {
   it('asks for a reason, none of them chosen, a message, and an address if one likes', () => {
     show();
     expect(dialog().getAttribute('aria-label')).toBe('Report this file');
-    expect(dialog().querySelector('.mappop__meta')!.textContent).toBe('MATH 20D syllabus, Winter 2027');
+    expect(dialog().querySelector('.mappop__meta')!.textContent).toBe('MATH 20D syllabus, Winter 2027, Dana Whitfield');
     expect(dialog().querySelector('[role="radiogroup"]')!.getAttribute('aria-label')).toBe('Reason');
     expect(reasons().map((r) => [r.value, r.checked, r.labels![0]!.textContent])).toEqual([
       ['instructor', false, 'I teach this course and want it taken down'],
@@ -63,8 +63,10 @@ describe('ReportDialog', () => {
   });
 
   it.each<[Partial<Reported>, string | null]>([
-    [{ kind: 'slides', title: 'Lecture 9: Hash tables', course: 'CSE 12', quarter: 'S127' }, 'CSE 12 slides, Summer I 2027, Lecture 9: Hash tables'],
-    [{ kind: undefined, course: undefined, quarter: undefined, title: undefined }, null],
+    [{ kind: 'slides', title: 'Lecture 9: Hash tables', course: 'CSE 12', quarter: 'S127', instructors: ['Priyanka Venkataraman', 'Joon Haneul'] },
+      'CSE 12 slides, Summer I 2027, Priyanka Venkataraman, Joon Haneul, Lecture 9: Hash tables'],
+    [{ instructors: undefined }, 'MATH 20D syllabus, Winter 2027'],
+    [{ kind: undefined, course: undefined, quarter: undefined, title: undefined, instructors: undefined }, null],
   ])('says what it is about as far as it knows: %o', (part, meta) => {
     show({ ...FILE, ...part });
     expect(dialog().querySelector('.mappop__meta')?.textContent ?? null).toBe(meta);

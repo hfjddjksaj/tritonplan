@@ -18,10 +18,13 @@ export interface DialogAccent {
   spine: string;
 }
 
-/** What Tab stops at in a dialog. */
+/** What Tab can stop at in a dialog. Of radio buttons it does so at one: `together`. */
 const STOPS = 'a[href],:enabled:not([tabindex="-1"])';
 const STILL = { preventScroll: true };
-const focused = () => document.activeElement as HTMLElement;
+const focused = () => document.activeElement as HTMLInputElement;
+/** One and the same, or radio buttons of one group: Tab stops once for all of them. */
+const together = (a: HTMLInputElement) => (b: HTMLInputElement) =>
+  a === b || (a.type === 'radio' && b.type === 'radio' && a.name !== '' && a.name === b.name && a.form === b.form);
 
 /**
  * The backdrop and the panel over it, with the ×. The focus goes to the panel unless something in it has taken it: a field
@@ -59,10 +62,15 @@ export function Modal({ backdrop, onClose, children, ...props }: {
       const modal = at.closest('[aria-modal]');
       // A list over the dialog has a Tab of its own, and so has another dialog.
       if (e.key !== 'Tab' || e.defaultPrevented || (modal ?? el) !== el) return;
-      const stops = [...el.querySelectorAll<HTMLElement>(STOPS)];
-      if (e.shiftKey) stops.reverse();
+      const all = [...el.querySelectorAll<HTMLInputElement>(STOPS)];
+      if (e.shiftKey) all.reverse();
+      // Of a group the chosen one, or else the first on the way.
+      const stops = all.filter((stop) => {
+        const group = all.filter(together(stop));
+        return stop === (group.find((one) => one.checked) ?? group[0]);
+      });
       // Anywhere but at the end the browser knows better what comes next.
-      if (!modal || at === stops.at(-1) || (e.shiftKey && at === el)) {
+      if (!modal || together(at)(stops.at(-1)!) || (e.shiftKey && at === el)) {
         e.preventDefault();
         stops[0]!.focus();
       }

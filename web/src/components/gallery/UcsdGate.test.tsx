@@ -33,6 +33,10 @@ const LISTING: CourseListing = {
       name: 'Dana Whitfield',
       syllabi: [{ id: SYLLABUS, title: null, pages: 4, addedOn: '2026-12-01' }],
       slides: [{ id: SLIDES, title: 'Lecture 1', pages: 20, addedOn: '2026-12-01' }],
+    }, {
+      name: 'Marcus Oyelaran',
+      syllabi: [],
+      slides: [{ id: SLIDES, title: 'Lecture 1', pages: 20, addedOn: '2026-12-01' }],
     }],
   }],
 };
@@ -155,6 +159,11 @@ async function signInAs(me: Me, access: boolean) {
   await act(async () => dialog()!.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
   await settle();
 }
+/** To Google with the one button. jsdom cannot go there. */
+async function press() {
+  window.addEventListener('click', (e) => e.preventDefault(), { capture: true, once: true });
+  await click(BUTTON);
+}
 const google = (returnTo: string) => `/api/auth/google?for=ucsd&returnTo=${encodeURIComponent(returnTo)}`;
 const GATE = 'UCSD account needed';
 const FILES = 'Anyone can look through the list. The files are only for people at UCSD.';
@@ -216,10 +225,12 @@ describe('a click by somebody who may not open files', () => {
 
   describe('before it is known again what they may do', () => {
     let answer: () => void;
+    let fail: (status: number) => void;
     beforeEach(async () => {
       await visit(FALL, SAM);
       srv.instead['GET /api/gallery/access'] = () => new Promise((r) => {
         answer = () => { srv.instead = {}; r(json(200, { access: srv.access, owner: false, questions: 0 })); };
+        fail = (status) => r(json(status, { error: 'x' }));
       });
       await backToTheTab();
       await click('Syllabus');
@@ -238,6 +249,44 @@ describe('a click by somebody who may not open files', () => {
     it('waits for that: they may not', async () => {
       await comes();
       expect(says()[0]).toBe(GATE);
+      expect(address()).toBe(FALL);
+    });
+
+    it('a second click is the one that counts', async () => {
+      await click('Upload');
+      await comes();
+      expect(says()).toEqual([GATE, ADDING, BUTTON, "You'll come straight back to the upload page."]);
+      await escape();
+      expect(dialog()).toBeNull();
+    });
+
+    it('a second click, and they may: one page is open, and Back is where they were', async () => {
+      await click('Upload');
+      srv.access = true;
+      await comes();
+      expect([address(), heading(), dialog()]).toEqual(['/gallery/upload?course=MATH-20D', 'Upload', null]);
+      await travel(-1);
+      expect(address()).toBe(FALL);
+    });
+
+    it.each([500, 429])('no answer to it (%i) opens nothing: the check says what is needed', async (status) => {
+      srv.access = true;
+      srv.instead['GET /api/gallery/access'] = () => json(status, { error: 'x' });
+      await act(async () => fail(status));
+      await settle();
+      expect(says()[0]).toBe(GATE);
+      expect(address()).toBe(FALL);
+    });
+
+    it.each([false, true])('comes to nothing once another dialog is open (they may: %s)', async (may) => {
+      await click('Account');
+      await click('Appearance');
+      srv.access = may;
+      await comes();
+      expect(dialog()!.getAttribute('aria-label')).toBe('Appearance');
+      expect(address()).toBe(FALL);
+      await escape();
+      expect(dialog()).toBeNull();
       expect(address()).toBe(FALL);
     });
 
@@ -306,6 +355,9 @@ describe('signed out', () => {
   });
 
   it('with a password, as somebody who may not: the check again, and nobody is asked to sign in', async () => {
+    await visit(FALL, null);
+    await click('Syllabus');
+    await press();
     await visit(`${FALL}?open=${SYLLABUS}&ucsd=not-ucsd`, null);
     expect(says()).toHaveLength(6);
     await signInInstead();
@@ -349,6 +401,9 @@ describe('coming back from Google', () => {
     ['taken', 'That UCSD account has already confirmed another TritonPlan account.',
       'Continuing signs you out of sam.lee@example.com and in with your UCSD account.'],
   ])('%s: the check on the course’s page says why', async (ucsd, why, hint) => {
+    await visit(FALL, SAM);
+    await click('Syllabus');
+    await press();
     await visit(`${FALL}?open=${SYLLABUS}&ucsd=${ucsd}`, SAM);
     expect(address()).toBe(FALL);
     expect(heading()).toBe('MATH 20D Fall 2026');
@@ -360,6 +415,22 @@ describe('coming back from Google', () => {
     await click('Slides');
     expect(says()).toEqual([GATE, FILES, BUTTON, BACK_TO_FILE, REPORT]);
     expect(named(BUTTON).getAttribute('href')).toBe(google(`${FALL}?open=${SLIDES}`));
+    // Nor again after the page is loaded again, also with the same address once more.
+    await load();
+    expect(dialog()).toBeNull();
+    await visit(`${FALL}?open=${SYLLABUS}&ucsd=${ucsd}`, SAM);
+    expect(says()).toEqual([GATE, FILES, BUTTON, BACK_TO_FILE, REPORT]);
+  });
+
+  it.each(['not-ucsd', 'failed', 'taken'])('%s, but for another file than the check was for: nothing is said of it', async (ucsd) => {
+    await visit(FALL, SAM);
+    await click('Syllabus');
+    await press();
+    await visit(`${FALL}?open=${SLIDES}&ucsd=${ucsd}`, SAM);
+    expect(says()).toEqual([GATE, FILES, BUTTON, BACK_TO_FILE, REPORT]);
+    expect(named(BUTTON).tagName).toBe('A');
+    await visit(`${FALL}?open=${SYLLABUS}&ucsd=${ucsd}`, SAM); // and that was the one time
+    expect(says()).toEqual([GATE, FILES, BUTTON, BACK_TO_FILE, REPORT]);
   });
 
   it('signed in with a personal address: the check again, without a reason and without Sign in', async () => {
@@ -371,6 +442,8 @@ describe('coming back from Google', () => {
   it('to the upload: open, or the check over the front page', async () => {
     await visit('/gallery/upload?course=MATH-20D&ucsd=ok', ANA, true);
     expect([address(), heading(), dialog()]).toEqual(['/gallery/upload?course=MATH-20D', 'Upload', null]);
+    await visit('/gallery/upload?course=MATH-20D', SAM);
+    await press();
     await visit('/gallery/upload?course=MATH-20D&ucsd=failed', SAM);
     expect(says()).toEqual([GATE, ADDING, "Google didn't finish. Please try again.", BUTTON, "You'll come straight back to the upload page."]);
     expect(named(BUTTON).getAttribute('href')).toBe(google('/gallery/upload?course=MATH-20D'));
@@ -396,13 +469,25 @@ describe('coming back from Google', () => {
       noFileAskedFor();
     });
 
+    it.each(['not-ucsd', 'failed', 'taken'])('that they have not (%s): no check was made here, so none has gone wrong', async (ucsd) => {
+      for (const me of [SAM, null]) {
+        await visit(`${FALL}?open=${SYLLABUS}&ucsd=${ucsd}`, me);
+        expect(address()).toBe(FALL);
+        expect(says()).toEqual([GATE, FILES, BUTTON, BACK_TO_FILE, me ? REPORT : SIGN_IN + REPORT]);
+        expect(named(BUTTON).tagName).toBe('A'); // it signs nobody out
+      }
+    });
+
     it('that they have not: nothing for somebody who may', async () => {
       await visit(`/gallery/f/${SYLLABUS}?ucsd=taken`, ANA, true);
       expect(address()).toBe(`/gallery/f/${SYLLABUS}`);
       expect(dialog()).toBeNull();
     });
 
-    it('nobody is signed in who could have been refused for it', async () => {
+    it('nobody is signed in any more who could have been refused for it', async () => {
+      await visit(FALL, SAM);
+      await click('Syllabus');
+      await press();
       await visit(`${FALL}?open=${SYLLABUS}&ucsd=taken`, null);
       expect(says()).toEqual([GATE, FILES, BUTTON, BACK_TO_FILE, SIGN_IN + REPORT]);
     });
@@ -420,6 +505,9 @@ describe('the UCSD account has confirmed another account', () => {
       kind: 'tritonplan-migration', version: 1, exportedAt: '2026-10-01T00:00:00.000Z',
       terms: null, plans: null, plan: null, pool: [], appt: null, received: null, hashPlan: null,
     });
+    await visit(FALL, SAM);
+    await click('Syllabus');
+    await press();
     await visit(`${FALL}?open=${SYLLABUS}&ucsd=taken`, SAM);
     localStorage.setItem(LOCAL_PREFS_KEY, '{"skin":"winter"}');
     srv.calls = [];
@@ -557,7 +645,7 @@ describe('a report instead', () => {
     await click('Slides');
     await click('Report it');
     expect(dialog()!.getAttribute('aria-label')).toBe('Report this file');
-    expect(dialog()!.querySelector('.mappop__meta')!.textContent).toBe('MATH 20D slides, Fall 2026, Lecture 1');
+    expect(dialog()!.querySelector('.mappop__meta')!.textContent).toBe('MATH 20D slides, Fall 2026, Dana Whitfield, Marcus Oyelaran, Lecture 1');
     expect(document.activeElement).toBe(dialog());
     await escape();
     expect(dialog()).toBeNull();

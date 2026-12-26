@@ -462,6 +462,11 @@
 }
 
 /* ------------------------------------------------ dialogs */
+/* A long address, a title without a space */
+.gal-hint,
+.gal-wide {
+  overflow-wrap: anywhere;
+}
 .gal-hint {
   font-size: 12px;
   color: var(--text-muted);

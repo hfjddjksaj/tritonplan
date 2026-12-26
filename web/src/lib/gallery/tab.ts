@@ -38,6 +38,31 @@ export function forgetTab(): void {
   }
 }
 
+const CHECK = 'triton-planner:gallery-check:v1';
+
+/**
+ * This tab leaves for the check at Google. `returnTo`: the address it comes back to, which loads the page anew, so this is
+ * kept beside the rest.
+ */
+export function leaveForCheck(returnTo: string): void {
+  try {
+    sessionStorage.setItem(CHECK, returnTo);
+  } catch {
+    /* full or blocked: then the page does not say how the check went */
+  }
+}
+
+/** Where the check this tab has left for was to come back to, or null. Once. */
+export function takeCheck(): string | null {
+  try {
+    const returnTo = sessionStorage.getItem(CHECK);
+    sessionStorage.removeItem(CHECK);
+    return returnTo;
+  } catch {
+    return null;
+  }
+}
+
 /** This page has been here before: it was loaded again, or come back to. */
 function isBack(): boolean {
   const [load] = (performance.getEntriesByType?.('navigation') ?? []) as PerformanceNavigationTiming[];
