@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, StrictMode, type ReactNode } from 'react';
+import { act, StrictMode, useState, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { nav } from '../nav';
 import { ask, forget, forgetAccount, renew, resetAnswersForTests, useAnswer } from './answers';
@@ -319,6 +319,112 @@ describe('renew', () => {
     renew();
     await settle();
     expect(paths()).toEqual(['/uploads']);
+  });
+
+  /** A page as they are written: loading, failed with something under it to type into, or what there is. */
+  let states: string[];
+  let typed: string;
+  let type: (text: string) => void;
+  function Under() {
+    [typed, type] = useState('');
+    return null;
+  }
+  function Page() {
+    const { value, failed, again: retry } = useAnswer<{ n: number }>('/courses/CSE-130');
+    again.page = retry;
+    const state = value ? `value ${value.n}` : failed ? `failed ${failed.status} ${failed.error}` : 'loading';
+    states.push(state);
+    return value || !failed ? <p>{state}</p> : <div>{state}<Under /></div>;
+  }
+  /** The page shows its failure, somebody has typed under it, and four seconds later it is renewed. */
+  async function renewed() {
+    states = [];
+    await render(<Page />);
+    await sent[0]!.answer(404, { error: 'not_found' });
+    expect(states).toEqual(['loading', 'failed 404 not_found']);
+    act(() => type('half a report'));
+    await pass(4_000);
+    states = [];
+    act(() => renew());
+    await settle();
+    expect(sent).toHaveLength(2);
+    expect(states).toEqual([]);
+  }
+
+  it('a failure with nothing beside it stays on screen until there is an answer', async () => {
+    await renewed();
+    await sent[1]!.answer(200, { n: 1 });
+    expect(states).toEqual(['value 1']);
+  });
+
+  it('the same failure again changes nothing on screen', async () => {
+    await renewed();
+    await sent[1]!.answer(404, { error: 'not_found' });
+    expect(states).toEqual([]);
+    expect(typed).toBe('half a report');
+    // Nor beside a value.
+    await render(<User path="/uploads" />);
+    await sent[2]!.answer(200, { n: 1 });
+    for (const r of [3, 4]) {
+      shown = [];
+      act(() => again['/uploads']!());
+      await settle();
+      await sent[r]!.drop();
+      expect(shown).toEqual(r === 3 ? ['1 failed 0'] : []);
+    }
+  });
+
+  it('another failure takes its place, without a gap', async () => {
+    await renewed();
+    await sent[1]!.answer(429, { error: 'rate_limited', retryAfter: 60 });
+    expect(states).toEqual(['failed 429 rate_limited']);
+    expect(typed).toBe('half a report');
+    await pass(4_000);
+    act(() => renew());
+    await settle();
+    let failed: unknown;
+    function Wait() { failed = useAnswer('/courses/CSE-130').failed; return null; }
+    await render(<><Page /><Wait /></>);
+    await sent[2]!.answer(429, { error: 'rate_limited', retryAfter: 700 }); // the wait is part of what it says
+    expect(failed).toMatchObject({ status: 429, retryAfter: 700 });
+  });
+
+  it('Try again does read as asking, also while the answer is on its way already', async () => {
+    await renewed();
+    act(() => again.page!());
+    await settle();
+    expect(states).toEqual(['loading']);
+    expect(sent).toHaveLength(2);
+    await sent[1]!.answer(404, { error: 'not_found' });
+    expect(states).toEqual(['loading', 'failed 404 not_found']);
+  });
+
+  it('a page that opens anew reads as asking; one more beside a page that shows the failure takes nothing from it', async () => {
+    await renewed();
+    await sent[1]!.answer(404, { error: 'not_found' });
+    await pass(4_000);
+    await render(<><Page /><User path="/courses/CSE-130" name="beside" /></>);
+    expect(sent).toHaveLength(3);
+    expect(says('beside')).toBe('- failed 404');
+    expect(states).not.toContain('loading');
+    expect(typed).toBe('half a report');
+    await sent[2]!.answer(404, { error: 'not_found' });
+    await render(null);
+    await pass(4_000);
+    await render(<Page />);
+    expect(states.at(-1)).toBe('loading');
+    expect(sent).toHaveLength(4);
+  });
+
+  it('after a change of ours the failure stays as well until there is news', async () => {
+    await renewed();
+    await sent[1]!.answer(404, { error: 'not_found' });
+    act(() => forget('/courses'));
+    await settle();
+    expect(sent).toHaveLength(3);
+    expect(states).toEqual([]);
+    await sent[2]!.answer(200, { n: 1 });
+    expect(states).toEqual(['value 1']);
   });
 });
 
