@@ -23,7 +23,7 @@ const refuse = (e: SyntheticEvent) => e.preventDefault();
 
 export const Pages = memo(function Pages({ file, withheld = false, onCurrent, onStopped, jump }: {
   file: FileView;
-  /** No page is asked for. Grey shapes say that there are some. */
+  /** No page is asked for. Grey shapes stand for those that do not come by themselves. */
   withheld?: boolean;
   /** The page one is at, from the moment that all of them have their places. */
   onCurrent?: (n: number) => void;
@@ -33,6 +33,7 @@ export const Pages = memo(function Pages({ file, withheld = false, onCurrent, on
   jump?: Ref<(n: number) => void>;
 }): JSX.Element {
   const { id, pages } = file;
+  const blurred = withheld && (file.reason === 'explicit' || file.state === 'checking');
   const col = useRef<HTMLDivElement>(null);
   const gap = useIsMobile() ? 8 : 18;
   const [width, setWidth] = useState(0);
@@ -183,9 +184,9 @@ export const Pages = memo(function Pages({ file, withheld = false, onCurrent, on
               key={i}
               n={i + 1}
               height={height}
-              name={`Page ${i + 1} of ${pages}${withheld ? ', not shown' : ''}`}
+              name={`Page ${i + 1} of ${pages}${blurred ? ', not shown' : ''}`}
               loader={near ? loader : null}
-              blurred={near && withheld}
+              blurred={near && blurred}
             />
           );
         })}

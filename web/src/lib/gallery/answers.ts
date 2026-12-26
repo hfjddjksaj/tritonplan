@@ -4,7 +4,7 @@
  * there is. `useAnswer` shows an answer; after a change of ours, `forget` says which ones no longer hold; `drop` is for one
  * that is worse than none, and `hold` keeps one on screen that has gone.
  */
-import { useCallback, useSyncExternalStore } from 'react';
+import { useCallback, useRef, useSyncExternalStore } from 'react';
 import type { ApiResult } from '../cloud/api';
 import { apiGet } from '../cloud/get';
 import { nav } from '../nav';
@@ -120,6 +120,9 @@ async function send(path: string, k: Kept): Promise<void> {
   }
 }
 
+/** How many requests there have been for it. */
+const sentFor = (path: string | null) => (path === null ? 0 : kept.get(path)?.sent ?? 0);
+
 /**
  * The answer to `path`; null: nothing to ask for yet. While there is neither a value nor a failure it is on its way. A
  * failure beside a value is about the last attempt, and the value is the one from before. The same failure again is no
@@ -127,8 +130,14 @@ async function send(path: string, k: Kept): Promise<void> {
  * asks now, unless the answer is on its way (Try again, or every few seconds). After a change of ours use `forget`: what
  * is on its way may have been read before it.
  * `current`: the value is as good as new. One that is not may be shown, but that something is missing in it means nothing.
+ * `anew`: it was asked for after whoever calls this has come to `path`, and is not one that was kept, however new.
  */
-export function useAnswer<T>(path: string | null): { value: T | null; current: boolean; failed: Failed | null; again(): void } {
+export function useAnswer<T>(path: string | null): {
+  value: T | null; current: boolean; anew: boolean; failed: Failed | null; again(): void;
+} {
+  /** The last request there was when `path` was come to. */
+  const came = useRef<{ path: string | null; sent: number } | null>(null);
+  if (came.current?.path !== path) came.current = { path, sent: sentFor(path) };
   const watch = useCallback((tell: () => void) => {
     if (path === null) return () => {};
     const k = keep(path);
@@ -146,7 +155,8 @@ export function useAnswer<T>(path: string | null): { value: T | null; current: b
     look(path!, k);
   }, [path]);
   const current = value !== null && failed === null && Date.now() < keep(path!).until;
-  return { value: value as T | null, current, failed, again };
+  const anew = value !== null && keep(path!).from > came.current!.sent;
+  return { value: value as T | null, current, anew, failed, again };
 }
 
 /** What begins with `prefix` is no longer new: whoever shows it asks again, and keeps what is on screen meanwhile. */

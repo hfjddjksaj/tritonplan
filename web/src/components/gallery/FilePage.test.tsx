@@ -219,6 +219,10 @@ async function backToTheTab() {
   await settle();
   spy.mockRestore();
 }
+async function openAnother(file: string) {
+  act(() => go({ page: 'file', id: file }));
+  await settle();
+}
 const aMinuteLater = () => vi.setSystemTime(Date.now() + 61_000);
 
 describe('an open file', () => {
@@ -302,6 +306,31 @@ describe('an open file', () => {
     await backToTheTab();
     expect(container.querySelectorAll('.gal-paper')).toHaveLength(6);
     expect(srv.calls.filter((c) => c.includes('/pages/'))).toEqual([]);
+  });
+
+  it.each<[string, boolean]>([['explicit', false], ['exam', true]])(
+    'opened again by the owner: no page is asked for on what was known of it before, but by the new answer (%s: %s)', async (reason, comes) => {
+      const deck = (why: string) => view({ id: DECK, kind: 'slides', title: 'Unit 5', pages: 34, state: 'held', reason: why });
+      srv.files = [srv.files[0]!, deck('unavailable')];
+      await openFile(DECK);
+      expect(pagesAsked(DECK)).toEqual([1, 2, 3, 4]);
+      await openAnother(SYLLABUS);
+      let answer!: () => void;
+      srv.instead[`/files/${DECK}`] = () => new Promise((resolve) => { answer = () => resolve(json(200, deck(reason))); });
+      await travel(-1);
+      expect([address(), sheets().length, pagesAsked(DECK).length]).toEqual([`/gallery/f/${DECK}`, 34, 4]);
+      expect(el('.gal-blur')).toBeNull(); // they are on their way, as far as anybody knows
+      answer();
+      await settle();
+      expect([pagesAsked(DECK).length > 4, el('.gal-blur') === null]).toEqual([comes, comes]);
+    },
+  );
+
+  it('opened again by anybody else: what was known of it is enough', async () => {
+    await openFile(DECK);
+    await openAnother(SYLLABUS);
+    await travel(-1);
+    expect([timesAsked(`/files/${DECK}`), pagesAsked(DECK).length]).toEqual([1, 8]);
   });
 
   it('is not made to be taken along: no menu on a page, no dragging it', async () => {

@@ -277,6 +277,33 @@ describe('useAnswer', () => {
     expect(sent).toHaveLength(2);
   });
 
+  it('says whether the answer was asked for since one has come to it: neither a kept one nor one on its way was', async () => {
+    let anew: boolean | null = null;
+    function Opens({ path }: { path: string }) {
+      ({ anew } = useAnswer(path));
+      return null;
+    }
+    await render(<Opens path="/files/1" />);
+    expect(anew).toBe(false);
+    await sent[0]!.answer(200, { n: 1 });
+    expect(anew).toBe(true);
+    act(() => forget('/files/1'));
+    await settle();
+    // Away and back, with that request still out.
+    await render(<Opens path="/files/2" />);
+    expect(anew).toBe(false);
+    await sent[2]!.answer(200, { n: 2 });
+    expect(anew).toBe(true);
+    await render(<Opens path="/files/1" />);
+    expect(anew).toBe(false);
+    await sent[1]!.answer(200, { n: 1 });
+    expect(anew).toBe(false);
+    act(() => forget('/files/1'));
+    await settle();
+    await sent[3]!.answer(200, { n: 1 });
+    expect([anew, sent.length]).toEqual([true, 4]);
+  });
+
   it('an answer that breaks off on the way is given up on after a minute', async () => {
     vi.stubGlobal('fetch', vi.fn(async (_: string, { signal }: RequestInit) => new Response(new ReadableStream({
       start: (c) => { signal!.addEventListener('abort', () => c.error(signal!.reason)); },

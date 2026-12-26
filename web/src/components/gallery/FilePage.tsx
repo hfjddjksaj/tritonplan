@@ -29,7 +29,7 @@ export function FilePage({ id, phone, from, onPlace, onReport }: {
   onReport: (file: Reported) => void;
 }): JSX.Element {
   const { access } = useSession();
-  const { file, gone, failed, again, onStopped } = useFile(id);
+  const { file, sure, gone, failed, again, onStopped } = useFile(id);
   /** The course of the last file that was open here, which is still at hand when the next one is on its way, or gone. */
   const [course, setCourse] = useState<string | null>(null);
   const near = file?.course ?? course ?? from;
@@ -112,7 +112,7 @@ export function FilePage({ id, phone, from, onPlace, onReport }: {
             </div>
           )}
           {/* Nothing that may be explicit comes up unasked, not even for the owner, who alone can open it. */}
-          {file && <Pages file={file} withheld={file.reason === 'explicit'} onCurrent={onCurrent} onStopped={onStopped} jump={jump} />}
+          {file && <Pages file={file} withheld={!sure || file.reason === 'explicit'} onCurrent={onCurrent} onStopped={onStopped} jump={jump} />}
           {phone && here && (
             <button
               type="button"

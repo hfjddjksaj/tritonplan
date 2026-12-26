@@ -24,15 +24,22 @@ export interface FileView {
   reason?: string | null;
 }
 
+/** How often it is asked whether Claude is done with a file that is open. */
+const CHECKING_MS = 5_000;
+
 /**
  * The file at an address. What is there stays on screen while it is asked for again, also when the session has ended
  * meanwhile: the check stands over it then, and for another account the page is loaded anew.
  * `gone`: it is not in the gallery, or no longer. `onStopped` is for `Pages`: it finds out why no more pages come.
+ * `sure`: its pages may be asked for, as far as its state goes. For everybody but the owner that is so once there is a file.
+ * The owner can also open one that Claude has looked at again since it was here last, and may have found explicit: what was
+ * known of it then is not enough, nor is it while Claude looks.
  */
 export function useFile(id: string): {
   file: FileView | null;
+  sure: boolean;
   gone: boolean;
-  /** Why it cannot be shown, while there is nothing to show. */
+  /** Why it cannot be shown, while there is nothing to show, or nothing but what the owner had of it before. */
   failed: Failed | null;
   again(): void;
   onStopped(why: Stopped, goOn: () => void): void;
@@ -40,11 +47,32 @@ export function useFile(id: string): {
   const session = useSession();
   const { access } = session;
   const path = `/files/${id}`;
-  const { value, failed, again } = useAnswer<FileView>(access ? path : null);
+  const { value, anew, failed, again } = useAnswer<FileView>(access ? path : null);
   const [last, setLast] = useState(value);
   const gone = failed?.status === 404;
   if (value ? value !== last : gone && last) setLast(value);
   const file = value ?? (last?.id === id && !gone ? last : null);
+
+  /** The file that has been answered since it was opened. */
+  const [told, setTold] = useState<string | null>(null);
+  if (anew ? told !== id : told !== null && told !== id) setTold(anew ? id : null);
+  const old = file?.state !== undefined && told !== id;
+  useEffect(() => {
+    if (old) forget(path);
+  }, [old, path]);
+  const checking = file?.state === 'checking';
+  useEffect(() => {
+    if (!checking) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const wait = () => {
+      timer = setTimeout(() => {
+        if (document.visibilityState !== 'hidden') again();
+        wait();
+      }, CHECKING_MS);
+    };
+    wait();
+    return () => clearTimeout(timer);
+  }, [checking, again]);
 
   const expired = useRef(session.expired);
   expired.current = session.expired;
@@ -76,5 +104,12 @@ export function useFile(id: string): {
     goOn.current = null;
   }, [value, failed]);
 
-  return { file, gone, failed: file || gone || (refused && odd !== failed) ? null : failed, again, onStopped };
+  return {
+    file,
+    sure: file !== null && !old && !checking,
+    gone,
+    failed: (file && !old) || gone || (refused && odd !== failed) ? null : failed,
+    again,
+    onStopped,
+  };
 }
