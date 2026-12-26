@@ -490,6 +490,9 @@ describe('the account menu', () => {
     await click('Delete account…');
     expect(dialogs().map((d) => d.getAttribute('aria-label'))).toEqual(['Delete account']);
     expect(dialogs()[0]!.textContent).toContain('Files you added to the gallery stay there');
+    // Now, and not in the middle of a later test.
+    await pageIs('hidden');
+    expect(srv.calls.at(-1)).toBe('PUT /api/prefs');
   });
 
   it.each([
