@@ -22,7 +22,8 @@ import { SkinProvider } from './SkinProvider';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-// The registry as it is, with two switches: the chunk cannot be fetched, or the art that arrives is altered.
+// The registry as it is, but for one skin that goes without drawings, with two switches: the chunk cannot be fetched, or
+// the art that arrives is altered.
 const chunk = vi.hoisted(() => ({ lost: false, alter: (art: SkinArt): SkinArt => art }));
 vi.mock('../../lib/skins/art', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../lib/skins/art')>();
@@ -31,7 +32,7 @@ vi.mock('../../lib/skins/art', async (importOriginal) => {
     const art = await real.loadArt(skin);
     return art && chunk.alter(art);
   };
-  return { ...real, loadArt: vi.fn(load) };
+  return { ...real, AVAILABLE: new Set([...real.AVAILABLE].filter((id) => id !== 'halloween')), loadArt: vi.fn(load) };
 });
 
 let box = { width: 0, height: 0 };
@@ -684,7 +685,7 @@ describe('a season that was asked for', () => {
   });
 
   it('is shown for a chosen skin that has no drawings here, which counts as Automatic', () => {
-    expect(skinWith('mid-autumn', 'spring', christmas)).toBe('spring');
+    expect(skinWith('halloween', 'spring', christmas)).toBe('spring');
   });
 
   it('draws nothing with the skin off', () => {
