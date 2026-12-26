@@ -10,6 +10,7 @@ import { placeOf, type CourseListing, type Place } from '../../lib/gallery/listi
 import { GalleryLink, go, PageHeading, useTitle } from '../../lib/gallery/nav';
 import { Dialog } from '../Dialog';
 import { Field } from '../Field';
+import { FileBar } from './FileBar';
 import { FileRail } from './FileRail';
 import { Card } from './Home';
 import { ChevronLeft, Flag } from './icons';
@@ -135,7 +136,7 @@ export function FilePage({ id, phone, from, onPlace, onReport }: {
         </main>
       ) : (
         <main key="file" className="gal-view" aria-busy={!file}>
-          <div className="gal-bar">
+          <FileBar>
             {phone && (
               <GalleryLink
                 to={place ? { page: 'course', course: place.course, quarter: place.quarter } : near ? { page: 'course', course: near, quarter: null } : { page: 'home' }}
@@ -152,24 +153,26 @@ export function FilePage({ id, phone, from, onPlace, onReport }: {
                   <p className="gal-bar__meta">{owner && phone && <span ref={setPillSlot} />}{fileFrom(place)}</p>
                 </div>
                 {!phone && here && <PageNumber key={standing} {...here} onGo={goTo} />}
-                {owner && file ? (
-                  <Suspense fallback={report}>
-                    <OwnerFile
-                      id={id}
-                      opened={opened}
-                      slot={slot}
-                      pillSlot={phone ? pillSlot : undefined}
-                      jump={jump}
-                      of={pagesOf}
-                      onAllow={setAllowed}
-                      onEnded={(line) => setEnded({ id, line })}
-                      report={report}
-                    />
-                  </Suspense>
-                ) : report}
+                <div className="gal-bar__acts">
+                  {owner && file ? (
+                    <Suspense fallback={report}>
+                      <OwnerFile
+                        id={id}
+                        opened={opened}
+                        slot={slot}
+                        pillSlot={phone ? pillSlot : undefined}
+                        jump={jump}
+                        of={pagesOf}
+                        onAllow={setAllowed}
+                        onEnded={(line) => setEnded({ id, line })}
+                        report={report}
+                      />
+                    </Suspense>
+                  ) : report}
+                </div>
               </>
             )}
-          </div>
+          </FileBar>
           {owner && <div ref={setSlot} className="gal-slot" />}
           {file && <Pages file={file} withheld={withheld} onCurrent={onCurrent} onStopped={onStopped} jump={jump} />}
           {phone && here && (

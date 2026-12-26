@@ -937,7 +937,7 @@
 /* ------------------------------------------------ an open file: its pages, and the bar that they scroll under */
 /* The bar is in the box that scrolls, so that the heading in it can have the focus and the keys that scroll still do. */
 .gal-view {
-  --gal-bar-h: 58px;
+  --gal-bar-h: 58px; /* FileBar.tsx says it when it is higher */
   position: relative; /* over the scenery */
   min-width: 0;
   min-height: 0;
@@ -951,16 +951,27 @@
   top: 0;
   z-index: 2;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 16px;
-  height: var(--gal-bar-h);
-  padding: 0 20px 0 28px;
+  gap: 8px 16px;
+  min-height: 58px;
+  padding: 8px 20px 8px 28px;
   background: var(--surface);
   border-bottom: 1px solid var(--line);
 }
+/* Where the name would have less room than this, the state and the buttons take a row of their own under it. */
 .gal-bar__what {
-  flex: 1;
+  flex: 99999 1 160px;
   min-width: 0;
+}
+.gal-bar__acts {
+  flex: 1 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.gal-bar__acts > :not(.pill) {
+  margin-left: auto;
 }
 .gal-bar__title,
 .gal-bar__meta {
@@ -994,6 +1005,12 @@
   height: 28px;
   padding: 0 6px;
   text-align: center;
+}
+/* At this width the owner's bar was drawn with less for a long name. */
+@media (min-width: 1024px) {
+  .gal-bar__what {
+    flex-basis: 120px;
+  }
 }
 /* No scenery between two pages: it is beside them only. */
 .gal-pages {
@@ -1462,8 +1479,13 @@
     --gal-bar-h: 60px;
   }
   .gal-bar {
+    flex-wrap: nowrap;
     gap: 6px;
+    min-height: 60px;
     padding: 0 6px 0 4px;
+  }
+  .gal-bar__acts {
+    flex: none;
   }
   .gal-bar__back,
   .gal-bar__report {

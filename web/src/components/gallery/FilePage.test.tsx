@@ -370,6 +370,17 @@ describe('an open file', () => {
   });
 });
 
+it('what is said on the pages, and the page one goes to, stand clear of the bar, however high it is', async () => {
+  let high = 58;
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) { return this.matches('.gal-bar') ? high : 0; });
+  await openFile();
+  act(() => resized.forEach((tell) => tell()));
+  expect(scroller()!.style.getPropertyValue('--gal-bar-h')).toBe('58px');
+  high = 94;
+  act(() => resized.forEach((tell) => tell()));
+  expect(scroller()!.style.getPropertyValue('--gal-bar-h')).toBe('94px');
+});
+
 describe('the number', () => {
   it('follows the scrolling, and is the last one at the very bottom', async () => {
     await openFile();

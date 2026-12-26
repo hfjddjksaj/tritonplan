@@ -60,7 +60,7 @@
 }
 
 /* ------------------------------------------------ what can be done with a file */
-.gal-bar > .pill {
+.gal-bar__acts > .pill {
   flex: none;
 }
 /* On a phone it is before the course. */

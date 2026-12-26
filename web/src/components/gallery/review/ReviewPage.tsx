@@ -13,6 +13,7 @@ import {
 } from '../../../lib/gallery/owner';
 import type { ReviewTab } from '../../../lib/gallery/routes';
 import { pluralize } from '../../../lib/format';
+import { FileBar } from '../FileBar';
 import { Away, Card } from '../Home';
 import { ChevronLeft } from '../icons';
 import { Pages } from '../Pages';
@@ -258,7 +259,7 @@ function Pane({ tab, id, phone, queue, queueFailed, askQueue, onDecided }: {
   return (
     <main className="gal-view" aria-busy={looking || (!file && !deleted && !none)}>
       {(phone || !none) && (
-        <div className="gal-bar">
+        <FileBar>
           {phone && (
             <GalleryLink to={review(tab)} className="btn btn--ghost gal-bar__back" aria-label="Back to the list">
               <ChevronLeft size={20} />
@@ -271,20 +272,22 @@ function Pane({ tab, id, phone, queue, queueFailed, askQueue, onDecided }: {
                 {/* A phone's bar has no room for it beside the name. */}
                 <p className="gal-bar__meta">{phone && pill}{about(view)}</p>
               </div>
-              {!phone && pill}
-              <OwnerActions
-                owned={owned}
-                whatToDo={whatToDo}
-                onDone={(action, did) => {
-                  if (view.state === 'blocked' && did.state === null) setAllowed(whatHappened(action, did));
-                  if (tab === 'held' ? view.state === 'held' && action !== 'move' : tab === 'reports' && ANSWERS_REPORTS.includes(action)) {
-                    onDecided();
-                  }
-                }}
-              />
+              <div className="gal-bar__acts">
+                {!phone && pill}
+                <OwnerActions
+                  owned={owned}
+                  whatToDo={whatToDo}
+                  onDone={(action, did) => {
+                    if (view.state === 'blocked' && did.state === null) setAllowed(whatHappened(action, did));
+                    if (tab === 'held' ? view.state === 'held' && action !== 'move' : tab === 'reports' && ANSWERS_REPORTS.includes(action)) {
+                      onDecided();
+                    }
+                  }}
+                />
+              </div>
             </>
           )}
-        </div>
+        </FileBar>
       )}
       {looking ? null : none ? (
         <>
