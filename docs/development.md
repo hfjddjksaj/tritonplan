@@ -432,6 +432,10 @@ round and round, hard-linked. `--big` adds 1,000 courses in 60 subjects, a cours
 60 decks in one quarter, a deck of 400 pages, a name of 100 letters and titles of 80 characters. Run again, the script
 replaces what it made. It refuses a database that does not hold exactly the four accounts.
 
+Two of the uploads never finish: they stay at "We're getting it ready", as there is nothing to convert. And a running
+server deletes failed, refused and held files 30 days after they last changed, as it does any others. The oldest of these
+start 22 days back, so the first of them are gone after about eight days; run the script again to have them all.
+
 To look at it, give a browser the cookie `tp_session` with the value of `TP_E2E_UCSD` or `TP_E2E_OWNER` (they last a
 day; `accounts.mjs` makes new ones).
 

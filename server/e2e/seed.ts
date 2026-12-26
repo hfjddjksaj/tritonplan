@@ -199,7 +199,7 @@ function drawn(): Spec[] {
   const own = MATH20D.flatMap(([quarter, who, files]) => files.map((deck) => shown('MATH 20D', quarter, [who], deck)));
   // "Wrong or out of date" is about an ECON 1 syllabus of Spring 2026.
   const reported = shown('ECON 1', 'Spring 2026', ['Marcus Oyelaran'], syllabus(3));
-  // Ids go by the order of `specs`, so the named tables are written by their own codes.
+  // These tables name their quarters in words, as `COURSES` and the like do above, where `shown` makes codes of them.
   const byLabel = (list: Spec[]) => list.map((spec) => ({ ...spec, quarter: code(spec.quarter) }));
   return [
     ...others, ...busy, ...own, reported,
@@ -263,13 +263,14 @@ const images = (kind: GalleryKind) => {
 };
 const PAGES = { syllabus: images('syllabus'), slides: images('slides') };
 
-// Before the first write, and before openDb, which would migrate a database that may be anybody's.
+/** Copied from accounts.mjs, which cannot be imported: it does its work as soon as it is loaded. */
 const ACCOUNTS = {
   ada: 'ada.e2e@ucsd.edu',
   ben: 'ben.e2e@ucsd.edu',
   cat: 'cat.e2e@gmail.com',
   owner: process.env.TP_GALLERY_ADMIN_EMAIL || 'owner.e2e@example.com',
 };
+/** Before the first write, and before openDb, which would migrate a database that may be anybody's. */
 function accountIds(): Record<keyof typeof ACCOUNTS, string> {
   const how =
     'Start the server once on an empty database of its own, then run: node server/e2e/accounts.mjs <database>';
