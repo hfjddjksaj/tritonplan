@@ -7,7 +7,8 @@ import { PlanSwitcher } from './components/PlanSwitcher';
 import { ApptCapsule } from './components/ApptCapsule';
 import { SyncBanner } from './components/SyncBanner';
 import { ExtensionUpdateNote } from './components/ExtensionUpdateNote';
-import { AccountMenu, accountInitial } from './components/AccountMenu';
+import { AccountMenu } from './components/AccountMenu';
+import { accountInitial } from './components/AccountMenuFrame';
 import { ShareMenu } from './components/ShareMenu';
 import { GuestBanner } from './components/GuestBanner';
 import { PlannerBody, type CampusOpen } from './components/PlannerBody';
@@ -17,6 +18,7 @@ import { TooltipLayer } from './components/Tooltip';
 import { AppearanceDialog } from './components/skins/AppearanceDialog';
 import { SkinProvider } from './components/skins/SkinProvider';
 import { SkinsNews } from './components/skins/SkinsNews';
+import { saveBeforeLeaving } from './lib/leave';
 import { SKINS_NEWS, skinsNewsDue } from './lib/news';
 import { displayTermLabel, termKey } from './lib/terms';
 import { TermOpenBanner } from './components/TermOpenBanner';
@@ -32,10 +34,13 @@ const UNTICKED = new Set([OLD_LINK, PREFS_NOT_SAVED]);
 
 export default function App({
   boot,
+  gallery = false,
   initialFlash,
   onSignIn = noop,
 }: {
   boot: CloudBoot;
+  /** The server has a gallery to go to. */
+  gallery?: boolean;
   initialFlash?: string;
   /** Signed out (no `boot.me`): what the banner's Sign in button and every edit do. */
   onSignIn?: () => void;
@@ -104,6 +109,8 @@ export default function App({
     <SkinProvider store={boot.prefs} seed={boot.seed} openAppearance={openAppearance}>
       <div className={`app${isMobile ? ' app--mobile' : ''}`}>
         <Topbar
+          gallery={gallery}
+          beforeLeaving={() => saveBeforeLeaving(flushAll)}
           termSlot={
             <TermSwitcher
               terms={ctl.termList}
@@ -132,7 +139,16 @@ export default function App({
           apptSlot={<ApptCapsule appt={appt} term={ctl.viewPlan.term} />}
           accountSlot={
             // Signed out, the banner under the top bar carries the Sign in button.
-            boot.me && <AccountMenu me={boot.me} terms={ctl.termsState} sharePlans={ctl.plans} onFlash={flash} flush={flushAll} />
+            boot.me && (
+              <AccountMenu
+                me={boot.me}
+                gallery={gallery}
+                terms={ctl.termsState}
+                sharePlans={ctl.plans}
+                onFlash={flash}
+                flush={flushAll}
+              />
+            )
           }
           shareSlot={
             // Into the calendar go the account's own plans: not signed out.

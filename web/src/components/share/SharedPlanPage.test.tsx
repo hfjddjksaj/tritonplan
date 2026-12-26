@@ -245,7 +245,7 @@ describe('SharedPlanPage: Save to my plans', () => {
     pinToday();
     fetchPlan.mockResolvedValue(docOf()); // made the day before TODAY, not before the real day
     synced = [];
-    fetchMe.mockResolvedValue(TEST_ME);
+    fetchMe.mockResolvedValue({ me: TEST_ME, gallery: false });
     fetchState.mockResolvedValue(snapshotOf(account()));
     let counter = 100;
     postSync.mockImplementation(async (ops) => {
@@ -341,7 +341,7 @@ describe('SharedPlanPage: Save to my plans', () => {
   });
 
   it('signed out, the sign-in card opens over the page and comes back here with the dialog open', async () => {
-    fetchMe.mockResolvedValue(null);
+    fetchMe.mockResolvedValue({ me: null, gallery: false });
     await render();
     await press(button('Save to my plans'));
     expect(fetchState).not.toHaveBeenCalled();

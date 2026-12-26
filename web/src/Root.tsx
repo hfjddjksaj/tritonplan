@@ -133,10 +133,10 @@ function dropAddressHash(): void {
   if (window.location.hash) window.history.replaceState(null, '', window.location.pathname + window.location.search);
 }
 
-async function loadAccount(): Promise<Loaded> {
+async function loadAccount(whoIsThis: () => Promise<Me | null>): Promise<Loaded> {
   let me: Me | null;
   try {
-    me = await fetchMe();
+    me = await whoIsThis();
   } catch {
     return { kind: 'offline' };
   }
@@ -152,6 +152,8 @@ function SignInGate({ notice }: { notice?: string }) {
   const [screen, setScreen] = useState<Screen>({ kind: 'loading' });
   // The ?auth= notice explains this page load only; a later sign-out must not repeat it.
   const [pageNotice, setPageNotice] = useState(notice);
+  // As the server said last. Apart from the screen: it changes the top bar, and the planner stays mounted.
+  const [gallery, setGallery] = useState(false);
   // Listeners and async continuations read the live screen, not the one they closed over.
   const current = useRef<Screen>(screen);
   const nonce = useRef(0);
@@ -160,6 +162,12 @@ function SignInGate({ notice }: { notice?: string }) {
   const alive = useRef(true);
   // When the planner last got the server's state (boot or refresh), for REFRESH_MIN_GAP_MS.
   const lastFresh = useRef(0);
+
+  const whoIsThis = useCallback(async () => {
+    const account = await fetchMe();
+    setGallery(account.gallery);
+    return account.me;
+  }, []);
 
   const show = useCallback((next: Screen) => {
     current.current = next;
@@ -220,7 +228,7 @@ function SignInGate({ notice }: { notice?: string }) {
         if (why !== 'recheck' || current.current.kind === 'offline') show({ kind: 'offline' });
       };
       try {
-        const r = await loadAccount();
+        const r = await loadAccount(whoIsThis);
         if (!alive.current) return;
         if (r.kind === 'ready') {
           // A shared plan's Save clicked before signing in (the confirm mail's tab lands here): that plan's
@@ -242,7 +250,7 @@ function SignInGate({ notice }: { notice?: string }) {
         busy.current = false;
       }
     },
-    [enter, show],
+    [enter, show, whoIsThis],
   );
 
   /**
@@ -271,7 +279,7 @@ function SignInGate({ notice }: { notice?: string }) {
         let fresh: WebSnapshot;
         let me: Me | null;
         try {
-          [fresh, me] = await Promise.all([fetchState(), fetchMe()]);
+          [fresh, me] = await Promise.all([fetchState(), whoIsThis()]);
           if (me === null) throw new UnauthorizedError();
         } catch (err) {
           if (err instanceof UnauthorizedError && alive.current && current.current === s) {
@@ -300,7 +308,7 @@ function SignInGate({ notice }: { notice?: string }) {
         busy.current = false;
       }
     },
-    [show],
+    [show, whoIsThis],
   );
 
   useEffect(() => {
@@ -362,14 +370,14 @@ function SignInGate({ notice }: { notice?: string }) {
       return loadPendingMigration() ? (
         <LoginScreen notice={pageNotice} heading="Sign in to finish moving your plans" returnTo="/" />
       ) : (
-        <GuestPlanner notice={pageNotice} returnTo={window.location.pathname} />
+        <GuestPlanner gallery={gallery} notice={pageNotice} returnTo={window.location.pathname} />
       );
     case 'import':
       return <ImportConfirm snapshot={screen.snapshot} payload={screen.payload} onDone={(o) => void importDone(screen, o)} />;
     case 'planner':
       return (
         <ErrorBoundary key={screen.nonce}>
-          <App boot={screen.boot} initialFlash={screen.flash} />
+          <App boot={screen.boot} gallery={gallery} initialFlash={screen.flash} />
         </ErrorBoundary>
       );
   }
@@ -381,7 +389,7 @@ function SignInGate({ notice }: { notice?: string }) {
  * course on the week first, so they know they are in the right place. Nothing is saved and every edit
  * opens the card; the clicks stay queued and land in the plan once they sign in.
  */
-function GuestPlanner({ notice, returnTo }: { notice?: string; returnTo: string }) {
+function GuestPlanner({ gallery, notice, returnTo }: { gallery: boolean; notice?: string; returnTo: string }) {
   const [boot] = useState(makeGuestBoot);
   // A notice (a failed Google sign-in, an expired link) is news about signing in: no waiting for it.
   const [dialog, setDialog] = useState<'first' | 'open' | 'closed'>(notice ? 'open' : 'first');
@@ -389,7 +397,7 @@ function GuestPlanner({ notice, returnTo }: { notice?: string; returnTo: string 
   return (
     <>
       <ErrorBoundary>
-        <App boot={boot} onSignIn={open} />
+        <App boot={boot} gallery={gallery} onSignIn={open} />
       </ErrorBoundary>
       {dialog !== 'closed' && (
         <LoginScreen

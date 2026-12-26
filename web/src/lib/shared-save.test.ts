@@ -6,10 +6,10 @@ import { termsFromSnapshot, type WebSnapshot } from './cloud/records';
 import { makeCourse } from './fixtures';
 import type { NamedPlan } from './plans';
 import {
-  ACCOUNT_CHANGED_KEY, applySharedSave, notifyAccountChanged, saveSharedToAccount, type SharedSave,
+  ACCOUNT_CHANGED_KEY, applySharedSave, loadMyPlans, notifyAccountChanged, saveSharedToAccount, type SharedSave,
 } from './shared-save';
 import type { TermsState } from './terms-state';
-import { snapshotOf } from '../test/boot';
+import { snapshotOf, TEST_ME } from '../test/boot';
 
 // Every engine a save makes, so a test can see it was disposed.
 const { engines } = vi.hoisted(() => ({ engines: [] as (SyncEngine & { dispose: ReturnType<typeof vi.fn> })[] }));
@@ -158,6 +158,30 @@ function fakeServer(snapshot: WebSnapshot) {
     now: () => NOW,
   };
 }
+
+describe('loadMyPlans', () => {
+  const asks = (gallery: boolean) => async () => ({ me: TEST_ME, gallery });
+  const fetchState = async () => snapshotOf(account());
+
+  it.each([false, true])("gives the visitor's plans of that term (gallery open: %s)", async (gallery) => {
+    expect(await loadMyPlans(FA, { fetchMe: asks(gallery), fetchState })).toEqual([
+      { id: 'plan-1', name: 'Mine' }, { id: 'plan-2', name: 'Backup' },
+    ]);
+    expect(await loadMyPlans(WI, { fetchMe: asks(gallery), fetchState })).toEqual([]);
+  });
+  it.each([false, true])('nobody signed in: says so without asking for the plans (gallery open: %s)', async (gallery) => {
+    const state = vi.fn(fetchState);
+    expect(await loadMyPlans(FA, { fetchMe: async () => ({ me: null, gallery }), fetchState: state })).toBe('signed-out');
+    expect(state).not.toHaveBeenCalled();
+  });
+  it('a session that ends in between is signed out; no answer from either is null', async () => {
+    const down = async () => { throw new TypeError('offline'); };
+    const ended = async () => { throw new UnauthorizedError(); };
+    expect(await loadMyPlans(FA, { fetchMe: asks(false), fetchState: ended })).toBe('signed-out');
+    expect(await loadMyPlans(FA, { fetchMe: asks(false), fetchState: down })).toBeNull();
+    expect(await loadMyPlans(FA, { fetchMe: down, fetchState })).toBeNull();
+  });
+});
 
 describe('saveSharedToAccount', () => {
   beforeEach(() => {

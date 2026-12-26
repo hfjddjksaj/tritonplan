@@ -128,6 +128,14 @@ export const Link = (p: P) => (
     <path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" />
   </svg>
 );
+/** A page on a page: the gallery. */
+export const Pages = (p: P) => (
+  <svg {...base(p)}>
+    <rect x="8" y="3" width="12" height="15" rx="2" />
+    <path d="M16 21H6a2 2 0 0 1-2-2V8" />
+    <path d="M12 8h4M12 12h4" />
+  </svg>
+);
 export const Eye = (p: P) => (
   <svg {...base(p)}>
     <path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z" />

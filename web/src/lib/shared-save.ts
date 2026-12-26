@@ -57,7 +57,7 @@ export async function loadMyPlans(
   deps: { fetchMe: typeof fetchMe; fetchState: typeof fetchState } = { fetchMe, fetchState },
 ): Promise<{ id: string; name: string }[] | null | 'signed-out'> {
   try {
-    if ((await deps.fetchMe()) === null) return 'signed-out';
+    if ((await deps.fetchMe()).me === null) return 'signed-out';
     const ws = termsFromSnapshot(await deps.fetchState())?.terms[termKey(term)];
     return ws ? ws.plans.plans.map((p) => ({ id: p.id, name: p.name })) : [];
   } catch (err) {

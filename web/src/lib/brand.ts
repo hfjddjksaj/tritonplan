@@ -1,6 +1,9 @@
 /** Product name in one place so a final rename is a one-line change. */
 export const PRODUCT_NAME = 'TritonPlan';
 
+/** The second app of the site, beside the planner. */
+export const GALLERY_NAME = 'Syllabus Gallery';
+
 /** Chrome Web Store listing — the install path for the extension (Edge installs from it too). */
 export const CHROME_STORE_URL =
   'https://chromewebstore.google.com/detail/tritonplan/lnchlccmjhhpbbemlfnpldooeehcmjel';

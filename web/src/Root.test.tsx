@@ -93,6 +93,10 @@ function startServer() {
     hang: false,
     /** POST /api/sync fails as a network error, so edits stay unsaved. */
     syncDown: false,
+    /** GET /api/me says that the gallery is open, signed in or not. */
+    gallery: false,
+    /** While set, POST /api/sync answers once this settles. */
+    holdSync: null as Promise<void> | null,
   };
   const sync = (ops: SyncOp[]): Response => {
     const versions: SyncVersions = { terms: {}, plans: {} };
@@ -124,14 +128,16 @@ function startServer() {
         });
       }
       if (srv.me === 'down') throw new TypeError('Failed to fetch');
-      if (srv.me === 'out') return json(401, { error: 'unauthorized' });
-      if (route === 'GET /api/me') return json(200, srv.who);
+      const open = srv.gallery && route === 'GET /api/me' ? { gallery: true } : {};
+      if (srv.me === 'out') return json(401, { error: 'unauthorized', ...open });
+      if (route === 'GET /api/me') return json(200, { ...srv.who, ...open });
       const answer = json(200, srv.state);
       if (srv.holdState) await srv.holdState;
       return answer;
     }
     if (route === 'POST /api/sync') {
       if (srv.syncDown) throw new TypeError('Failed to fetch');
+      if (srv.holdSync) await srv.holdSync;
       return sync((body as { ops: SyncOp[] }).ops);
     }
     const answer = srv.auth[route];
@@ -1269,6 +1275,183 @@ describe('Root: coming back to the tab', () => {
     expect(container.querySelector('.planswitch__name')?.textContent).toBe('Second');
     expect(callsTo('POST', '/api/sync')).toHaveLength(syncs);
     expect(srv.state.terms['2026|2']!.data.activeId).toBe('plan-2');
+  });
+});
+
+describe('Root: the gallery', () => {
+  /** The brand as it was before there was a gallery, letter for letter. */
+  const PLAIN_BRAND =
+    '<div class="brand"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+    'stroke-linecap="round" stroke-linejoin="round" class="brand__mark"><path d="M12 3v18"></path>' +
+    '<path d="M5 4v3a7 7 0 0 0 14 0V4"></path><path d="M5 4l-1.5 2M19 4l1.5 2"></path><path d="M9 21h6"></path></svg>' +
+    '<span>TritonPlan <span class="brand__sub">UCSD</span></span></div>';
+  const first = () => container.querySelector('.topbar')!.firstElementChild!;
+  const requests = () => srv.calls.map((c) => `${c.method} ${c.url}`);
+  const START = ['GET /api/me', 'GET /api/state', 'GET /api/calendar'];
+
+  describe('is closed', () => {
+    it('signed in: the plain brand, and the requests of a start, a refocus and a sign-out are what they were', async () => {
+      srv.me = 'in';
+      srv.state = snapshotOf(mine());
+      await mount('/');
+      expect(first().outerHTML).toBe(PLAIN_BRAND);
+      await letSyncRun();
+      const saves = requests().slice(START.length);
+      expect(requests().slice(0, START.length)).toEqual(START);
+      expect(saves).toEqual(['POST /api/sync']);
+
+      srv.calls = [];
+      await waitOutThrottle();
+      await becomeVisible();
+      expect(requests()).toEqual(['GET /api/state', 'GET /api/me']);
+      expect(boots).toHaveLength(1);
+      expect(first().outerHTML).toBe(PLAIN_BRAND);
+
+      srv.calls = [];
+      await act(async () => container.querySelector<HTMLButtonElement>('.acctbtn')!.click());
+      await click('Sign out');
+      expect(requests()).toEqual(['GET /api/calendar', 'POST /api/auth/logout']);
+      expect(navSpy.mock.calls).toEqual([['/']]);
+    });
+
+    it('signed out: the plain brand and one request, and one more on coming back', async () => {
+      await mount('/');
+      expect(first().outerHTML).toBe(PLAIN_BRAND);
+      await advance(5000);
+      expect(requests()).toEqual(['GET /api/me']);
+      await becomeVisible();
+      expect(requests()).toEqual(['GET /api/me', 'GET /api/me']);
+      expect(first().outerHTML).toBe(PLAIN_BRAND);
+    });
+
+    it('signing in from another tab and the import of old plans end in the plain brand too', async () => {
+      savePendingMigration(migrationPayload());
+      await mount('/');
+      expect(requests()).toEqual(['GET /api/me']);
+      srv.me = 'in';
+      srv.calls = [];
+      await becomeVisible();
+      expect(requests()).toEqual(['GET /api/me', 'GET /api/state']);
+      srv.calls = [];
+      await click('Add to my account');
+      expect(requests()).toEqual(['GET /api/state', 'POST /api/sync', 'GET /api/state', 'GET /api/calendar']);
+      expect(first().outerHTML).toBe(PLAIN_BRAND);
+    });
+  });
+
+  describe('is open', () => {
+    const switchButton = () => container.querySelector<HTMLButtonElement>('.topbar .brandsw > button');
+    async function pressGallery() {
+      await act(async () => switchButton()!.click());
+      await act(async () => container.querySelector<HTMLAnchorElement>('.brandsw a[href="/gallery"]')!.click());
+      await settle();
+    }
+    /** The page's markup and requests after a start. React numbers its ids over the whole run. */
+    async function startWith(gallery: boolean, path = '/') {
+      srv.gallery = gallery;
+      srv.calls = [];
+      await mount(path);
+      await letSyncRun();
+      const page = container.innerHTML.replace(/:r\w+:/g, ':r:');
+      const got = { page, requests: requests(), brand: container.querySelector('.topbar')!.firstElementChild!.outerHTML };
+      reload();
+      return got;
+    }
+
+    it.each([['signed in', 'in'], ['signed out', 'out']] as const)(
+      '%s: the brand is the switch, and nothing else on the page or on the wire is different', async (_, me) => {
+        const as = () => {
+          localStorage.clear();
+          sessionStorage.clear();
+          srv.me = me;
+          srv.state = snapshotOf(mine());
+        };
+        as();
+        const closed = await startWith(false);
+        as();
+        const opened = await startWith(true);
+        expect(closed.brand).toBe(PLAIN_BRAND);
+        expect(opened.brand).toMatch(/^<div class="[^"]*brandsw"><button /);
+        expect(opened.page.replace(opened.brand, PLAIN_BRAND)).toBe(closed.page);
+        expect(opened.requests).toEqual(closed.requests);
+      });
+
+    it('a shared plan has no switch, open or closed', async () => {
+      serveShare();
+      srv.me = 'in';
+      const closed = await startWith(false, `/s/${CODE}`);
+      const opened = await startWith(true, `/s/${CODE}`);
+      expect(opened).toEqual(closed);
+      expect(opened.page).not.toContain('brandsw');
+      expect(opened.page).not.toContain('/gallery');
+      expect(opened.requests).toEqual([`GET /api/s/${CODE}`]);
+    });
+
+    it('opened or closed while the planner is up: the next refocus shows it, without a remount', async () => {
+      srv.me = 'in';
+      srv.state = snapshotOf(mine());
+      await mount('/');
+      await letSyncRun();
+      expect(switchButton()).toBeNull();
+      for (const gallery of [true, false]) {
+        srv.gallery = gallery;
+        await waitOutThrottle();
+        await becomeVisible();
+        expect(switchButton() !== null).toBe(gallery);
+      }
+      expect(first().outerHTML).toBe(PLAIN_BRAND);
+      expect(boots).toHaveLength(1);
+    });
+
+    it('an unreachable server says nothing about the gallery: the switch stays', async () => {
+      srv.me = 'in';
+      srv.gallery = true;
+      await mount('/');
+      await letSyncRun();
+      await waitOutThrottle();
+      srv.me = 'down';
+      await becomeVisible();
+      expect(switchButton()).not.toBeNull();
+    });
+
+    it('leaving sends the unsaved edits first', async () => {
+      srv.me = 'in';
+      srv.gallery = true;
+      srv.state = snapshotOf(mine());
+      let answer!: () => void;
+      srv.holdSync = new Promise((r) => { answer = r; });
+      await mount('/');
+      expect(boots[0]!.engine.hasPending()).toBe(true);
+      expect(callsTo('POST', '/api/sync')).toHaveLength(0); // still inside the save's own delay
+      await pressGallery();
+      expect(callsTo('POST', '/api/sync')).toHaveLength(1);
+      expect(navSpy).not.toHaveBeenCalled();
+      await act(async () => answer());
+      await settle();
+      expect(boots[0]!.engine.hasPending()).toBe(false);
+      expect(navSpy.mock.calls).toEqual([['/gallery']]);
+    });
+
+    it('signed out there is nothing to save, and it leaves at once', async () => {
+      srv.gallery = true;
+      await mount('/');
+      await pressGallery();
+      expect(navSpy.mock.calls).toEqual([['/gallery']]);
+      expect(requests()).toEqual(['GET /api/me']);
+    });
+
+    it('a save without an answer holds it for 3 s', async () => {
+      srv.me = 'in';
+      srv.gallery = true;
+      srv.state = snapshotOf(mine());
+      srv.holdSync = new Promise(() => {});
+      await mount('/');
+      await pressGallery();
+      await advance(2_900);
+      expect(navSpy).not.toHaveBeenCalled();
+      await advance(200);
+      expect(navSpy.mock.calls).toEqual([['/gallery']]);
+    });
   });
 });
 

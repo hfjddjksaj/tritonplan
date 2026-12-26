@@ -1,9 +1,13 @@
 import type { ReactNode } from 'react';
-import { PRODUCT_NAME } from '../lib/brand';
-import { Trident, Trash, MapPinIcon } from './icons';
+import { BrandSwitch } from './BrandSwitch';
+import { Trash, MapPinIcon } from './icons';
 import { tip } from './Tooltip';
 
 interface Props {
+  /** There is a gallery, and the brand leads to it. */
+  gallery?: boolean;
+  /** Awaited before the page leaves for the gallery. */
+  beforeLeaving?: () => Promise<void>;
   /** The term chip / switcher, rendered after the plan switcher. */
   termSlot: ReactNode;
   units: number;
@@ -22,6 +26,8 @@ interface Props {
 }
 
 export function Topbar({
+  gallery = false,
+  beforeLeaving,
   termSlot,
   units,
   readOnly,
@@ -34,12 +40,7 @@ export function Topbar({
 }: Props) {
   return (
     <header className="topbar">
-      <div className="brand">
-        <Trident className="brand__mark" size={22} />
-        <span>
-          {PRODUCT_NAME} <span className="brand__sub">UCSD</span>
-        </span>
-      </div>
+      <BrandSwitch at="planner" gallery={gallery} beforeLeaving={beforeLeaving} />
 
       {planSwitcher}
 

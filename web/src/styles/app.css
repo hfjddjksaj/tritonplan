@@ -1219,7 +1219,9 @@ p {
   font-weight: 700;
   color: var(--ink);
 }
-.planswitch__btn:hover {
+.planswitch__btn:hover,
+.brandsw > button:hover,
+.brandsw > [aria-expanded='true'] {
   background: var(--surface-2);
 }
 .planswitch__name {
@@ -1227,7 +1229,8 @@ p {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.planswitch__chev {
+.planswitch__chev,
+.brandsw > button > svg {
   flex: none;
   color: var(--text-faint);
 }
@@ -1372,7 +1375,8 @@ p {
   outline: none;
   box-shadow: inset 0 0 0 1px var(--line-strong);
 }
-.menu__row[aria-selected='true'] {
+.menu__row[aria-selected='true'],
+.menu__row[aria-current] {
   font-weight: 700;
 }
 .menu__row:disabled {
@@ -4528,6 +4532,53 @@ button.termsw__cell--placeholder {
   .syncbar {
     margin-left: 8px;
     margin-right: 8px;
+  }
+}
+
+/* --- brandsw: the brand as the button of the menu that leads between the planner and the gallery. Its padding is
+   taken back outside, so the brand itself stands where it stands without a gallery. In a bar too full for the arrow, the
+   arrow goes before anything else gives way: this shrinks first, and the arrow wraps onto a line that is cut off. --- */
+.brandsw {
+  flex-shrink: 1000000;
+  margin: 0 -8px;
+}
+.brandsw > button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 10px;
+  height: 34px;
+  padding: 0 8px;
+  overflow: hidden;
+  border: none;
+  border-radius: var(--r-sm);
+  background: transparent;
+}
+.brandsw .brand {
+  height: 34px;
+}
+.brandsw .menu {
+  width: 232px;
+}
+.brandsw .menu__row {
+  gap: 9px;
+  padding: 10px;
+  font-size: 13px;
+}
+.brandsw .menu__check {
+  margin-left: auto;
+}
+@media (max-width: 760px) {
+  .brandsw > button {
+    column-gap: 4px;
+  }
+  .brandsw > button,
+  .brandsw .brand {
+    height: 44px;
+  }
+  .brandsw .menu__row {
+    min-height: 44px;
+    font-size: 14px;
   }
 }
 

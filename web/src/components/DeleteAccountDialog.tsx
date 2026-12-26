@@ -9,7 +9,7 @@ import { WarnTriangle } from './icons';
 import { failureText } from './auth/copy';
 
 /** Typing the address is the speed bump; the server checks it again. */
-export function DeleteAccountDialog({ me, onClose }: { me: Me; onClose: () => void }) {
+export function DeleteAccountDialog({ me, gallery = false, onClose }: { me: Me; gallery?: boolean; onClose: () => void }) {
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -36,7 +36,10 @@ export function DeleteAccountDialog({ me, onClose }: { me: Me; onClose: () => vo
     <Dialog label="Delete account" onClose={onClose} eyebrow="Account" title="Delete account">
       <p className="callout callout--danger callout--note">
         <WarnTriangle size={14} />
-        <span>This deletes your account, every plan in it, your shared links and your calendar link. It can't be undone.</span>
+        <span>
+          This deletes your account, every plan in it, your shared links and your calendar link. It can't be undone.
+          {gallery && ' Files you added to the gallery stay there, without any link to you.'}
+        </span>
       </p>
       <form className="fields" onSubmit={submit}>
         <Field

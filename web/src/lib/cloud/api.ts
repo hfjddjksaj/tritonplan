@@ -3,12 +3,14 @@
  * session cookie (credentials: 'same-origin'); writes are JSON. Nothing here
  * talks to tss.ucsd.edu.
  */
-import type { PlanState, RmpLookup, SyncOp } from '@triton/shared';
+import type { PlanState, RmpLookup, SyncOp, UserPrefs } from '@triton/shared';
 import type { PrefsPatch } from '../skins/store';
 import type { SendResult } from './engine';
 import type { WebSnapshot } from './records';
 
 export interface Me { email: string; hasPassword: boolean; hasGoogle: boolean }
+/** Who is signed in (null: nobody), and whether there is a gallery to go to. */
+export interface Account { me: Me | null; gallery: boolean }
 export type ApiResult =
   | { ok: true; body: unknown }
   | { ok: false; status: number; error: string; retryAfter?: number };
@@ -27,23 +29,44 @@ const JSON_HEADERS = { 'Content-Type': 'application/json' };
  * blank, or hold the refocus refresh forever (the abort throws like a network failure).
  * The limit ends once the headers are in. A big pool on a slow link can take far longer
  * than that to download, and cutting the body off would turn it into "offline" every time.
+ * Not for an error, whose few bytes come with the headers or not at all: there it holds for the body too.
+ * `signal` calls the request off at any point, the body included.
  */
-async function getWithTimeout(path: string): Promise<Response> {
+async function getWithTimeout(path: string, signal?: AbortSignal): Promise<Response> {
   const ctl = new AbortController();
+  const callOff = () => ctl.abort(signal?.reason);
+  if (signal?.aborted) callOff();
+  signal?.addEventListener('abort', callOff);
   const timer = setTimeout(() => ctl.abort(new DOMException('The operation timed out.', 'TimeoutError')), READ_TIMEOUT_MS);
+  let r: Response | undefined;
   try {
-    return await fetch(path, { credentials: 'same-origin', signal: ctl.signal });
+    r = await fetch(path, { credentials: 'same-origin', signal: ctl.signal });
+    return r;
   } finally {
-    clearTimeout(timer);
+    if (!r || r.ok) clearTimeout(timer);
   }
 }
 
-/** 401 → null (signed out); anything else unexpected throws so the caller can show "offline" rather than "signed out". */
-export async function fetchMe(): Promise<Me | null> {
+/** The body, or null when it is empty, not JSON or breaks off. */
+const bodyOf = (r: Response): Promise<unknown> => r.json().catch(() => null);
+
+/** 401 → nobody (signed out); anything else unexpected throws so the caller can show "offline" rather than "signed out". */
+export async function fetchMe(): Promise<Account> {
   const r = await getWithTimeout('/api/me');
-  if (r.status === 401) return null;
+  if (r.status === 401) {
+    return { me: null, gallery: ((await bodyOf(r)) as { gallery?: unknown } | null)?.gallery === true };
+  }
   if (!r.ok) throw new Error(`GET /api/me failed: ${r.status}`);
-  return (await r.json()) as Me;
+  const { gallery, ...me } = (await r.json()) as Me & { gallery?: unknown };
+  return { me, gallery: gallery === true };
+}
+
+/** The appearance settings alone, for a page without the planner's state. null: signed out; no answer throws, as above. */
+export async function fetchPrefs(): Promise<UserPrefs | null> {
+  const r = await getWithTimeout('/api/prefs');
+  if (r.status === 401) return null;
+  if (!r.ok) throw new Error(`GET /api/prefs failed: ${r.status}`);
+  return (await r.json()) as UserPrefs;
 }
 
 export async function fetchState(): Promise<WebSnapshot> {
@@ -83,27 +106,43 @@ export async function postSync(ops: SyncOp[]): Promise<SendResult> {
   }
 }
 
+const NO_ANSWER: ApiResult = { ok: false, status: 0, error: 'network' };
+
+async function resultOf(r: Response): Promise<ApiResult> {
+  const body = await bodyOf(r);
+  if (r.ok) return { ok: true, body };
+  const o = (body && typeof body === 'object' ? body : {}) as { error?: unknown; retryAfter?: unknown };
+  const out: ApiResult = { ok: false, status: r.status, error: typeof o.error === 'string' ? o.error : 'error' };
+  if (typeof o.retryAfter === 'number') out.retryAfter = o.retryAfter;
+  return out;
+}
+
 async function send(
   method: 'POST' | 'PUT' | 'DELETE', path: string, body: unknown, how: { timeoutMs?: number; keepalive?: boolean } = {},
 ): Promise<ApiResult> {
-  let r: Response;
   try {
-    r = await fetch(path, {
+    return await resultOf(await fetch(path, {
       method, credentials: 'same-origin', headers: JSON_HEADERS, body: JSON.stringify(body),
       ...(how.keepalive ? { keepalive: true } : {}),
       ...(how.timeoutMs !== undefined && typeof AbortSignal.timeout === 'function'
         ? { signal: AbortSignal.timeout(how.timeoutMs) } : {}),
-    });
+    }));
   } catch {
-    return { ok: false, status: 0, error: 'network' };
+    return NO_ANSWER;
   }
-  let parsed: unknown = null;
-  try { parsed = await r.json(); } catch { /* empty or non-JSON body */ }
-  if (r.ok) return { ok: true, body: parsed };
-  const o = (parsed && typeof parsed === 'object' ? parsed : {}) as { error?: unknown; retryAfter?: unknown };
-  const out: ApiResult = { ok: false, status: r.status, error: typeof o.error === 'string' ? o.error : 'error' };
-  if (typeof o.retryAfter === 'number') out.retryAfter = o.retryAfter;
-  return out;
+}
+
+/**
+ * A GET that never throws, like the writes below. Every GET is answered with JSON, so a 200 without any broke off on
+ * the way: no answer, as is one the caller called off through `signal`.
+ */
+export async function apiGet(path: string, signal?: AbortSignal): Promise<ApiResult> {
+  try {
+    const r = await resultOf(await getWithTimeout(path, signal));
+    return r.ok && r.body === null ? NO_ANSWER : r;
+  } catch {
+    return NO_ANSWER;
+  }
 }
 
 export const apiPost = (path: string, body: unknown): Promise<ApiResult> => send('POST', path, body);
