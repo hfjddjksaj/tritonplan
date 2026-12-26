@@ -165,6 +165,8 @@ describe('an old link to a file merged away', () => {
     const better = await s.upload(longer);
     expect(s.row(old)).toMatchObject({ state: 'merged', merged_into: better });
     expect(await opens(s, old, s.reader)).toBe(better);
+    for (const who of [undefined, s.reader]) expect(await answer(s.report(old, {}, { who }))).toEqual([200, { ok: true }]);
+    expect(s.all('gallery_reports').map((r) => r.file_id)).toEqual([better, better]);
   });
 
   test('leads on when the file was hidden in between', async () => {
@@ -186,8 +188,16 @@ describe('an old link to a file merged away', () => {
     const there = await s.upload(text === TEXT ? TEXT : longer);
     const copy = await s.upload(text, {}, { who: other });
     expect(s.row(copy)).toMatchObject({ state: 'merged', merged_into: there, shown_at: null });
-    for (const who of [other, s.reader]) expect(await answer(s.get(`/files/${copy}`, who))).toEqual(NOT_FOUND);
+    // Still being worked on, as far as anybody else can tell.
+    const working = await s.send(`Doe ${words(3000, 3400)}`, { quarter: 'WI25' });
+    for (const id of [copy, working]) {
+      for (const who of [other, s.reader]) expect(await answer(s.get(`/files/${id}`, who))).toEqual(NOT_FOUND);
+      for (const who of [undefined, other, s.reader]) expect(await answer(s.report(id, {}, { who }))).toEqual(NOT_FOUND);
+    }
+    expect(s.all('gallery_reports')).toEqual([]);
     expect(await opens(s, copy, s.owner)).toBe(there);
+    expect(await answer(s.report(copy, {}, { who: s.owner }))).toEqual([200, { ok: true }]);
+    expect(s.all('gallery_reports').map((r) => r.file_id)).toEqual([there]);
   });
 });
 

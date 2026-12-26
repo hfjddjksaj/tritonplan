@@ -9,7 +9,7 @@ import { hasUcsdAccess, isOwner } from './access';
 import { galleryFiles, isFileId } from './files';
 import { countWaiting } from './owner-mail';
 import { ownerRoutes, reportRoutes } from './owner-routes';
-import { getFile, listCourse, listCourses, type FileRow } from './store';
+import { getFile, listCourse, listCourses, standingFile, type FileRow } from './store';
 import { suggestRoutes } from './suggest';
 import { countQuestions, uploadRoutes } from './upload-routes';
 
@@ -47,23 +47,6 @@ export function galleryRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
     return visible ? { ...file, pages: file.pages } : null;
   };
 
-  /**
-   * The file asked for, or the one that stands in the place of a file merged away, however many merges ago. Only a file
-   * that was in the gallery leads there for others than the owner: to the sender of any other copy it would say that
-   * the document had been sent before.
-   */
-  const standing = (userId: string, id: string): string => {
-    const passed = new Set<string>();
-    let file = isFileId(id) ? getFile(db, id) : null;
-    if (file?.state === 'merged' && !file.shown_at && !isOwner(db, userId, config)) return id;
-    while (file?.state === 'merged' && !passed.has(file.id)) {
-      passed.add(file.id);
-      id = file.merged_into!;
-      file = getFile(db, id);
-    }
-    return id;
-  };
-
   r.get('/courses', publicBudget, (c) => c.json({ courses: listCourses(db) }));
 
   r.get('/courses/:slug', publicBudget, (c) => {
@@ -89,7 +72,8 @@ export function galleryRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
   r.get('/files/:id', requireUser(deps, limiter), ucsdOnly, (c) => {
     const userId = c.get('userId');
     // An old link finds what took the file's place; its pages are asked for under the new id.
-    const file = visibleFile(userId, standing(userId, c.req.param('id')));
+    const asked = c.req.param('id');
+    const file = visibleFile(userId, standingFile(db, asked, () => isOwner(db, userId, config))?.id ?? asked);
     if (!file) return notFound(c);
     const { id, course, quarter, kind, title, pages, state, reason } = file;
     return c.json({

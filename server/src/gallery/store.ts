@@ -78,6 +78,21 @@ export function getFile(db: Db, id: string): FileRow | null {
 }
 
 /**
+ * The file a link means: the one asked for, or the one that stands in the place of a file merged away, however many
+ * merges ago. Only a file that was in the gallery leads there for others than the owner: to the sender of any other
+ * copy it would say that the document had been sent before. Such a copy comes back as it is, merged and not shown.
+ */
+export function standingFile(db: Db, id: string, isOwner: () => boolean): FileRow | null {
+  let file = getFile(db, id);
+  if (file?.state === 'merged' && !file.shown_at && !isOwner()) return file;
+  for (const passed = new Set<string>(); file?.state === 'merged' && !passed.has(file.id); ) {
+    passed.add(file.id);
+    file = getFile(db, file.merged_into!);
+  }
+  return file;
+}
+
+/**
  * Whether a hidden file has been in the gallery. One that the owner hid while it was held keeps the reason it was held
  * for, and a file that is shown has none.
  */
