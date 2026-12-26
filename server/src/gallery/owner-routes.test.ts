@@ -501,12 +501,36 @@ describe('the queue', () => {
     });
 
     test('of several decided on alike, the oldest', async () => {
-      const { acted, upload, queue } = setup();
-      const [first, second] = [await upload(TEXT, { quarter: 'SP25' }), await upload(TEXT, { quarter: 'FA25' })];
+      const { clock, acted, upload, queue } = setup();
+      const second = await upload(TEXT, { quarter: 'FA25' });
+      clock.t = new Date(clock.t.getTime() - HOUR); // or the order they lie in would do
+      const first = await upload(TEXT, { quarter: 'SP25' });
       await upload(NEARLY, elsewhere, failing('unsure'));
       await acted(second, 'block');
       await acted(first, 'block');
       expect((await queue()).held[0]!.like).toMatchObject({ state: 'blocked', quarter: 'SP25' });
+    });
+
+    test.each<[string, GalleryState, Like | null]>([
+      ['taken down', 'blocked', { state: 'blocked', course: 'CSE 12', quarter: 'WI26', kind: 'syllabus', title: null }],
+      ['put back', 'shown', null],
+    ])('as it is by then, all of it, when that one is moved and %s while they are compared', async (_, state, like) => {
+      const { db, acted, upload, queue, to } = setup();
+      const held = await upload(NEARLY, elsewhere, failing('unsure'));
+      const hidden = await upload(TEXT);
+      await acted(hidden, 'hide');
+      const prepare = db.prepare.bind(db);
+      let done = false;
+      vi.spyOn(db, 'prepare').mockImplementation((sql) => {
+        if (!done && sql.startsWith('SELECT sha256')) {
+          done = true; // the files that have been decided on are known by now
+          prepare("UPDATE gallery_files SET course = 'CSE 12' WHERE id = ?").run(hidden);
+          to(hidden, state);
+        }
+        return prepare(sql);
+      });
+      expect((await queue()).held).toEqual([expect.objectContaining({ id: held, like })]);
+      expect(done).toBe(true);
     });
 
     test.each([

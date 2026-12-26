@@ -295,7 +295,7 @@ async function walk() {
     const held = (await queue()).held.find((file) => file.id === again.id);
     const { course, quarter, kind } = SYLLABUS;
     check('the owner is told what it is like', JSON.stringify(held?.like) === JSON.stringify({ state: 'hidden', course, quarter, kind, title: null }), held);
-    check('and that nothing else waits from the same person', held.fromSame === 0, held);
+    check('and that nothing else waits from the same person', held?.fromSame === 0, held);
     check('the owner refuses it', (await act(again.id, { action: 'refuse' })).json?.state === 'refused' && (await mine(ben, again.id)).status === 'refused');
     check('the owner restores the first', (await act(syllabus.id, { action: 'restore' })).json?.state === 'shown' && (await shelf())?.syllabi[0]?.id === syllabus.id);
     check('both uploaders read "done" again', (await states()) === 'done,done', await states());

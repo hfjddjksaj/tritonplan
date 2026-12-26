@@ -300,7 +300,8 @@ async function giveUpLost(deps: Deps, stop?: AbortSignal): Promise<void> {
 
 /** What the owner has decided on files that keeps others like them out, in the order it is asked about. */
 const DECIDED = ['blocked', 'hidden', 'refused'] as const;
-export type Decided = (typeof DECIDED)[number];
+type Decided = (typeof DECIDED)[number];
+export const isDecided = (state: GalleryState): state is Decided => (DECIDED as readonly GalleryState[]).includes(state);
 
 /** SQL: whether the owner has decided so on the file `f` or on the one it was merged into. Goes with JOIN_TAKEN_AWAY. */
 const IS_DECIDED = `(${NO_BLOCKED_COPY} AND (f.state IN ('blocked', 'hidden', 'refused') OR m.id IS NOT NULL))`;
@@ -352,12 +353,12 @@ const isLike = (file: StoredPrint, other: StoredPrint, state: GalleryState) =>
 const PRINT_BYTES = 20_000_000;
 
 /**
- * Which decision each of these files would meet if it were published by itself now, and on which file: the oldest it is
- * like, or the one that was merged into. For the owner, whose approval goes past all of them but a copy of something
- * blocked. Prints are loaded once, those decided on once for each PRINT_BYTES of the others, and other requests get
- * their turn in between.
+ * For each of these files the one whose decision it would meet if it were published by itself now: the oldest it is like, or
+ * the one that was merged into. For the owner, whose approval goes past all of them but a copy of something blocked. Only
+ * its id, as all else may have changed by the end: prints are loaded once, those decided on once for each PRINT_BYTES of
+ * the others, and other requests get their turn in between.
  */
-export async function decidedAlike(db: Db, ids: string[]): Promise<Map<string, { state: Decided; id: string }>> {
+export async function decidedAlike(db: Db, ids: string[]): Promise<Map<string, string>> {
   const decided = db
     .prepare(
       `SELECT f.id, s.id AS standing, COALESCE(m.state, f.state) AS state FROM gallery_files f ${JOIN_TAKEN_AWAY} ${JOIN_STANDING}
@@ -365,7 +366,7 @@ export async function decidedAlike(db: Db, ids: string[]): Promise<Map<string, {
     )
     .all() as { id: string; standing: string; state: Decided }[];
   decided.sort((a, b) => DECIDED.indexOf(a.state) - DECIDED.indexOf(b.state));
-  const found = new Map<string, { state: Decided; id: string }>();
+  const found = new Map<string, string>();
   for (let next = 0; next < ids.length; ) {
     const asked: { id: string; print: StoredPrint }[] = [];
     for (let bytes = 0; next < ids.length && bytes < PRINT_BYTES; next++) {
@@ -374,14 +375,14 @@ export async function decidedAlike(db: Db, ids: string[]): Promise<Map<string, {
       bytes += print?.shingles?.byteLength ?? 0;
     }
     const compare = holdsMostOf(asked.map((file) => file.print));
-    for (const { id, standing, state } of decided) {
+    for (const { id, standing } of decided) {
       await nextTurn();
       const other = storedPrint(db, id);
       if (!other) continue; // removed meanwhile
       // As isLike says, for all of them together.
       const isLikeIt = compare(other);
       for (const file of asked) {
-        if (!found.has(file.id) && (file.print.sha256 === other.sha256 || isLikeIt(file.print))) found.set(file.id, { state, id: standing });
+        if (!found.has(file.id) && (file.print.sha256 === other.sha256 || isLikeIt(file.print))) found.set(file.id, standing);
       }
     }
   }

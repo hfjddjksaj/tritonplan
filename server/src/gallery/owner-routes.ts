@@ -13,7 +13,7 @@ import { identityHashes, isOwner } from './access';
 import { isFileId } from './files';
 import type { Question } from './mismatch';
 import { countWaiting, mailOwner } from './owner-mail';
-import { advance, blockedAlike, decide, decidedAlike, end, publish, shownAlike, type Leftovers } from './pipeline';
+import { advance, blockedAlike, decide, decidedAlike, end, isDecided, publish, shownAlike, type Leftovers } from './pipeline';
 import { getFile, setState, standingFile, writePlacement, type FileRow, type GalleryState } from './store';
 import { labels, readPlacement, smallBody } from './upload-routes';
 
@@ -139,10 +139,10 @@ export function ownerRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
     const alike = await decidedAlike(db, oldest.map(({ id }) => id));
     const held = files.map((file) => {
       const like = alike.get(file.id);
-      const other = like && getFile(db, like.id); // none if it was removed meanwhile
-      if (!other) return { ...file, like: null };
-      const { course, quarter, kind, title } = other;
-      return { ...file, like: { state: like.state, course, quarter, kind, title } };
+      const other = like && getFile(db, like);
+      if (!other || !isDecided(other.state)) return { ...file, like: null }; // removed or put back meanwhile
+      const { state, course, quarter, kind, title } = other;
+      return { ...file, like: { state, course, quarter, kind, title } };
     });
     return c.json({ held, heldTotal: waiting.held, reports, reportsTotal: waiting.reports });
   });
