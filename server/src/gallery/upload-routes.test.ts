@@ -580,7 +580,7 @@ describe('a file whose bytes are already here', () => {
     const shown = await stored('shown', file, { kind: 'slides', title: 'Lecture 1', instructors: ['Jane Doe', 'Leo Porter'] });
     const queuedBefore = queued();
     const id = await created({ kind: 'slides', title: 'Another title', instructors: ['Jane Q. Doe'] });
-    expect(await answer(put(id, file))).toEqual([200, { status: 'done' }]);
+    expect(await answer(put(id, file))).toEqual([200, { status: 'working' }]);
     expect(row(id)).toMatchObject({ state: 'merged', merged_into: shown, reason: null });
     expect(row(shown)).toMatchObject({ title: 'Lecture 1', instructors: [{ name: 'Jane Doe' }, { name: 'Leo Porter' }] });
     expect(onDisk(id)).toEqual([]);
@@ -928,12 +928,165 @@ test('50 MB pass through the server in under 30 MB of memory', async () => {
   }
 }, 30_000);
 
-describe('what became of the uploads', () => {
-  const list = async (s: ReturnType<typeof setup>, who = s.me) => {
-    const res = await s.app.request('/api/gallery/uploads', { headers: { Cookie: who.cookie } });
-    expect(res.status).toBe(200);
-    return ((await res.json()) as { uploads: Record<string, unknown>[] }).uploads;
+const listOf = async (s: ReturnType<typeof setup>, who = s.me) => {
+  const res = await s.app.request('/api/gallery/uploads', { headers: { Cookie: who.cookie } });
+  expect(res.status).toBe(200);
+  return ((await res.json()) as { uploads: Record<string, unknown>[] }).uploads;
+};
+const questionsOf = async (s: ReturnType<typeof setup>) => {
+  const res = await s.app.request('/api/gallery/access', { headers: { Cookie: s.me.cookie } });
+  return ((await res.json()) as { questions: number }).questions;
+};
+const answerTo = (s: ReturnType<typeof setup>, id: string) =>
+  s.app.request(`/api/gallery/uploads/${id}/answer`, {
+    method: 'POST',
+    headers: { Origin: ORIGIN, 'Content-Type': 'application/json', Cookie: s.me.cookie },
+    body: JSON.stringify({ course: 'MATH 20D', quarter: 'WI26', kind: 'syllabus', instructors: ['Jane Doe'], newCourse: true }),
+  });
+/** A file that waits for its uploader to answer. */
+async function inQuestion(s: ReturnType<typeof setup>, fill = 'a', who = s.me) {
+  const id = await s.stored('asking', fileOf('pdf', 5000, fill), {}, who);
+  s.deps.db.prepare('UPDATE gallery_files SET question = ? WHERE id = ?').run('{"quarter":{"said":"FA25"}}', id);
+  return id;
+}
+
+describe('taking back a file that is asked about', () => {
+  test('ends it, deletes what is on the disk, and stops listing and counting the question', async () => {
+    const s = setup();
+    const id = await inQuestion(s);
+    const other = await inQuestion(s, 'b');
+    expect(await questionsOf(s)).toBe(2);
+    expect(await answer(s.remove(id))).toEqual([200, { ok: true }]);
+    expect(s.row(id)).toMatchObject({ state: 'failed', reason: 'withdrawn', question: null });
+    expect(s.onDisk(id)).toEqual([]);
+    expect((await listOf(s)).map((u) => u.id)).toEqual([other]);
+    expect(await questionsOf(s)).toBe(1);
+    expect(await answer(answerTo(s, id))).toEqual([409, { error: 'not_asking' }]);
+    expect(await answer(s.remove(id))).toEqual([409, { error: 'already_uploaded' }]);
+  });
+
+  test("somebody else's is not there, and goes on being asked about", async () => {
+    const s = setup();
+    const id = await inQuestion(s);
+    const before = s.row(id);
+    expect(await answer(s.remove(id, s.signIn('other@ucsd.edu')))).toEqual([404, { error: 'not_found' }]);
+    expect(s.row(id)).toEqual(before);
+    expect(s.onDisk(id)).toEqual(['original.pdf', 'pages']);
+  });
+
+  test('of taking it back and answering at once, one counts', async () => {
+    const s = setup();
+    const id = await inQuestion(s);
+    const replies = await Promise.all([answerTo(s, id), s.remove(id)]);
+    expect(replies.map((r) => r.status).sort()).toEqual([200, 409]);
+    const took = replies[1]!.status === 200;
+    expect(s.row(id)!.state).toBe(took ? 'failed' : 'shown');
+    expect(s.onDisk(id).includes('pages')).toBe(!took);
+  });
+
+  test('it still counts against the day', async () => {
+    const s = setup();
+    const id = await inQuestion(s);
+    for (let i = 1; i < 60; i++) await s.created();
+    expect((await s.remove(id)).status).toBe(200);
+    expect(await answer(s.create())).toEqual([429, { error: 'daily_limit' }]);
+  });
+
+  test('the same document sent again goes its way like a new one', async () => {
+    const s = setup();
+    const id = await inQuestion(s);
+    await s.remove(id);
+    const again = await s.created();
+    expect(await answer(s.put(again, fileOf('pdf')))).toEqual([200, { status: 'working' }]);
+    expect(s.row(again)).toMatchObject({ state: 'converting', reason: null, merged_into: null });
+    expect(s.queued()).toContain(`${again}.pdf`);
+  });
+
+  test.each<GalleryState>(['converting', 'checking', 'held', 'shown', 'merged', 'hidden', 'blocked', 'refused', 'failed'])(
+    'a file that is %s stays as it is',
+    async (state) => {
+      const s = setup();
+      const id = await s.created();
+      await s.put(id, fileOf('pdf'));
+      if (state !== 'converting') setState(s.deps.db, id, ['converting'], state, {}, s.clock.t);
+      const before = s.row(id);
+      expect(await answer(s.remove(id))).toEqual([409, { error: 'already_uploaded' }]);
+      expect(s.row(id)).toEqual(before);
+      expect(s.onDisk(id)).toEqual(['original.pdf']);
+    },
+  );
+});
+
+describe('a copy that was merged on arrival', () => {
+  const at = (s: ReturnType<typeof setup>, ms: number) => (s.clock.t = new Date(start.getTime() + ms));
+  const statusOf = async (s: ReturnType<typeof setup>, id: string) => (await listOf(s)).find((u) => u.id === id)!.status;
+  async function copy(s: ReturnType<typeof setup>) {
+    const shown = await s.stored('shown', fileOf('pdf'), {}, s.signIn('other@ucsd.edu'));
+    const id = await s.created();
+    return { shown, id };
+  }
+  const whole = async (res: Response | Promise<Response>) => {
+    const it = await res;
+    return { status: it.status, headers: Object.fromEntries(it.headers), body: await it.text() };
   };
+
+  test('takes a minute from the merge, not from the start of the upload', async () => {
+    const s = setup();
+    const { id } = await copy(s);
+    at(s, HOUR); // a large file, long in arriving
+    expect(await answer(s.put(id, fileOf('pdf')))).toEqual([200, { status: 'working' }]);
+    expect(s.row(id)!.state).toBe('merged');
+    at(s, HOUR + 59_000);
+    expect(await statusOf(s, id)).toBe('working');
+    at(s, HOUR + 61_000);
+    expect(await statusOf(s, id)).toBe('done');
+  });
+
+  test('goes on reading done when the file that stands is replaced', async () => {
+    const s = setup();
+    const { shown, id } = await copy(s);
+    await s.put(id, fileOf('pdf'));
+    const better = await s.stored('shown', fileOf('pdf', 5000, 'b'), { quarter: 'FA25' });
+    at(s, HOUR);
+    // As a publication does it.
+    s.deps.db.prepare('UPDATE gallery_files SET merged_into = ? WHERE merged_into = ?').run(better, shown);
+    setState(s.deps.db, shown, ['shown'], 'merged', { merged_into: better }, s.clock.t);
+    expect(await statusOf(s, id)).toBe('done');
+  });
+
+  test('one that was converted before it was merged reads done at once', async () => {
+    const s = setup();
+    const shown = await s.stored('shown', fileOf('pdf'));
+    const id = await s.stored('checking', fileOf('pdf', 5000, 'b'));
+    setState(s.deps.db, id, ['checking'], 'merged', { merged_into: shown }, s.clock.t);
+    expect(await statusOf(s, id)).toBe('done');
+  });
+
+  test.each(['shown', 'hidden'] as const)('answers its uploader as a file in converting does, the one it went into %s', async (then) => {
+    const s = setup();
+    const { shown, id } = await copy(s);
+    const fresh = await s.created({ quarter: 'FA25' });
+    expect(await whole(s.put(id, fileOf('pdf')))).toEqual(await whole(s.put(fresh, fileOf('pdf', 5000, 'b'))));
+    expect([s.row(id)!.state, s.row(fresh)!.state]).toEqual(['merged', 'converting']);
+    if (then === 'hidden') setState(s.deps.db, shown, ['shown'], 'hidden', {}, s.clock.t);
+
+    for (const ask of [
+      (file: string) => s.put(file, fileOf('pdf')),
+      (file: string) => s.remove(file),
+      (file: string) => answerTo(s, file),
+      (file: string) => s.app.request(`/api/gallery/files/${file}`, { headers: { Cookie: s.me.cookie } }),
+    ]) {
+      expect(await whole(ask(id))).toEqual(await whole(ask(fresh)));
+    }
+    const listed = await listOf(s);
+    const of = (file: string) => ({ ...listed.find((u) => u.id === file)!, id: 0, quarter: 0 });
+    expect(of(id)).toEqual(of(fresh));
+    expect(await questionsOf(s)).toBe(0);
+  });
+});
+
+describe('what became of the uploads', () => {
+  const list = listOf;
 
   test('a merged upload reads like a shown one, also once the file it went into is hidden', async () => {
     const s = setup();
@@ -942,6 +1095,7 @@ describe('what became of the uploads', () => {
     const merged = await s.created();
     await s.put(merged, fileOf('pdf'));
     expect(s.row(merged)!.state).toBe('merged');
+    s.clock.t = new Date(start.getTime() + 61_000);
     const shown = await s.stored('shown', fileOf('pdf', 5000, 'b'), { quarter: 'FA25' });
 
     const uploads = await list(s);

@@ -1485,6 +1485,23 @@ describe('the sweep', () => {
     expect(deps.db.prepare('SELECT COUNT(*) AS n FROM gallery_prints').get()).toEqual({ n: 5 });
   });
 
+  test('a file its uploader has taken back is forgotten 30 days later', async () => {
+    const { deps, clock, uploaderId, add, to, row, outcome } = setup();
+    const id = await add();
+    to(id, 'asking');
+    const res = await createApp(deps).request(`/api/gallery/uploads/${id}`, {
+      method: 'DELETE',
+      headers: { Origin: 'https://tritonplan.cn', 'Content-Type': 'application/json', Cookie: `tp_session=${createSession(deps.db, uploaderId, clock.t)}` },
+    });
+    expect(res.status).toBe(200);
+    at(clock, 30 * DAY - 1);
+    await sweep(deps);
+    expect(outcome(id)).toEqual(['failed', 'withdrawn']);
+    at(clock, 1);
+    await sweep(deps);
+    expect(row(id)).toBeNull();
+  });
+
   test('while one file is deleted others get their turn, and one that is decided on meanwhile stays', async () => {
     const { deps, clock, add, to, outcome, row, onDisk } = setup();
     const [first, second, third] = [await add(), await add({}, { quarter: 'SP25' }), await add({}, { quarter: 'FA25' })];

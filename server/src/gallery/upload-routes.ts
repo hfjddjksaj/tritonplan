@@ -32,6 +32,8 @@ import {
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const LISTED_DAYS = 30;
+/** How long a file merged on arrival still reads as being worked on. */
+const MERGE_UNTOLD_MS = 60_000;
 /** Files of one account that may arrive at the same moment. Each holds back disk space from everybody else's. */
 const OPEN_AT_ONCE = 3;
 
@@ -45,6 +47,16 @@ const STATUS: Record<GalleryState, UploadStatus> = {
 
 /** What the person who sent a file is told about it. */
 export const uploadStatus = (state: GalleryState): UploadStatus => STATUS[state];
+
+/**
+ * Whether a file was merged as soon as it had arrived, less than a minute ago. To say "done" that fast would tell its
+ * sender that somebody had sent the document before. It never went through the converter, so it has no pages.
+ */
+const isJustMerged = ({ state, pages, updated_at }: FileRow, now: Date): boolean =>
+  state === 'merged' && pages === null && now.getTime() - Date.parse(updated_at) < MERGE_UNTOLD_MS;
+
+/** An upload is listed to its sender, and its question counted, when it was announced after this. */
+const listedSince = (now: Date): string => new Date(now.getTime() - LISTED_DAYS * DAY).toISOString();
 
 export const labels = z.object({
   course: z.string(),
@@ -177,10 +189,9 @@ function settle({ db, config }: Deps, file: FileRow, sha256: string, now: Date):
 
 /** How many of this account's files wait for an answer, counted over the same days as its list, so the two agree. */
 export function countQuestions({ db, now }: Deps, userId: string): number {
-  const since = new Date(now().getTime() - LISTED_DAYS * DAY).toISOString();
   const { n } = db
     .prepare("SELECT COUNT(*) AS n FROM gallery_files WHERE uploader_id = ? AND created_at > ? AND state = 'asking'")
-    .get(userId, since) as { n: number };
+    .get(userId, listedSince(now())) as { n: number };
   return n;
 }
 
@@ -239,18 +250,21 @@ export function uploadRoutes(deps: Deps, limiter: RateLimiter, ucsdOnly: Middlew
 
   r.get('/', auth, ucsdOnly, (c) => {
     // A file merged into one that was taken away counts as taken away, like the one the uploader would otherwise see.
+    // One taken back stays as a row only to count against the day.
+    const now = deps.now();
     const rows = db
       .prepare(
         `SELECT f.id, COALESCE(m.state, f.state) AS state FROM gallery_files f ${JOIN_TAKEN_AWAY}
-         WHERE f.uploader_id = ? AND f.created_at > ? AND f.state <> 'uploading' ORDER BY f.created_at DESC, f.rowid DESC`,
+         WHERE f.uploader_id = ? AND f.created_at > ? AND f.state <> 'uploading' AND f.reason IS NOT 'withdrawn'
+         ORDER BY f.created_at DESC, f.rowid DESC`,
       )
-      .all(c.get('userId'), new Date(deps.now().getTime() - LISTED_DAYS * DAY).toISOString()) as { id: string; state: GalleryState }[];
+      .all(c.get('userId'), listedSince(now)) as { id: string; state: GalleryState }[];
     const uploads = rows.map(({ id, state }) => {
       // Field by field: nothing else about a file is for its uploader, above all not that it was merged.
       const file = getFile(db, id)!;
       const { course, quarter, kind, title, instructors, reason, question } = file;
       // One that the owner hid before it was ever shown reads as it did: "removed" would tell that somebody has seen it.
-      const status = state === 'hidden' && !wasShown(file) ? 'review' : uploadStatus(state);
+      const status = isJustMerged(file, now) ? 'working' : state === 'hidden' && !wasShown(file) ? 'review' : uploadStatus(state);
       return {
         id, course, quarter, kind, title,
         instructors: instructors.map((i) => i.name),
@@ -317,7 +331,8 @@ export function uploadRoutes(deps: Deps, limiter: RateLimiter, ucsdOnly: Middlew
           console.error(`Gallery file ${id} was not queued: ${e.code ?? 'unknown error'}`);
         });
       }
-      return c.json({ status: uploadStatus(state) });
+      // One merged just now is answered like one on its way to the converter: see isJustMerged.
+      return c.json({ status: uploadStatus(state === 'merged' ? 'converting' : state) });
     } finally {
       arriving.delete(id);
       if (!kept) files.drop(id, 'all');
@@ -327,6 +342,12 @@ export function uploadRoutes(deps: Deps, limiter: RateLimiter, ucsdOnly: Middlew
   r.delete('/:id', auth, (c) => {
     const file = ownFile(c);
     if (!file) return c.json({ error: 'not_found' }, 404);
+    // One that is asked about can be taken back. Its row stays, so that doing it over and over does not get past the
+    // day's limit; and as `failed` it is no decision about the document, which may be sent again.
+    if (setState(db, file.id, ['asking'], 'failed', { reason: 'withdrawn', question: null }, deps.now())) {
+      files.drop(file.id, 'all');
+      return c.json({ ok: true });
+    }
     if (file.state !== 'uploading') return c.json({ error: 'already_uploaded' }, 409);
     db.prepare('DELETE FROM gallery_files WHERE id = ?').run(file.id);
     // Ends the PUT, which then clears up after itself. Left alone it could fill the disk with files no limit counts.
