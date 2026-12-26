@@ -21,9 +21,10 @@ import { SkinProvider } from '../skins/SkinProvider';
 import { Toast } from '../Toast';
 import { CourseRail } from './CourseList';
 import { CoursePage } from './CoursePage';
+import { FilePage, type FilePlace } from './FilePage';
 import { GalleryTopbar } from './GalleryTopbar';
 import { Home } from './Home';
-import { ReportDialog } from './ReportDialog';
+import { ReportDialog, type Reported } from './ReportDialog';
 import { Scene, SceneryContext } from './Scene';
 import { SessionContext, useAccount, type Session, type Visit } from './session';
 import { UcsdGate, type NotPassed, type Wanted } from './UcsdGate';
@@ -109,11 +110,15 @@ function Gallery({
   /** The page whose question has been closed, where the page stays. */
   const [waved, setWaved] = useState<GalleryRoute | null>(null);
   const gate = access ? null : asked?.on === at ? asked : isForUcsd(at) && waved !== at ? ask(at, at) : null;
+  /** Where the open file belongs, from its page (`FilePage`). */
+  const [filed, setFiled] = useState<FilePlace | null | undefined>(undefined);
+  // Where one is once the check is closed. Nobody goes on reading a file without the right to it: its course is for all.
+  const behind: GalleryRoute = at.page !== 'file' ? route : filed && !instead ? { page: 'course', ...filed } : HOME;
   const close = () => {
     setSigningIn(false);
     setAsked(null);
     setWaved(at);
-    if (instead) go(HOME, 'replace');
+    if (behind !== at) go(behind, 'replace');
   };
   const open = useCallback((to: GalleryRoute) => {
     if (access || !isForUcsd(to)) go(to);
@@ -131,7 +136,7 @@ function Gallery({
   }, [me, owner, at]);
 
   /** `over`: the address of the page behind it, with which it goes. */
-  const [report, setReport] = useState<{ id: string; course: string | null; over: string } | null>(null);
+  const [report, setReport] = useState<{ file: Reported; course: string | null; over: string } | null>(null);
   useEffect(() => setReport((r) => (r?.over === address ? r : null)), [address]);
 
   const session = useMemo<Session>(() => ({
@@ -148,17 +153,22 @@ function Gallery({
   const scenery = sceneryOf(route, said, isMobile);
   const season = seasonShown(scenery);
   const place = useMemo(() => ({ season, tell }), [season]);
-  const browsing = route.page === 'home' || route.page === 'course' || route.page === 'file';
-  const list = !isMobile ? 'beside' : route.page === 'home' ? 'page' : 'behind';
+  const reading = route.page === 'file';
+  const browsing = route.page === 'home' || route.page === 'course' || reading;
+  // A file has its course beside it. The list waits behind that, and is as it was when one comes back.
+  const list = isMobile ? (route.page === 'home' ? 'page' : 'behind') : reading && filed !== null ? 'behind' : 'beside';
+  /** The course one has looked at last. */
+  const [from, setFrom] = useState<string | null>(null);
+  if (route.page === 'course' && route.course !== from) setFrom(route.course);
 
   /** One at a time. */
   function dialog() {
-    if (report?.over === address) return <ReportById {...report} onClose={() => setReport(null)} />;
+    if (report?.over === address) return <Report {...report} onClose={() => setReport(null)} />;
     if (gate) {
       const { route: to } = gate;
       const reportIt = to.page !== 'file' ? undefined : () => {
         close();
-        setReport({ id: to.id, course: at.page === 'course' ? at.course : null, over: routePath(route) });
+        setReport({ file: { id: to.id }, course: 'course' in behind ? behind.course : null, over: routePath(behind) });
       };
       return <UcsdGate wanted={gate} failed={gate.failed} onReport={reportIt} onClose={close} />;
     }
@@ -171,11 +181,27 @@ function Gallery({
         <OpenRoute.Provider value={open}>
           <SceneryContext.Provider value={place}>
             <div className="app gal-top">
-              <GalleryTopbar route={route} flush={look.prefs.flush} onSignIn={() => setSigningIn(true)} />
+              {/* On a phone the file's own bar takes its place. */}
+              {!(isMobile && reading && filed) && (
+                <GalleryTopbar
+                  route={route}
+                  course={'course' in route ? route.course : filed?.course ?? null}
+                  flush={look.prefs.flush}
+                  onSignIn={() => setSigningIn(true)}
+                />
+              )}
               <div className="gal-body">
                 {browsing && <CourseRail current={route.page === 'course' ? route.course : null} place={list} />}
                 {scenery && scenery !== 'strip' && <Scene quarter={scenery.quarter} />}
-                {list !== 'page' && <main className="gal-main"><Page route={route} phone={isMobile} /></main>}
+                {route.page === 'file' ? (
+                  <FilePage
+                    id={route.id}
+                    phone={isMobile}
+                    from={from}
+                    onPlace={setFiled}
+                    onReport={(file) => setReport({ file, course: null, over: address })}
+                  />
+                ) : list !== 'page' && <main className="gal-main"><Page route={route} phone={isMobile} /></main>}
               </div>
               <Toast key={toast.n} text={toast.text} ticked={toast.ticked} onDone={() => setToast((t) => ({ ...t, text: null }))} />
             </div>
@@ -187,10 +213,10 @@ function Gallery({
   );
 }
 
-/** A report of a file of which only the id is known, and the course it was found under, whose list says the rest. */
-function ReportById({ id, course, onClose }: { id: string; course: string | null; onClose: () => void }) {
+/** `course`: under which the file was found, where only its id is known. The course's list says the rest. */
+function Report({ file, course, onClose }: { file: Reported; course: string | null; onClose: () => void }) {
   const { value } = useAnswer<CourseListing>(course && `/courses/${courseSlug(course)}`);
-  return <ReportDialog file={{ id, ...(value && placeOf(value, id)) }} onClose={onClose} />;
+  return <ReportDialog file={{ ...file, ...(value && placeOf(value, file.id)) }} onClose={onClose} />;
 }
 
 /** The page at an address, beside the list of courses or without it. */
@@ -209,5 +235,5 @@ function Page({ route, phone }: { route: GalleryRoute; phone: boolean }) {
 function Bare({ route }: { route: GalleryRoute }) {
   const title = pageTitle(route);
   useTitle(title);
-  return <PageHeading className="gal-title">{title ?? 'File'}</PageHeading>;
+  return <PageHeading className="gal-title">{title}</PageHeading>;
 }

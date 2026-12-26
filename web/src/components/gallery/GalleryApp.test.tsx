@@ -6,6 +6,7 @@ import type { Account, Me } from '../../lib/cloud/api';
 import { go } from '../../lib/gallery/nav';
 import { resetAnswersForTests, useAnswer } from '../../lib/gallery/answers';
 import type { CourseSummary } from '../../lib/gallery/course-search';
+import type { FileView } from '../../lib/gallery/file';
 import { inTab, keepInTab, resetTabForTests } from '../../lib/gallery/tab';
 import { nav } from '../../lib/nav';
 import { savePendingMigration, loadPendingMigration, type MigrationPayload } from '../../lib/migration';
@@ -53,6 +54,9 @@ const ID = '0b0e1a52-7c1f-4d7e-9a55-3f1f6d1c2b3a';
 const SAM: Me = { email: 'sam@ucsd.edu', hasPassword: true, hasGoogle: false };
 const ANA: Me = { email: 'ana@ucsd.edu', hasPassword: true, hasGoogle: true };
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+const FILE: FileView = {
+  id: ID, course: 'MATH 20D', quarter: 'WI27', kind: 'syllabus', title: null, instructors: ['Dana Whitfield'], pages: 2, sizes: [], addedOn: '2027-01-14',
+};
 const summary = (course: string): CourseSummary => ({ course, syllabi: 1, slides: 0, quarters: ['FA26'] });
 
 /** Whose cookie the browser has, and what the server knows about them. */
@@ -89,6 +93,7 @@ function startServer() {
     if (!who) return json(401, { error: 'unauthorized' });
     if (url === '/api/gallery/access') return json(200, srv.access);
     if (url === '/api/gallery/uploads') return json(200, { of: who.email });
+    if (url === `/api/gallery/files/${ID}`) return json(200, FILE);
     if (call === 'GET /api/prefs') return json(200, srv.prefs);
     return json(200, { ok: true });
   }));
@@ -347,7 +352,7 @@ describe('the top bar', () => {
   it.each([
     ['/gallery', '/gallery/upload'],
     ['/gallery/MATH-20D/FA26', '/gallery/upload?course=MATH-20D'],
-    [`/gallery/f/${ID}`, '/gallery/upload'],
+    [`/gallery/f/${ID}`, '/gallery/upload?course=MATH-20D'],
     ['/gallery/upload?course=MATH-18', '/gallery/upload?course=MATH-18'],
     ['/gallery/uploads', '/gallery/upload'],
   ])('on %s, Upload leads to %s', async (path, href) => {
@@ -807,7 +812,7 @@ describe('the scenery', () => {
     ['/gallery/upload', [['christmas'], undefined], [['christmas'], undefined]],
     ['/gallery/uploads', [['christmas'], undefined], [['christmas'], undefined]],
     ['/gallery/MATH-20D/SP26', [['spring'], undefined], [['spring'], undefined]],
-    [`/gallery/f/${ID}`, [[], undefined], [[], undefined]], // before it has said whose it is
+    [`/gallery/f/${ID}`, [['winter'], undefined], [[], undefined]],
     ['/gallery/review', [[], undefined], [[], undefined]],
   ])('%s', async (path, desktop, phone) => {
     srv.access = { access: true, owner: true, questions: 0, waiting: 0 };
@@ -822,10 +827,17 @@ describe('the scenery', () => {
   });
 
   it('a file has the season of its quarter once it has said which that is', async () => {
+    let come!: () => void;
+    srv.instead[`GET /api/gallery/files/${ID}`] = () => new Promise((r) => { come = () => r(json(200, FILE)); });
     await mountAs(SAM, `/gallery/f/${ID}`);
-    act(() => sayQuarter('WI27'));
+    expect(seen()[0]).toEqual([]);
+    await act(async () => come());
+    await settle();
     expect(seen()[0]).toEqual(['winter']);
-    act(() => sayQuarter(undefined)); // the next file is being asked for
+    const next = ID.replace('0b', '1b');
+    srv.instead[`GET /api/gallery/files/${next}`] = () => new Promise(() => {});
+    await act(async () => go({ page: 'file', id: next }));
+    await settle();
     expect(seen()[0]).toEqual(['winter']);
   });
 
@@ -895,7 +907,7 @@ describe('the list of courses', () => {
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
 
-  it('stands beside the front page, a course and a file, and is one and the same there', async () => {
+  it('stands beside the front page and a course, is one and the same there, and waits behind the files of an open one', async () => {
     await mountAs(SAM);
     const node = rail();
     expect([node.getAttribute('role'), node.getAttribute('aria-label')]).toEqual(['navigation', 'Courses']);
@@ -905,9 +917,12 @@ describe('the list of courses', () => {
     expect(window.location.pathname).toBe('/gallery/MATH-20D/FA26');
     expect([...node.querySelectorAll('[aria-current]')].map((a) => a.textContent)).toEqual(['MATH 20D']);
     await act(async () => go({ page: 'file', id: ID }));
+    await settle();
+    expect([...container.querySelectorAll('.gal-rail:not(.rail--hidden)')].map((r) => r.getAttribute('aria-label'))).toEqual(['Files of MATH 20D']);
+    expect(node.isConnected).toBe(true);
     expect(node.querySelector('[aria-current]')).toBeNull();
     await act(async () => go({ page: 'home' }));
-    expect(rail()).toBe(node);
+    expect([rail(), node.classList.contains('rail--hidden')]).toEqual([node, false]);
     expect(rows()).toEqual(['MATH 20C', 'MATH 20D']);
     expect(asked('/api/gallery/courses')).toBe(1);
   });
@@ -931,10 +946,11 @@ describe('the list of courses', () => {
     expect(rail()).toBe(node);
     expect(node.classList).toContain('rail--hidden');
     expect(node.querySelector('h1, .gal-strip')).toBeNull();
-    await act(async () => go({ page: 'file', id: ID }));
-    expect(node.classList).toContain('rail--hidden');
     await click('Account');
     await click('Appearance'); // and what is over the page does not move it
+    await act(async () => go({ page: 'file', id: ID }));
+    await settle();
+    expect([rail(), rail().classList.contains('rail--hidden')]).toEqual([node, true]);
     await act(async () => go({ page: 'home' }));
     expect(rail()).toBe(node);
     expect(node.classList).not.toContain('rail--hidden');

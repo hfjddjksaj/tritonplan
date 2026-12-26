@@ -16,7 +16,7 @@ export const SHARE_IT = "If you've taken it, its syllabus would help the next pe
 export const FIRST_DAY =
   "Soon this page will show syllabi and lecture slides from past quarters. It's brand new, so the first one could be yours.";
 
-function Card({ title, children }: { title: string; children: ReactNode }) {
+export function Card({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="gal-hello">
       <PageHeading className="gal-title">{title}</PageHeading>

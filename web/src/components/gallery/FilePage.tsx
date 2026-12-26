@@ -1,0 +1,193 @@
+/** A file that is open: its pages, the bar over them that says what it is, and beside them the course it belongs to. */
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { courseSlug } from '@triton/shared';
+import { forget, useAnswer } from '../../lib/gallery/answers';
+import { failedText, FILE_GONE, fileFrom, fileName, fileTitle } from '../../lib/gallery/copy';
+import { useFile } from '../../lib/gallery/file';
+import { placeOf, type CourseListing, type Place } from '../../lib/gallery/listing';
+import { GalleryLink, go, PageHeading, useTitle } from '../../lib/gallery/nav';
+import { Dialog } from '../Dialog';
+import { Field } from '../Field';
+import { FileRail } from './FileRail';
+import { Card } from './Home';
+import { ChevronLeft, Flag } from './icons';
+import { Pages } from './Pages';
+import type { Reported } from './ReportDialog';
+import { useSceneryOf } from './Scene';
+import { useSession } from './session';
+
+/** What the rest of the gallery wants to know of an open file. */
+export type FilePlace = Pick<Place, 'course' | 'quarter'>;
+
+export function FilePage({ id, phone, from, onPlace, onReport }: {
+  id: string;
+  phone: boolean;
+  /** The course one has looked at last. What there is of it is known already, and says most of what is to be said of its files. */
+  from: string | null;
+  /** Where the file belongs. undefined: it is not known, or there is no file to show. null: nor is there a course to show. */
+  onPlace: (place: FilePlace | null | undefined) => void;
+  onReport: (file: Reported) => void;
+}): JSX.Element {
+  const { access } = useSession();
+  const { file, gone, failed, again, onStopped } = useFile(id);
+  /** The course of the last file that was open here, which is still at hand when the next one is on its way, or gone. */
+  const [course, setCourse] = useState<string | null>(null);
+  const near = file?.course ?? course ?? from;
+  const { value: listing } = useAnswer<CourseListing>(near && `/courses/${courseSlug(near)}`);
+  const place: Place | null = file ?? (gone || failed || !listing ? null : placeOf(listing, id));
+  if (place && place.course !== course) setCourse(place.course);
+
+  // Another has taken the place of the one that was asked for.
+  const standing = file?.id;
+  const replaced = standing !== undefined && standing !== id;
+  useEffect(() => {
+    if (replaced) go({ page: 'file', id: standing }, 'replace');
+  }, [replaced, standing]);
+  // Either way its course lists it no longer.
+  useEffect(() => {
+    if (course && (gone || replaced)) forget(`/courses/${courseSlug(course)}`);
+  }, [course, gone, replaced]);
+
+  const quarter = place?.quarter;
+  const lost = gone && !course;
+  useLayoutEffect(() => {
+    onPlace(place ? { course: place.course, quarter: place.quarter } : lost ? null : undefined);
+    return () => onPlace(undefined);
+  }, [onPlace, place?.course, quarter, lost]);
+  useSceneryOf(quarter ?? (gone || failed ? null : undefined));
+  useTitle(place && fileTitle(place));
+
+  const [at, setAt] = useState<{ of: string; page: number } | null>(null);
+  const onCurrent = useCallback((page: number) => { if (standing) setAt({ of: standing, page }); }, [standing]);
+  const here = file && at?.of === file.id ? { page: at.page, of: file.pages } : null;
+  const jump = useRef<(n: number) => void>(null);
+  const goTo = (n: number) => jump.current?.(n);
+  /** The file one is asked the page of. */
+  const [asking, setAsking] = useState<string | null>(null);
+  if (asking && (asking !== standing || !access)) setAsking(null); // the check comes in its place, not over it
+
+  return (
+    <>
+      {!phone && !lost && <FileRail course={course} id={standing ?? id} quarter={quarter ?? null} />}
+      {gone || failed ? (
+        <main key="none" className="gal-main">
+          <Card title={failed ? failedText(failed) : FILE_GONE}>
+            {failed
+              ? <button type="button" className="btn" onClick={again}>Try again</button>
+              : <GalleryLink to={{ page: 'home' }} className="btn">All courses</GalleryLink>}
+          </Card>
+        </main>
+      ) : (
+        <main key="file" className="gal-view" aria-busy={!file}>
+          {(place || !phone) && (
+            <div className="gal-bar">
+              {place && (
+                <>
+                  {phone && (
+                    <GalleryLink
+                      to={{ page: 'course', course: place.course, quarter: place.quarter }}
+                      className="btn btn--ghost gal-bar__back"
+                      aria-label="Back to the course"
+                    >
+                      <ChevronLeft size={20} />
+                    </GalleryLink>
+                  )}
+                  <div className="gal-bar__what">
+                    <PageHeading atOnce ready={here !== null} className="gal-bar__title">{fileName(place)}</PageHeading>
+                    <p className="gal-bar__meta">{fileFrom(place)}</p>
+                  </div>
+                  {!phone && here && <PageNumber key={standing} {...here} onGo={goTo} />}
+                  <button
+                    type="button"
+                    className="btn btn--sm gal-bar__report"
+                    aria-label="Report this file"
+                    onClick={() => onReport({ ...place, id: standing ?? id })}
+                  >
+                    <Flag size={14} /> <span>Report</span>
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+          {file && <Pages file={file} onCurrent={onCurrent} onStopped={onStopped} jump={jump} />}
+          {phone && here && (
+            <button
+              type="button"
+              className="gal-count"
+              aria-label={`Page ${here.page} of ${here.of}. Go to a page`}
+              onClick={() => setAsking(standing!)}
+            >
+              {here.page} of {here.of}
+            </button>
+          )}
+        </main>
+      )}
+      {asking && here && <GoToPage of={here.of} onGo={goTo} onClose={() => setAsking(null)} />}
+    </>
+  );
+}
+
+/** What somebody has typed as the number of a page, or null when it is none. */
+const numberIn = (typed: string): number | null => (/^\d+$/.test(typed.trim()) ? Number(typed) : null);
+
+/** The page one is at, and with another number typed over it and Enter, that one. */
+function PageNumber({ page, of, onGo }: { page: number; of: number; onGo: (n: number) => void }) {
+  const [typed, setTyped] = useState<string | null>(null);
+  const go = (e: FormEvent) => {
+    e.preventDefault();
+    const n = numberIn(typed ?? '');
+    setTyped(null);
+    if (n !== null) onGo(n);
+  };
+  return (
+    <form onSubmit={go}>
+      <label className="gal-bar__page">
+        Page <input
+          className="field__input mono"
+          inputMode="numeric"
+          autoComplete="off"
+          aria-label="Page number"
+          maxLength={9}
+          value={typed ?? page}
+          onFocus={(e) => e.target.select()}
+          onChange={(e) => setTyped(e.target.value)}
+          onBlur={() => setTyped(null)}
+        /> of {of}
+      </label>
+    </form>
+  );
+}
+
+/** The same on a phone, where there is no room for the field. */
+function GoToPage({ of, onGo, onClose }: { of: number; onGo: (n: number) => void; onClose: () => void }) {
+  const [typed, setTyped] = useState('');
+  const [wrong, setWrong] = useState(false);
+  const go = (e: FormEvent) => {
+    e.preventDefault();
+    const n = numberIn(typed);
+    if (n === null) return setWrong(true);
+    onGo(n);
+    onClose();
+  };
+  return (
+    <Dialog label="Go to a page" title="Go to a page" onClose={onClose}>
+      <form onSubmit={go} noValidate>
+        <div className="fields">
+          <Field
+            label={`Page, 1 to ${of}`}
+            inputMode="numeric"
+            autoComplete="off"
+            autoFocus
+            maxLength={9}
+            error={wrong ? `Enter a number from 1 to ${of}.` : undefined}
+            value={typed}
+            onChange={(e) => { setTyped(e.target.value); setWrong(false); }}
+          />
+        </div>
+        <div className="mappop__actions">
+          <button type="submit" className="btn btn--primary">Go</button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}

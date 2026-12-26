@@ -10,11 +10,14 @@ import { useSession } from './session';
 /** The planner's bar with what the gallery needs in it: Review for its owner, Upload, and whose account this is. */
 export function GalleryTopbar({
   route,
+  course,
   flush,
   onSignIn,
 }: {
   /** The page on screen. */
   route: GalleryRoute;
+  /** The course it is about, which an upload is then for. */
+  course: string | null;
   /** Sends a look that is not saved yet. */
   flush: () => Promise<void>;
   onSignIn: () => void;
@@ -40,7 +43,7 @@ export function GalleryTopbar({
           </GalleryLink>
         )}
         <GalleryLink
-          to={{ page: 'upload', course: 'course' in route ? route.course : null }}
+          to={{ page: 'upload', course }}
           className={`btn btn--sm${reading ? ' btn--primary' : ''}`}
           aria-current={route.page === 'upload' ? 'page' : undefined}
           aria-label={questions ? `Upload, ${questions} ${pluralize(questions, 'question')} for you` : undefined}

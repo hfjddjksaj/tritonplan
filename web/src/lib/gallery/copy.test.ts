@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { failedText, pageTitle } from './copy';
+import { failedText, pageTitle, tooManyPages } from './copy';
 import type { Failed } from './answers';
 
 const failed = (status: number, error = 'error', retryAfter?: number): Failed => ({ ok: false, status, error, retryAfter });
@@ -23,6 +23,11 @@ describe('failedText', () => {
   ])('anything else, a %s, as everywhere', (status, error) => {
     expect(failedText(failed(status, error))).toBe('Something went wrong. Please try again.');
   });
+});
+
+it('how long it takes until more pages can be opened', () => {
+  expect(tooManyPages(1)).toBe("You've opened a lot of pages this hour. Try again in 1 minute.");
+  expect(tooManyPages(25)).toBe("You've opened a lot of pages this hour. Try again in 25 minutes.");
 });
 
 describe('pageTitle', () => {

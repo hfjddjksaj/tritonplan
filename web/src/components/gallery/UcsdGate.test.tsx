@@ -3,6 +3,7 @@ import { act, StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { Me } from '../../lib/cloud/api';
 import { resetAnswersForTests } from '../../lib/gallery/answers';
+import type { FileView } from '../../lib/gallery/file';
 import type { CourseListing } from '../../lib/gallery/listing';
 import { go } from '../../lib/gallery/nav';
 import { resetTabForTests } from '../../lib/gallery/tab';
@@ -40,6 +41,10 @@ const LISTING: CourseListing = {
     }],
   }],
 };
+const FILE: FileView = {
+  id: SYLLABUS, course: 'MATH 20D', quarter: 'FA26', kind: 'syllabus', title: null, instructors: ['Dana Whitfield'], pages: 4, sizes: [],
+  addedOn: '2026-12-01',
+};
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 
 function startServer() {
@@ -63,6 +68,7 @@ function startServer() {
     if (init?.method === 'POST') return json(200, { ok: true });
     if (!srv.who) return json(401, { error: 'unauthorized' });
     if (url === '/api/gallery/access') return json(200, { access: srv.access, owner: srv.owner, questions: 0 });
+    if (url === `/api/gallery/files/${SYLLABUS}`) return srv.access ? json(200, FILE) : json(403, { error: 'ucsd_only' });
     return json(200, {});
   }));
   return srv;

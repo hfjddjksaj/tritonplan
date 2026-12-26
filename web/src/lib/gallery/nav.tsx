@@ -59,7 +59,9 @@ function watch(fn: () => void): () => void {
 }
 
 export function useRoute(): GalleryRoute {
-  return useSyncExternalStore(watch, here);
+  // A new function each time: with the same one, React 18 misses the way back to a page for whoever sets state of their own
+  // while they render the page after it.
+  return useSyncExternalStore(watch, () => here());
 }
 
 /**
@@ -172,8 +174,8 @@ let arriving: { from: Element | null; top: number; met?: boolean } | null = null
 /** What had the focus when the last heading went. */
 let had: Element | null = null;
 
-/** What a page scrolls in: the box around its heading that scrolls. */
-function scrollerOf(el: HTMLElement): Element {
+/** What a page scrolls in: the box around its heading, or any other part of it, that scrolls. */
+export function scrollerOf(el: HTMLElement): Element {
   for (let box = el.parentElement; box; box = box.parentElement) {
     if (/auto|scroll/.test(getComputedStyle(box).overflowY)) return box;
   }
@@ -194,17 +196,24 @@ function leave(route: GalleryRoute): void {
  * One that takes the place of another on the same page has the focus if that went with the other. A dialog over the page
  * keeps it.
  * `ready`: what stands under it is there as well. Until then the page may be too short for the place one is to come back to.
+ * `atOnce`: on the first load as well, unless something has it: for a page one has come to read, because the keys that
+ * scroll move the box around what has the focus.
  */
-export function PageHeading({ ready = true, ...props }: { ready?: boolean } & HTMLAttributes<HTMLHeadingElement>): JSX.Element {
+export function PageHeading({ ready = true, atOnce = false, ...props }: {
+  ready?: boolean;
+  atOnce?: boolean;
+} & HTMLAttributes<HTMLHeadingElement>): JSX.Element {
   const route = useRoute();
   const ref = useRef<HTMLHeadingElement>(null);
+  const fresh = useRef(atOnce);
   useLayoutEffect(() => () => { had = document.activeElement; }, []); // this runs while it is still there
   useEffect(() => {
     const el = ref.current!;
     heading = el;
     const at = document.activeElement;
     const free = !at || at === document.body;
-    let take = free && had !== null && !had.isConnected;
+    let take = free && (fresh.current || (had !== null && !had.isConnected));
+    fresh.current = false;
     had = null;
     if (arriving) {
       const { from, top, met } = arriving;

@@ -24,7 +24,8 @@
   width: var(--rail-w);
 }
 .gal-scene,
-.gal-main {
+.gal-main,
+.gal-view {
   grid-area: 1 / 2;
 }
 .gal-scene {
@@ -136,6 +137,7 @@
 }
 /* The ring lies inside: the box that scrolls would cut it off. */
 .gal-fold__head:focus-visible,
+.gal-file:focus-visible,
 .gal-row:focus-visible {
   outline-offset: -2px;
   border-radius: var(--r-sm);
@@ -461,6 +463,211 @@
   text-underline-offset: 3px;
 }
 
+/* ------------------------------------------------ an open file: the course beside it */
+.gal-rail .gal-back {
+  margin: 0 0 8px 2px;
+}
+.gal-rail__title {
+  padding: 0 10px 2px;
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+.gal-outline + .gal-outline {
+  margin-top: 8px;
+}
+.gal-outline__who {
+  padding: 6px 10px 2px;
+  font-size: 12.5px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.gal-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 5px 10px;
+  scroll-margin: calc(var(--gal-fold-top) + var(--gal-fold-h)) 0 8px;
+  border-radius: var(--r-sm);
+  font-size: 12.5px;
+  color: var(--ink);
+  text-decoration: none;
+}
+.gal-file:hover {
+  background: var(--surface-2);
+}
+.gal-file[aria-current] {
+  background: var(--gold-soft);
+  box-shadow: inset 0 0 0 1px var(--gold-line);
+}
+.gal-file__icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  color: var(--text-faint);
+}
+.gal-file__name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.gal-file--syllabus .gal-file__name {
+  font-weight: 600;
+}
+.gal-file__pages {
+  flex: none;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.gal-more {
+  margin: 2px 0 2px 38px;
+  font-size: 12px;
+}
+
+/* ------------------------------------------------ an open file: its pages, and the bar that they scroll under */
+/* The bar is in the box that scrolls, so that the heading in it can have the focus and the keys that scroll still do. */
+.gal-view {
+  --gal-bar-h: 58px;
+  position: relative; /* over the scenery */
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-anchor: none; /* Pages.tsx keeps the place itself */
+  scroll-padding-top: var(--gal-bar-h);
+  scrollbar-width: none;
+}
+.gal-bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: var(--gal-bar-h);
+  padding: 0 20px 0 28px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.gal-bar__what {
+  flex: 1;
+  min-width: 0;
+}
+.gal-bar__title,
+.gal-bar__meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gal-bar__title {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+/* It takes the focus so that the keys scroll. There is nothing to press, and a ring would cross the line under it. */
+.gal-bar__title:focus {
+  outline: none;
+}
+.gal-bar__meta {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.gal-bar__page {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.gal-bar__page .field__input {
+  width: 46px;
+  height: 28px;
+  padding: 0 6px;
+  text-align: center;
+}
+/* No scenery between two pages: it is beside them only. */
+.gal-pages {
+  display: flex;
+  flex-direction: column;
+  width: min(820px, 100% - 40px);
+  margin: 24px auto 60px;
+  background: var(--canvas);
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.gal-paper {
+  flex: none;
+  overflow: clip;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--line), var(--shadow-md);
+}
+.gal-paper:focus {
+  outline: none; /* it is what one has gone to, and nothing to press */
+}
+.gal-paper img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+/* What is said on a page stays in sight while any of the page is. */
+.gal-paper > :not(img) {
+  position: sticky;
+  top: var(--gal-bar-h);
+  width: fit-content;
+  margin: 0 auto;
+  padding: 32px 16px;
+  text-align: center;
+}
+.gal-paper__late {
+  font-size: 13px;
+  color: var(--text-muted);
+  animation: gal-late 0.2s 0.8s ease backwards;
+}
+@keyframes gal-late {
+  from {
+    opacity: 0;
+  }
+}
+/* Over the pages, and takes no room from them. */
+.gal-over {
+  position: sticky;
+  top: var(--gal-bar-h);
+  z-index: 1;
+  height: 0;
+}
+.gal-over .gal-card {
+  position: relative;
+  top: 20px;
+  width: min(380px, 100% - 32px);
+  margin: 0 auto;
+  box-shadow: var(--shadow-lg);
+}
+.gal-count {
+  position: sticky;
+  bottom: 22px;
+  z-index: 1;
+  display: block;
+  height: 40px;
+  margin: 0 auto 22px;
+  padding: 0 18px;
+  border: none;
+  border-radius: 999px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #fff;
+  background: var(--ink);
+  box-shadow: var(--shadow-lg);
+}
+/* They are for reading here. */
+@media print {
+  .gal-pages {
+    display: none;
+  }
+}
+
 /* ------------------------------------------------ dialogs */
 /* A long address, a title without a space */
 .gal-hint,
@@ -632,6 +839,28 @@
   .gal-hello {
     margin-top: 12px;
     padding: 24px 20px 26px;
+  }
+  .gal-view {
+    --gal-bar-h: 60px;
+  }
+  .gal-bar {
+    gap: 6px;
+    padding: 0 6px 0 4px;
+  }
+  .gal-bar__back,
+  .gal-bar__report {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border-color: transparent;
+    background: transparent;
+  }
+  .gal-bar__report > span {
+    display: none;
+  }
+  .gal-pages {
+    width: auto;
+    margin: 0 0 18px;
   }
   .mappop__actions .auth__google {
     height: 46px;
