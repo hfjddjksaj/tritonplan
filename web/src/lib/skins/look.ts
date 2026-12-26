@@ -9,7 +9,6 @@ export const BACKDROP_H = 196; // art px
 // has `around` px of bars and margins that are not calendar. Whole eighths, and never less than one CSS px per art px.
 export const SCENE = { fullAt: 900, around: 176, zoomStep: 1 / 8, zoomMin: 1 / 2 } as const;
 export const LAYER_OPACITY = { backdrop: 0.6, strip: 0.55, particles: 1, critter: 0.6 } as const;
-export const PARTICLES = { area: 18_000, min: 8, max: 90, gap: 44 } as const; // one per `area` CSS px², `gap` px apart
 // From blurMin up, a block's words stay above the design's readability line at every fill, over every skin.
 export const GLASS = { fill: 0.52, blur: 7, fillMin: 0.3, fillMax: 1, blurMin: 4, blurMax: 20 } as const;
 // % black mixed into a course block's text per unit of transparency.

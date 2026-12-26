@@ -37,7 +37,7 @@
  *     outdoor leg to draw.
  */
 import { useId, useState } from 'react';
-import { googleMapsDirections } from '../lib/buildings';
+import { googleMapsDirections } from '../lib/map-directions';
 import { colorsForHue } from '../lib/colors';
 import { PROFILES, PROFILE_ORDER, type Profile } from '../lib/walk-cost';
 import type { WalkPlace } from '../lib/walk-places';

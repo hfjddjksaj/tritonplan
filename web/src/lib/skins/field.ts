@@ -2,7 +2,8 @@
 // touches, each speck drawn and timed by the dice. A function of (set, seed, size) alone.
 import type { ParticleMode, ParticleSet } from './art/types';
 import { rng, type Px } from './art/px';
-import { PARTICLES } from './look';
+
+export const PARTICLES = { area: 18_000, min: 8, max: 90, gap: 44 } as const; // one per `area` CSS px², `gap` px apart
 
 export interface Speck {
   /** Percent of the field. */

@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { art as summer } from './art/summer';
 import { art as winter } from './art/winter';
-import { particleCount, scatter } from './field';
-import { PARTICLES } from './look';
+import { PARTICLES, particleCount, scatter } from './field';
 
 describe('particleCount', () => {
   it('goes by area, within its bounds, and is 0 without one', () => {
