@@ -6,9 +6,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { usePrefsSaved } from '../../hooks/usePrefsSaved';
-import { GALLERY_NAME } from '../../lib/brand';
 import type { Account } from '../../lib/cloud/api';
 import { failedText, pageTitle } from '../../lib/gallery/copy';
+import { useCourses } from '../../lib/gallery/course-search';
 import { PageHeading, useRoute, useTitle } from '../../lib/gallery/nav';
 import { routePath, type GalleryRoute } from '../../lib/gallery/routes';
 import { sceneryOf, seasonShown } from '../../lib/gallery/scenery';
@@ -16,8 +16,10 @@ import { AuthCard } from '../auth/AuthCard';
 import { LoginScreen } from '../auth/LoginScreen';
 import { SkinProvider } from '../skins/SkinProvider';
 import { Toast } from '../Toast';
+import { CourseRail } from './CourseList';
 import { GalleryTopbar } from './GalleryTopbar';
-import { Scene, SceneryContext, SceneStrip } from './Scene';
+import { AllCourses, Home, NothingYet } from './Home';
+import { Scene, SceneryContext, useSceneryOf } from './Scene';
 import { SessionContext, useAccount, type Session, type Visit } from './session';
 import '../../styles/gallery.css';
 
@@ -67,6 +69,8 @@ function Gallery({
   const scenery = sceneryOf(route, said, isMobile);
   const season = seasonShown(scenery);
   const place = useMemo(() => ({ season, tell }), [season]);
+  const browsing = route.page === 'home' || route.page === 'course' || route.page === 'file';
+  const list = !isMobile ? 'beside' : route.page === 'home' ? 'page' : 'behind';
   return (
     <SessionContext.Provider value={session}>
       <SkinProvider store={look.prefs} seed={look.seed}>
@@ -74,8 +78,9 @@ function Gallery({
           <div className="app gal-top">
             <GalleryTopbar flush={look.prefs.flush} onSignIn={() => setSigningIn(true)} />
             <div className="gal-body">
+              {browsing && <CourseRail current={route.page === 'course' ? route.course : null} place={list} />}
               {scenery && scenery !== 'strip' && <Scene quarter={scenery.quarter} />}
-              <Page route={route} strip={scenery === 'strip'} />
+              {list !== 'page' && <main className="gal-main"><Page route={route} phone={isMobile} /></main>}
             </div>
             <Toast key={toast.n} text={toast.text} ticked={toast.ticked} onDone={() => setToast((t) => ({ ...t, text: null }))} />
           </div>
@@ -92,14 +97,36 @@ function Gallery({
   );
 }
 
-/** The page at an address. So far each is its heading; what stands on it comes with the page. */
-function Page({ route, strip }: { route: GalleryRoute; strip: boolean }) {
+/** The page at an address, beside the list of courses or without it. */
+function Page({ route, phone }: { route: GalleryRoute; phone: boolean }) {
+  switch (route.page) {
+    case 'home':
+      return <Home />;
+    case 'course':
+      return <Course route={route} phone={phone} />;
+    default:
+      return <Bare route={route} />;
+  }
+}
+
+/** So far only a heading; what stands under it comes with the page. */
+function Bare({ route }: { route: GalleryRoute }) {
   const title = pageTitle(route);
   useTitle(title);
-  const heading = <PageHeading className="gal-title">{title ?? (route.page === 'file' ? 'File' : GALLERY_NAME)}</PageHeading>;
+  return <PageHeading className="gal-title">{title ?? 'File'}</PageHeading>;
+}
+
+function Course({ route, phone }: { route: Extract<GalleryRoute, { page: 'course' }>; phone: boolean }) {
+  const { value, waiting } = useCourses();
+  const nothing = value !== null && !value.courses.some((c) => c.course === route.course);
+  useSceneryOf(nothing ? null : undefined);
+  const title = pageTitle(route);
+  useTitle(title);
+  if (waiting) return null; // nobody knows yet whether there is anything
   return (
-    <main className="gal-main">
-      {strip ? <header className="gal-intro">{heading}<SceneStrip /></header> : heading}
-    </main>
+    <>
+      {phone && <AllCourses />}
+      {nothing ? <NothingYet course={route.course} /> : <PageHeading className="gal-title">{title}</PageHeading>}
+    </>
   );
 }

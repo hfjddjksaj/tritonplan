@@ -19,6 +19,10 @@
   display: grid;
   grid-template: minmax(0, 1fr) / auto minmax(0, 1fr);
 }
+.gal-rail {
+  grid-area: 1 / 1;
+  width: var(--rail-w);
+}
 .gal-scene,
 .gal-main {
   grid-area: 1 / 2;
@@ -43,12 +47,137 @@
   }
 }
 
+/* ------------------------------------------------ the list of courses */
+.gal-rail .rail__head {
+  border-bottom: none;
+  padding-bottom: 8px;
+}
+.gal-rail .rail__scroll {
+  padding-top: 0;
+}
+.gal-rail .eyebrow {
+  color: var(--text-muted);
+}
+.gal-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.gal-row {
+  display: flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 10px;
+  /* What is scrolled into sight comes to lie under the name of its subject. */
+  scroll-margin: calc(var(--gal-fold-top) + var(--gal-fold-h)) 0 8px;
+  border-radius: var(--r-sm);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+  text-decoration: none;
+}
+.gal-row:hover {
+  background: var(--surface-2);
+}
+.gal-row[aria-current] {
+  background: var(--gold-soft);
+  box-shadow: inset 0 0 0 1px var(--gold-line);
+}
+/* A name with its line that folds what is under it. */
+.gal-rail {
+  --gal-fold-top: 0px; /* where it stops while its rows scroll by */
+  --gal-fold-h: 34px;
+}
+/* Another search has other rows: the browser is not to follow the ones there were to where they are now. */
+.gal-rail,
+.gal-rail .rail__scroll {
+  overflow-anchor: none;
+}
+.gal-fold {
+  scroll-margin-top: var(--gal-fold-top);
+}
+.gal-fold__head {
+  position: sticky;
+  top: var(--gal-fold-top);
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  height: var(--gal-fold-h);
+  padding: 0 8px 0 10px;
+  background: var(--surface);
+  border: none;
+  border-radius: var(--r-sm);
+  line-height: inherit;
+}
+.gal-fold__head::after {
+  content: '';
+  order: 1;
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+.gal-fold__chev {
+  order: 2;
+  flex: none;
+  color: var(--text-faint);
+  transform: rotate(-90deg);
+}
+.gal-fold__head[aria-expanded='true'] .gal-fold__chev {
+  transform: none;
+}
+.gal-fold__head:hover .eyebrow,
+.gal-fold__head:hover .gal-fold__chev {
+  color: var(--ink);
+}
+.gal-fold__head + * {
+  padding-bottom: 8px;
+}
+/* The ring lies inside: the box that scrolls would cut it off. */
+.gal-fold__head:focus-visible,
+.gal-row:focus-visible {
+  outline-offset: -2px;
+  border-radius: var(--r-sm);
+}
+
+/* ------------------------------------------------ nothing there */
+.gal-none {
+  padding: 14px 10px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  color: var(--text-muted);
+}
+.gal-nothing {
+  padding: 26px 10px 0;
+}
+.gal-nothing__title {
+  font-size: 16px;
+  font-weight: 700;
+}
+.gal-nothing .btn {
+  margin-top: 16px;
+}
+.gal-away {
+  padding: 16px;
+}
+.gal-away .btn {
+  margin-top: 10px;
+}
+
 /* ------------------------------------------------ a phone's front page */
-/* The heading's band has the page's full width, up to the top bar, and ends in the ground. */
+/* Its heading's band ends in the ground. */
 .gal-intro {
-  margin: -14px -16px 0;
+  flex: none;
   padding: 18px 16px 0;
   background: var(--canvas);
+}
+.gal-intro__text {
+  margin-top: 4px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-muted);
 }
 /* As high as the tallest tree of a season, or the tallest tower and most kites of a holiday: no words stand on the picture. */
 .gal-strip {
@@ -79,6 +208,43 @@
   line-height: 1.2;
   color: var(--ink);
 }
+.gal-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-decoration: none;
+}
+.gal-back:hover {
+  color: var(--ink);
+}
+/* What there is to say where no course is open: a card, because no words stand on the picture. */
+.gal-hello {
+  width: 520px;
+  max-width: 100%;
+  margin: 84px auto 0;
+  padding: 32px 36px 34px;
+  text-align: center;
+  background: var(--surface);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-lg);
+}
+.gal-hello .gal-title {
+  text-wrap: balance;
+}
+.gal-hello .btn {
+  margin-top: 20px;
+}
+.gal-lede {
+  margin-top: 12px;
+  font-size: 15px;
+  line-height: 1.55;
+  text-wrap: balance;
+  color: var(--text-muted);
+}
 
 @media (max-width: 760px) {
   /* The planner's bar is down to icons on a phone. This one has room for its words. */
@@ -94,5 +260,58 @@
   }
   .gal-title {
     font-size: 25px;
+  }
+  /* The list is the page: it scrolls with its heading, and the search stops at the top. */
+  .gal-rail {
+    --gal-fold-top: 62px;
+    --gal-fold-h: 46px;
+    grid-area: 1 / 1 / auto / span 2;
+    width: auto;
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+  .gal-rail .rail__head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--surface);
+  }
+  .gal-rail .rail__scroll {
+    flex: none;
+    overflow: visible;
+    scroll-margin-top: var(--gal-fold-top);
+    padding-bottom: 24px;
+  }
+  /* So that the first hit can come up to the search, however few there are. */
+  .gal-rail .rail__scroll[data-searching] {
+    min-height: calc(100% - var(--gal-fold-top));
+  }
+  /* Under 16px, iOS zooms the page when a field takes focus. */
+  .gal-rail .search__input {
+    font-size: 16px;
+  }
+  .gal-rail .eyebrow {
+    font-size: 13px;
+  }
+  .gal-row {
+    height: 44px;
+    font-size: 15px;
+  }
+  .gal-none {
+    font-size: 14px;
+  }
+  .gal-nothing .btn,
+  .gal-hello .btn {
+    height: 46px;
+    font-size: 14.5px;
+  }
+  .gal-back {
+    min-height: 32px;
+    margin-bottom: 2px;
+    font-size: 13.5px;
+  }
+  .gal-hello {
+    margin-top: 12px;
+    padding: 24px 20px 26px;
   }
 }

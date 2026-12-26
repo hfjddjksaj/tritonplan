@@ -5,6 +5,8 @@ import type { UserPrefs } from '@triton/shared';
 import type { Account, Me } from '../../lib/cloud/api';
 import { go } from '../../lib/gallery/nav';
 import { resetAnswersForTests, useAnswer } from '../../lib/gallery/answers';
+import type { CourseSummary } from '../../lib/gallery/course-search';
+import { inTab, keepInTab, resetTabForTests } from '../../lib/gallery/tab';
 import { nav } from '../../lib/nav';
 import { savePendingMigration, loadPendingMigration, type MigrationPayload } from '../../lib/migration';
 import { LOCAL_PREFS_KEY, readLocalPrefs, resetLocalAppearanceForTests, seedOf, SKIN_SEED_KEY } from '../../lib/skins/local';
@@ -51,6 +53,7 @@ const ID = '0b0e1a52-7c1f-4d7e-9a55-3f1f6d1c2b3a';
 const SAM: Me = { email: 'sam@ucsd.edu', hasPassword: true, hasGoogle: false };
 const ANA: Me = { email: 'ana@ucsd.edu', hasPassword: true, hasGoogle: true };
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+const summary = (course: string): CourseSummary => ({ course, syllabi: 1, slides: 0, quarters: ['FA26'] });
 
 /** Whose cookie the browser has, and what the server knows about them. */
 function startServer() {
@@ -60,6 +63,7 @@ function startServer() {
     down: false,
     access: { access: true, owner: false, questions: 0 } as { access: boolean; owner: boolean; questions: number; waiting?: number },
     prefs: {} as UserPrefs,
+    courses: ['CHEM 6A', 'CSE 12', 'MATH 20C', 'MATH 20D'].map(summary),
     /** Answers instead of the usual ones, by 'GET /path'. */
     instead: {} as Record<string, () => Response | Promise<Response>>,
     calls: [] as string[],
@@ -76,6 +80,7 @@ function startServer() {
     const who = srv.who;
     if (url === '/api/me') return who ? json(200, { ...who, ...open }) : json(401, { error: 'unauthorized', ...open });
     if (url.startsWith('/api/gallery') && !srv.gallery) return json(404, { error: 'not_found' });
+    if (url === '/api/gallery/courses') return json(200, { courses: srv.courses });
     if (url === '/api/gallery/courses/MATH-20D') return json(200, { of: 'everybody' });
     if (!who) return json(401, { error: 'unauthorized' });
     if (url === '/api/gallery/access') return json(200, srv.access);
@@ -94,6 +99,7 @@ let assign: ReturnType<typeof vi.spyOn>;
 let reload: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
+  Element.prototype.scrollIntoView = vi.fn(); // not in jsdom
   srv = startServer();
   localStorage.clear();
   sessionStorage.clear();
@@ -108,6 +114,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   resetAnswersForTests();
+  resetTabForTests();
   resetLocalAppearanceForTests();
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -163,6 +170,16 @@ function aMinuteLater() {
   const then = Date.now() + 60_000;
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(then);
+}
+const onAPhone = () => vi.stubGlobal('matchMedia', (media: string) => ({ media, matches: media.includes('760px'), addEventListener() {}, removeEventListener() {} }));
+/** The browser's own Back, which takes effect a moment later. */
+async function back() {
+  await act(async () => {
+    const arrived = new Promise((r) => { window.addEventListener('popstate', r, { once: true }); });
+    window.history.back();
+    await arrived;
+  });
+  await settle();
 }
 const accountButton = () => el<HTMLButtonElement>('.acctbtn');
 const dialogs = () => [...document.body.querySelectorAll('[role="dialog"]')];
@@ -221,7 +238,7 @@ describe('the start', () => {
     srv.instead = {};
     await click('Try again');
     expect(accountButton()).not.toBeNull();
-    expect(container.querySelector('h1')!.textContent).toBe('Syllabus Gallery');
+    expect(container.querySelector('h1')!.textContent).toBe('See a course before you pick it');
   });
 
   it('coming back to the tab tries again too', async () => {
@@ -611,10 +628,14 @@ describe('another account', () => {
     expect(document.body.textContent).toBe('');
     expect(reload).toHaveBeenCalledTimes(1);
     expect(assign).not.toHaveBeenCalled();
+    // Nor does the page that is loaded then find what this one kept for itself.
+    expect(inTab()).toEqual({ left: [], search: '' });
+    expect(sessionStorage).toHaveLength(0);
   };
   async function samLeavesADraft() {
     await mountAs(SAM, '/gallery/MATH-20D/FA26');
     act(() => setDraft("sam's draft"));
+    act(() => keepInTab({ search: 'cse 130' }));
     expect(draft).toBe("sam's draft");
   }
 
@@ -769,12 +790,11 @@ describe('the scenery', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(2027, 11, 25));
   });
-  const onAPhone = () => vi.stubGlobal('matchMedia', (media: string) => ({ media, matches: media.includes('760px'), addEventListener() {}, removeEventListener() {} }));
   const scene = () => el('.gal-body > .gal-scene');
   /** The skins of the whole scenes at the bottom of the window, and the skin of the strip in the page. */
   const seen = () => [
     [...document.body.querySelectorAll<HTMLElement>('.gal-scene .skinlayer')].map((l) => l.dataset.skin),
-    el('.gal-main .skinlayer')?.dataset.skin,
+    el('.gal-intro .skinlayer')?.dataset.skin,
   ];
 
   it.each([
@@ -840,7 +860,7 @@ describe('the scenery', () => {
 
 describe('the pages', () => {
   it.each([
-    ['/gallery', 'Syllabus Gallery', 'Syllabus Gallery · TritonPlan'],
+    ['/gallery', 'See a course before you pick it', 'Syllabus Gallery · TritonPlan'],
     ['/gallery/MATH-20D/FA26', 'MATH 20D Fall 2026', 'MATH 20D Fall 2026 · Syllabus Gallery'],
     ['/gallery/upload', 'Upload', 'Upload · Syllabus Gallery'],
     ['/gallery/uploads', 'Your uploads', 'Your uploads · Syllabus Gallery'],
@@ -858,5 +878,204 @@ describe('the pages', () => {
     await click('Upload');
     expect(document.activeElement).toBe(container.querySelector('h1'));
     expect(document.activeElement!.textContent).toBe('Upload');
+  });
+});
+
+describe('the list of courses', () => {
+  const rail = () => el('.gal-rail')!;
+  const rows = () => [...rail().querySelectorAll('.gal-row')].map((a) => a.textContent);
+  const search = (value: string) => act(() => {
+    const input = el<HTMLInputElement>('input[type="search"]')!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+
+  it('stands beside the front page, a course and a file, and is one and the same there', async () => {
+    await mountAs(SAM);
+    const node = rail();
+    expect([node.getAttribute('role'), node.getAttribute('aria-label')]).toEqual(['navigation', 'Courses']);
+    expect(node.nextElementSibling!.className).toBe('gal-scene');
+    search('math');
+    await click('MATH 20D');
+    expect(window.location.pathname).toBe('/gallery/MATH-20D/FA26');
+    expect([...node.querySelectorAll('[aria-current]')].map((a) => a.textContent)).toEqual(['MATH 20D']);
+    await act(async () => go({ page: 'file', id: ID }));
+    expect(node.querySelector('[aria-current]')).toBeNull();
+    await act(async () => go({ page: 'home' }));
+    expect(rail()).toBe(node);
+    expect(rows()).toEqual(['MATH 20C', 'MATH 20D']);
+    expect(asked('/api/gallery/courses')).toBe(1);
+  });
+
+  it.each(['/gallery/upload', '/gallery/uploads', '/gallery/review'])('is not at %s, nor asked for there', async (path) => {
+    await mountAs(SAM, path);
+    expect(el('.gal-rail')).toBeNull();
+    expect(asked('/api/gallery/courses')).toBe(0);
+  });
+
+  it('is the first page of a phone, and waits out of sight behind the others', async () => {
+    onAPhone();
+    await mountAs(null);
+    const node = rail();
+    expect(node.getAttribute('role')).toBe('main');
+    expect(container.querySelectorAll('main, [role="main"]')).toHaveLength(1);
+    expect([...container.querySelectorAll('h1')].map((h) => h.textContent)).toEqual(['Syllabus Gallery']);
+    expect(document.title).toBe('Syllabus Gallery · TritonPlan');
+    await click('MATH 20D');
+    expect(rail()).toBe(node);
+    expect(node.classList).toContain('rail--hidden');
+    expect(node.querySelector('h1, .gal-strip')).toBeNull();
+    await act(async () => go({ page: 'file', id: ID }));
+    expect(node.classList).toContain('rail--hidden');
+    await click('Sign in'); // and what is over the page does not move it
+    await act(async () => go({ page: 'home' }));
+    expect(rail()).toBe(node);
+    expect(node.classList).not.toContain('rail--hidden');
+  });
+
+  describe('on a phone Back finds it', () => {
+    const style = document.createElement('style');
+    style.textContent = '.gal-rail, .gal-main { overflow-y: auto }';
+    beforeEach(() => {
+      document.head.append(style);
+      onAPhone();
+      srv.courses = [...srv.courses, ...Array.from({ length: 40 }, (_, i) => summary(`PHYS ${i + 1}`))];
+    });
+    afterEach(() => style.remove());
+
+    it('where it was, and folded as it was', async () => {
+      await mountAs(null);
+      await click('CHEM');
+      await click('MATH');
+      rail().scrollTop = 400;
+      await click('MATH 20D');
+      rail().scrollTop = 0; // out of sight a browser may forget it
+      await back();
+      expect(rail().scrollTop).toBe(400);
+      expect(rows()).toEqual(['CHEM 6A', 'MATH 20C', 'MATH 20D']);
+      expect(document.activeElement).toBe(el('h1'));
+      await click('MATH 20C');
+      await click('All courses');
+      expect(rail().scrollTop).toBe(400);
+    });
+
+    it('so also after the course was loaded again in between, and once the list is there', async () => {
+      await mountAs(null);
+      await click('MATH');
+      search('math');
+      rail().scrollTop = 400;
+      await click('MATH 20D');
+
+      act(() => root.unmount());
+      root = createRoot(container);
+      resetAnswersForTests();
+      resetTabForTests();
+      vi.spyOn(performance, 'getEntriesByType').mockReturnValue([{ type: 'reload' } as unknown as PerformanceEntry]);
+      let arrive!: () => void;
+      srv.instead['GET /api/gallery/courses'] = () => new Promise((r) => { arrive = () => r(json(200, { courses: srv.courses })); });
+      await mount('/gallery/MATH-20D/FA26');
+      await back();
+      expect([el('h1')!.textContent, rail().scrollTop]).toEqual(['Syllabus Gallery', 0]);
+      await act(async () => arrive());
+      await settle();
+      expect(rail().scrollTop).toBe(400);
+      expect(el<HTMLInputElement>('input[type="search"]')!.value).toBe('math');
+      search('');
+      expect(rows()).toEqual(['MATH 20C', 'MATH 20D']);
+    });
+  });
+
+  it('cannot be had: says why, and asks again when told to; the page beside it says what it can', async () => {
+    srv.instead['GET /api/gallery/courses'] = () => json(429, { error: 'rate_limited', retryAfter: 120 });
+    await mountAs(null);
+    expect(rail().textContent).toBe('Too many requests from this network. Try again in 2 minutes.Try again');
+    expect(rail().querySelector('[role="alert"]')).not.toBeNull();
+    const card = el('.gal-hello')!;
+    expect(card.textContent).toContain('See a course before you pick it');
+    let arrive!: () => void;
+    srv.instead['GET /api/gallery/courses'] = () => new Promise((r) => { arrive = () => r(json(200, { courses: srv.courses })); });
+    await click('Try again');
+    expect(rail().textContent).toBe('');
+    expect(el('.gal-hello')).toBe(card); // which has nothing to do with it
+    await act(async () => arrive());
+    await settle();
+    expect(rows()).toHaveLength(4);
+    expect(rail().querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('what is there stays when it cannot be had again', async () => {
+    await mountAs(null);
+    search('math');
+    aMinuteLater();
+    srv.instead['GET /api/gallery/courses'] = () => { throw new TypeError('Failed to fetch'); };
+    await pageIs('visible');
+    expect(asked('/api/gallery/courses')).toBe(2);
+    expect(rail().textContent).toBe('MATHMATH 20CMATH 20D');
+  });
+
+  it('on its way: nothing is said that may turn out otherwise', async () => {
+    srv.instead['GET /api/gallery/courses'] = () => new Promise(() => {});
+    for (const path of ['/gallery', '/gallery/CSE-130']) {
+      await mountAs(null, path);
+      expect([rail().textContent, el('.gal-main')!.textContent]).toEqual(['', '']);
+    }
+  });
+});
+
+describe('the front page', () => {
+  const FREE = 'Anyone can look through the list. Opening a file takes a UCSD account.';
+
+  it('says what this is, and what a file takes only to those who may not open one', async () => {
+    await mountAs(null);
+    expect(el('.gal-hello')!.textContent).toBe(
+      `See a course before you pick itSyllabi and lecture slides from past quarters, shared by students. See how a course is graded and what its lectures look like, then decide.${FREE}`,
+    );
+    await signIn();
+    expect(session.access).toBe(true);
+    expect(text()).not.toContain(FREE);
+    srv.access.access = false;
+    await act(() => session.refresh());
+    expect(text()).toContain(FREE);
+  });
+
+  it('on the first day asks for the first file', async () => {
+    srv.courses = [];
+    await mountAs(null);
+    expect(el('.gal-rail')!.textContent).toBe('No courses yet.');
+    expect(el('.gal-hello')!.textContent).toBe(
+      "See a course before you pick itSoon this page will show syllabi and lecture slides from past quarters. It's brand new, so the first one could be yours. Upload a syllabus or slides",
+    );
+    expect(el('.gal-hello a')!.getAttribute('href')).toBe('/gallery/upload');
+  });
+
+  it('so does a phone, where the list is the whole page', async () => {
+    srv.courses = [];
+    onAPhone();
+    await mountAs(null);
+    expect(el('.gal-hello')).toBeNull();
+    expect(el('.gal-nothing')!.textContent).toBe(
+      "No courses yetSoon this page will show syllabi and lecture slides from past quarters. It's brand new, so the first one could be yours. Upload a syllabus or slides",
+    );
+  });
+});
+
+describe('the address of a course without files', () => {
+  it('says so, and leads to the upload for it', async () => {
+    await mountAs(SAM);
+    await act(async () => go({ page: 'course', course: 'CSE 130', quarter: null }));
+    expect(el('.gal-main')!.textContent).toBe("Nothing for CSE 130 yetIf you've taken it, its syllabus would help the next person. Upload for CSE 130");
+    expect(document.activeElement).toBe(el('.gal-main h1'));
+    expect(document.title).toBe('CSE 130 · Syllabus Gallery');
+    expect(el('.gal-scene .skinlayer')).not.toBeNull();
+    await click('Upload for CSE 130');
+    expect(window.location.pathname + window.location.search).toBe('/gallery/upload?course=CSE-130');
+  });
+
+  it('on a phone there is a way to the list', async () => {
+    onAPhone();
+    await mountAs(null, '/gallery/cse-130');
+    expect(el('.gal-main')!.textContent).toContain('Nothing for CSE 130 yet');
+    await click('All courses');
+    expect(window.location.pathname).toBe('/gallery');
   });
 });

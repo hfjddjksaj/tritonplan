@@ -8,6 +8,7 @@ import {
 } from 'react';
 import { GALLERY_NAME, PRODUCT_NAME } from '../brand';
 import { fileId, parseRoute, routePath, type GalleryRoute } from './routes';
+import { inTab, keepInTab } from './tab';
 
 /* ------------------------------------------------------------------ where one is */
 
@@ -71,10 +72,10 @@ export function go(route: GalleryRoute, how: 'push' | 'replace' = 'push'): void 
   if (how === 'replace') {
     rewrite(path);
   } else {
-    leave();
+    leave(here());
     entry = Math.random().toString(36).slice(2);
     window.history.pushState({ gallery: entry }, '', path);
-    arriving = { from: document.activeElement, top: 0 };
+    arriving = { from: document.activeElement, top: route.page === 'home' ? leftAt(route) : 0 };
   }
   tell();
 }
@@ -82,10 +83,10 @@ export function go(route: GalleryRoute, how: 'push' | 'replace' = 'push'): void 
 /** Back or Forward, after the address has changed and before the page has. */
 function onTravel(): void {
   const before = seen?.route;
-  leave();
+  if (before) leave(before);
   entry = entryKey();
   tidy();
-  if (here() !== before) arriving = { from: document.activeElement, top: left.get(entry) ?? 0 };
+  if (here() !== before) arriving = { from: document.activeElement, top: leftAt(here()) };
   tell();
 }
 
@@ -153,8 +154,15 @@ export function takeReturned(): Returned {
 /** The entry of the browser's history one is on, by the name `go` gave it; the one the page was loaded with has none. */
 let entry = '';
 const entryKey = () => (window.history.state as { gallery?: string } | null)?.gallery ?? '';
-/** How far down each entry was when one left it. */
-const left = new Map<string, number>();
+/**
+ * Whose position it is: an entry's own, or the front page's, however one comes to it. On a phone that is the list of
+ * courses, which is one and the same behind them all.
+ */
+const placeOf = (route: GalleryRoute) => (route.page === 'home' ? 'home' : entry);
+/** How far down it was when one left it. */
+const leftAt = (route: GalleryRoute) => new Map(inTab().left).get(placeOf(route)) ?? 0;
+/** So many of them are remembered. */
+const LEFT_MAX = 50;
 /** The heading on screen. */
 let heading: HTMLElement | null = null;
 /** The page has changed and its heading has not been seen yet. `from`: what had the focus then. */
@@ -168,14 +176,17 @@ function scrollerOf(el: HTMLElement): Element {
   return document.documentElement;
 }
 
-function leave(): void {
-  if (heading) left.set(entry, scrollerOf(heading).scrollTop);
+function leave(route: GalleryRoute): void {
+  if (!heading) return;
+  const place = placeOf(route);
+  const others = inTab().left.filter(([p]) => p !== place);
+  keepInTab({ left: [...others, [place, scrollerOf(heading).scrollTop] as [string, number]].slice(-LEFT_MAX) });
 }
 
 /**
  * The heading of a page, once on each. After a change of page it gets the focus, and the box it scrolls in is at its
- * top, or after Back and Forward where one left it. A heading may come late, once the page knows what it is about; the
- * focus is then left to whoever has moved on meanwhile. Nothing of this on the first load.
+ * top, or where one left it: after Back and Forward, and always on the front page. A heading may come late, once the page
+ * knows what it is about; the focus is then left to whoever has moved on meanwhile. Nothing of this on the first load.
  */
 export function PageHeading(props: HTMLAttributes<HTMLHeadingElement>): JSX.Element {
   const route = useRoute();

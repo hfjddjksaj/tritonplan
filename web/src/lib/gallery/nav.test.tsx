@@ -3,6 +3,7 @@ import { act, StrictMode, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { GalleryLink, go, OpenRoute, PageHeading, takeReturned, useRoute, useTitle } from './nav';
 import { routePath, type GalleryRoute } from './routes';
+import { resetTabForTests } from './tab';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -33,6 +34,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  resetTabForTests();
   window.removeEventListener('click', onDocClick);
   vi.restoreAllMocks();
 });
@@ -265,6 +267,42 @@ describe('a change of page', () => {
     await travel(-1);
     expect(scroller().scrollTop).toBe(300);
     await travel(2);
+    expect(scroller().scrollTop).toBe(0);
+  });
+
+  it('the front page is found as it was left, also by a link: on a phone it is the list of courses', () => {
+    scroller().scrollTop = 300;
+    act(() => go(MATH));
+    scroller().scrollTop = 120;
+    act(() => go(HOME));
+    expect(scroller().scrollTop).toBe(300);
+    act(() => go(MATH));
+    expect(scroller().scrollTop).toBe(0);
+  });
+
+  it('Back is where one was after the page has been loaded again in between, but not after it was opened anew', async () => {
+    /** What is left of the page when the browser loads it, in the way it says it did. */
+    const load = (type: string) => {
+      act(() => root.render(null));
+      vi.spyOn(performance, 'getEntriesByType').mockReturnValue([{ type } as unknown as PerformanceEntry]);
+      resetTabForTests();
+      render(<Page />);
+    };
+    scroller().scrollTop = 300;
+    act(() => go(MATH));
+    scroller().scrollTop = 120;
+    act(() => go(WINTER));
+    load('reload');
+    expect(scroller().scrollTop).toBe(0);
+    await travel(-1);
+    expect(scroller().scrollTop).toBe(120);
+    load('back_forward');
+    await travel(-1);
+    expect(scroller().scrollTop).toBe(300);
+
+    act(() => go(MATH));
+    load('navigate');
+    await travel(-1);
     expect(scroller().scrollTop).toBe(0);
   });
 
