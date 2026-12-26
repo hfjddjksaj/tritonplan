@@ -1,8 +1,8 @@
 /** Inline SVG icons — no network, no icon-font dependency. */
 import type { SVGProps } from 'react';
 
-type P = SVGProps<SVGSVGElement> & { size?: number };
-function base({ size = 16, ...props }: P) {
+export type P = SVGProps<SVGSVGElement> & { size?: number };
+export function base({ size = 16, ...props }: P) {
   return {
     width: size,
     height: size,
@@ -94,11 +94,6 @@ export const PenLine = (p: P) => (
 export const Plus = (p: P) => (
   <svg {...base(p)}>
     <path d="M12 5v14M5 12h14" />
-  </svg>
-);
-export const Minus = (p: P) => (
-  <svg {...base(p)}>
-    <path d="M5 12h14" />
   </svg>
 );
 export const X = (p: P) => (
@@ -255,13 +250,6 @@ export const Swap = (p: P) => (
   <svg {...base(p)}>
     <path d="M4 8h15M15 4l4 4-4 4" />
     <path d="M20 16H5M9 12l-4 4 4 4" />
-  </svg>
-);
-/** A north needle — the map's compass, drawn as a control, not on the canvas. */
-export const Compass = (p: P) => (
-  <svg {...base(p)}>
-    <path d="M12 2.5 16.5 12h-9L12 2.5Z" fill="currentColor" stroke="none" />
-    <path d="M7.5 12h9L12 21.5 7.5 12Z" fill="none" strokeWidth="1.6" />
   </svg>
 );
 

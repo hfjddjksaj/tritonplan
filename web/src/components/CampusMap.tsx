@@ -64,7 +64,8 @@ import { MarkerCard } from './MarkerCard';
 import { BuildingPopover } from './BuildingPopover';
 import { ViewTabs, type PlannerView } from './ViewTabs';
 import { MenuSelect, type MenuOption } from './MenuSelect';
-import { ChevronDown, Compass, MapPinIcon, Minus, Plus, X } from './icons';
+import { ChevronDown, MapPinIcon, Plus, X } from './icons';
+import { Compass, Minus } from './map-icons';
 import { tip } from './Tooltip';
 
 interface Props {
