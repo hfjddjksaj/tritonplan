@@ -383,6 +383,28 @@ can run again, but only five times an hour: the server takes no more reports fro
 a folder it checks that a server with the gallery off answers 404 to everything under `/api/gallery`. It talks only to
 an address of this machine or its own network.
 
+### A gallery to look at
+
+`server/e2e/seed.ts` fills a scratch gallery with invented files: the courses, quarters, instructors and titles of
+the design drawings, an upload of the first UCSD account in each status and for each reason it can fail or be refused,
+and everything the owner's page shows (a held file for each reason, reports, hidden, taken down and refused files).
+It writes into the database and the gallery directory, so the server may be running.
+
+Set the variables of the section above, start the server once on an empty database, then:
+
+```sh
+eval "$(node server/e2e/accounts.mjs "$TP_DB_PATH")"                    # the four accounts, as TP_E2E_*
+npx tsx server/e2e/seed.ts <folder of page images> [--big]
+```
+
+The folder holds any JPEGs named `syllabus-*.jpg` and `slides-*.jpg`; page n of a file is the nth image of its kind,
+round and round, hard-linked. `--big` adds 1,000 courses in 60 subjects, a course with 61 quarters, an instructor with
+60 decks in one quarter, a deck of 400 pages, a name of 100 letters and titles of 80 characters. Run again, the script
+replaces what it made. It refuses a database that does not hold exactly the four accounts.
+
+To look at it, give a browser the cookie `tp_session` with the value of `TP_E2E_UCSD` or `TP_E2E_OWNER` (they last a
+day; `accounts.mjs` makes new ones).
+
 ### A local entry
 
 `server/src/start.ts` holds the startup (`start()`); `src/main.ts` only calls it. A checkout may keep an
