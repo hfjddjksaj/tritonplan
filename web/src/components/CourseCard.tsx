@@ -108,7 +108,7 @@ export function CourseCard({ entry, index, conflicted, readOnly = false, shared 
           <div className="course-card__codeline">
             <span className="course-card__code">{course.courseCode}</span>
             {booked ? (
-              <span className="tag tag--booked" {...tip('You are enrolled in this course')}>
+              <span className="pill pill--ok" {...tip('You are enrolled in this course')}>
                 Enrolled
               </span>
             ) : queued ? (
@@ -119,14 +119,14 @@ export function CourseCard({ entry, index, conflicted, readOnly = false, shared 
                  other students drop, TSS's own My Courses page never prints it, and
                  what the student can act on is "you are not in yet". */
               <span
-                className="tag tag--waitlisted"
+                className="pill pill--gold"
                 {...tip("TSS has you on this course's waitlist. You are not enrolled.")}
               >
                 Waitlisted
               </span>
             ) : (
               full && (
-                <span className="tag tag--full" {...tip('Every section of this course is full')}>
+                <span className="pill pill--danger" {...tip('Every section of this course is full')}>
                   Full
                 </span>
               )
@@ -177,7 +177,7 @@ export function CourseCard({ entry, index, conflicted, readOnly = false, shared 
               {course.units !== undefined && (
                 <span className="tag tag--units mono">{course.units} units</span>
               )}
-              {conflicted && <span className="tag tag--conflict">Conflict</span>}
+              {conflicted && <span className="pill pill--danger">Conflict</span>}
             </div>
           )}
         </div>

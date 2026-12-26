@@ -68,16 +68,16 @@ describe('CourseCard head/action split', () => {
   it('shows Conflict on the facts line, next to units and out of the action rows', () => {
     render({ conflicted: true });
     const facts = container.querySelector('.course-card__facts')!;
-    expect(facts.querySelector('.tag--conflict')?.textContent).toBe('Conflict');
+    expect(facts.querySelector('.pill--danger')?.textContent).toBe('Conflict');
     expect(facts.querySelector('.tag--units')?.textContent).toBe('4 units');
-    expect(container.querySelector('.course-card__actions .tag--conflict')).toBeNull();
+    expect(container.querySelector('.course-card__actions .pill--danger')).toBeNull();
   });
 
   it('keeps the facts line for a conflicted course that has no unit count', () => {
     const e = entry();
     delete (e.course as { units?: number }).units;
     render({ entry: e, conflicted: true });
-    expect(container.querySelector('.course-card__facts .tag--conflict')).not.toBeNull();
+    expect(container.querySelector('.course-card__facts .pill--danger')).not.toBeNull();
   });
 
   it('drops the buttons it has no callback for instead of leaving a hole', () => {
