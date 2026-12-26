@@ -29,6 +29,11 @@ export interface Sending { done: Promise<ApiResult>; abort(): void }
 export interface QueueDeps {
   register(form: GalleryPlacement & { fileName: string; bytes: number; newCourse?: true }): Promise<ApiResult>;
   send(id: string, file: File, onSent: (bytes: number) => void): Sending;
+  /**
+   * What the server has against the file, asked with its first KB and nothing more. `incomplete`: nothing, the whole
+   * of it may be sent. A file that is no longer than that is received by the asking.
+   */
+  ask(id: string, file: File): Sending;
   drop(id: string): Promise<ApiResult>;
   /** The server has it now; the item is gone from the queue. */
   onTaken(): void;
@@ -51,40 +56,36 @@ export interface UploadQueue {
 const AT_ONCE = 3;
 /** Before another try at a file the server is not ready for: the account sends from elsewhere, or an old connection is still open. */
 const WAIT_MS = 10_000;
+/** Whole files that go up for one press of Upload or Try again, however the line behaves. */
+const SENDS = 2;
+/** For an announcement and for giving an upload up, which are small. */
+const ANSWER_MS = 30_000;
+/** Refusals of the labels, which nothing in the list can change. */
+const WRONG_LABELS = new Set([
+  'unknown_course', 'bad_course', 'bad_quarter', 'bad_instructor', 'title_required', 'bad_title', 'invalid_request',
+]);
 /** Progress comes many times a second. */
 const TELL_EVERY_MS = 100;
 
 /** As much of a file as the server reads to tell what it is, and little enough to be sent before an answer comes. */
 const ASK_BYTES = 1024;
 
-/** XMLHttpRequest, as fetch does not say how far a body has got. */
-function sendFile(id: string, file: File, onSent: (bytes: number) => void): Sending {
-  let xhr: XMLHttpRequest;
-  let aborted = false;
-  const put = (body: Blob, progress?: (bytes: number) => void) => new Promise<ApiResult>((resolve) => {
-    xhr = new XMLHttpRequest();
+/**
+ * XMLHttpRequest, as fetch does not say how far a body has got. The server refuses without reading the rest and hangs
+ * up, and a browser that is still sending then reports only a broken connection: hence `ask`.
+ */
+function put(id: string, body: Blob, onSent?: (bytes: number) => void): Sending {
+  const xhr = new XMLHttpRequest();
+  const done = new Promise<ApiResult>((resolve) => {
     xhr.onload = () => resolve(answerOf(xhr.status, xhr.responseText));
     // A connection that breaks, and a file that can no longer be read from the disk.
     xhr.onerror = xhr.onabort = () => resolve(NO_ANSWER);
-    if (progress) xhr.upload.onprogress = (e) => progress(e.loaded);
+    if (onSent) xhr.upload.onprogress = (e) => onSent(e.loaded);
     xhr.open('PUT', `/api/gallery/uploads/${id}/file`);
     xhr.setRequestHeader('Content-Type', 'application/octet-stream');
     xhr.send(body);
   });
-  const done = put(file, onSent).then(async (r) => {
-    if (r !== NO_ANSWER || aborted) return r;
-    // The server refuses without reading the rest and hangs up, and a browser that is still sending then reports only
-    // a broken connection. A body short enough to be gone by then gets the answer: "incomplete" if nothing is wrong.
-    const asked = await put(file.slice(0, ASK_BYTES));
-    return !asked.ok && asked.error === 'incomplete' ? NO_ANSWER : asked;
-  });
-  return {
-    done,
-    abort: () => {
-      aborted = true;
-      xhr.abort();
-    },
-  };
+  return { done, abort: () => xhr.abort() };
 }
 
 /** resultOf of lib/cloud/api, for an answer that is no Response. A proxy's error has no JSON. */
@@ -105,12 +106,16 @@ function answerOf(status: number, text: string): ApiResult {
 
 const DEPS: QueueDeps = {
   register: (form) => apiPost('/api/gallery/uploads', form),
-  send: sendFile,
+  send: put,
+  ask: (id, file) => put(id, file.slice(0, ASK_BYTES)),
   drop: (id) => apiDelete(`/api/gallery/uploads/${id}`, {}),
   onTaken: () => {},
 };
 
 type Refusal = Extract<ApiResult, { ok: false }>;
+
+/** Refusals that pass by themselves. */
+const isBusy = (r: Refusal) => r.error === 'too_many_open' || r.error === 'already_uploading';
 
 /** What a stopped file says, and whether trying again can help. */
 function why(r: Refusal): Pick<QueueItem, 'problem' | 'again'> {
@@ -120,12 +125,37 @@ function why(r: Refusal): Pick<QueueItem, 'problem' | 'again'> {
   if (r.error === 'uploads_off') return no(UPLOADS_OFF);
   if (r.error === 'bad_type') return no(NOT_A_DOCUMENT);
   if (r.status === 413) return no(FILE_TOO_BIG);
+  if (WRONG_LABELS.has(r.error)) return no(failureText(r));
   if (r.error === 'full') return retry(GALLERY_FULL);
   if (r.status === 401 || r.status === 403) return retry(SIGNED_OUT_UPLOAD);
   if (r.status === 429) return retry(failedText(r));
   if (r.status === 0 || r.status >= 500 || r.error === 'incomplete') return retry(UPLOAD_STOPPED);
   return retry(failureText(r));
 }
+
+/**
+ * No answer, once it has taken too long. The request goes on: what it says after all goes to `late`, so that an id the
+ * server has given out is not left behind.
+ */
+function within(request: Promise<ApiResult>, late?: (r: ApiResult) => void): Promise<ApiResult> {
+  return new Promise((resolve) => {
+    let over = false;
+    const timer = setTimeout(() => {
+      over = true;
+      resolve(NO_ANSWER);
+    }, ANSWER_MS);
+    void request.catch(() => NO_ANSWER).then((r) => {
+      if (over) return late?.(r);
+      clearTimeout(timer);
+      resolve(r);
+    });
+  });
+}
+
+const idOf = (r: ApiResult): string | null => {
+  const id = r.ok ? (r.body as { id?: unknown } | null)?.id : null;
+  return typeof id === 'string' ? id : null;
+};
 
 interface Entry {
   item: QueueItem;
@@ -202,58 +232,95 @@ export function createUploadQueue(overrides: Partial<QueueDeps> = {}): UploadQue
 
   /** Gives up an id on the server. One that has arrived whole in the meantime is the server's all the same. */
   async function drop(id: string) {
-    const r = await deps.drop(id);
+    const r = await within(deps.drop(id));
     if (!closed && !r.ok && r.error === 'already_uploaded') deps.onTaken();
   }
 
-  /** One turn: announce, send, and see what became of it. */
+  /** Waits for a request that cancel and close can call off. */
+  async function hear(e: Entry, request: () => Sending): Promise<ApiResult> {
+    try {
+      const sending = request();
+      e.stop = () => sending.abort();
+      return await sending.done;
+    } catch {
+      return NO_ANSWER;
+    } finally {
+      e.stop = null;
+    }
+  }
+
+  /**
+   * One turn, which is one press of Upload or Try again: announce, send, and see what became of it. The whole file
+   * only goes when the server has just said that it takes it, by giving a new id or by answering the question.
+   */
   async function turn(e: Entry): Promise<void> {
     const { file, placement, newCourse } = e.item;
+    /** The id was given in this turn and has not waited since, so the server cannot have cleared it away. */
     let announced = false;
+    let clear = false;
+    let sends = 0;
     for (;;) {
-      set(e, { state: 'sending', sent: 0, problem: null, again: false });
-      if (e.gone) return;
       if (e.item.id === null) {
-        const r = await deps
-          .register({ ...placement, fileName: file.name, bytes: file.size, ...(newCourse && { newCourse }) })
-          .catch(() => NO_ANSWER);
-        const id = r.ok ? (r.body as { id?: unknown } | null)?.id : undefined;
-        if (e.gone) {
-          if (!closed && typeof id === 'string') void drop(id);
-          return;
-        }
-        if (typeof id !== 'string') return stopped(e, r.ok ? NO_ANSWER : r);
-        announced = true;
+        set(e, { state: 'sending' });
+        if (e.gone) return;
+        const dropLate = (id: string | null) => {
+          if (!closed && id !== null) void drop(id);
+        };
+        const r = await within(
+          (async () => deps.register({ ...placement, fileName: file.name, bytes: file.size, ...(newCourse && { newCourse }) }))(),
+          (late) => dropLate(idOf(late)),
+        );
+        const id = idOf(r);
+        if (e.gone) return dropLate(id);
+        if (id === null) return stopped(e, r.ok ? NO_ANSWER : r);
+        announced = clear = true;
         set(e, { id });
         if (e.gone) return;
       }
+      const id = e.item.id!;
 
       let answer: ApiResult;
-      try {
-        const sending = deps.send(e.item.id!, file, (bytes) => {
+      if (clear) {
+        if (sends === SENDS) return stopped(e, NO_ANSWER);
+        sends++;
+        clear = false;
+        // Until here a file that waits, or is being tried again, reads as waiting: asking is not sending.
+        set(e, { state: 'sending', sent: 0 });
+        if (e.gone) return;
+        answer = await hear(e, () => deps.send(id, file, (bytes) => {
           if (e.gone || e.item.state !== 'sending') return;
           e.item = { ...e.item, sent: Math.min(bytes, file.size) };
           if (e.item.sent === file.size) publish();
           else progressed();
-        });
-        e.stop = () => sending.abort();
-        answer = await sending.done;
-      } catch {
-        answer = NO_ANSWER;
+        }));
+        if (e.gone) return;
+        if (!answer.ok && answer.status === 0) {
+          answer = await hear(e, () => deps.ask(id, file));
+          if (e.gone) return;
+          // Nothing against the file, so it was the line. So it was too when the last send breaks and the server
+          // is still busy with what it got.
+          if (!answer.ok && (answer.error === 'incomplete' || (sends === SENDS && isBusy(answer)))) answer = NO_ANSWER;
+        }
+      } else {
+        answer = await hear(e, () => deps.ask(id, file));
+        if (e.gone) return;
+        if (!answer.ok && answer.error === 'incomplete') {
+          clear = true;
+          continue;
+        }
       }
-      e.stop = null;
-      if (e.gone) return;
 
       if (answer.ok || answer.error === 'already_uploaded') return taken(e);
-      if (answer.error === 'too_many_open' || answer.error === 'already_uploading') {
+      if (isBusy(answer)) {
         set(e, { state: 'waiting', sent: 0 });
+        if (e.gone) return;
         await new Promise<void>((resolve) => {
           const timer = setTimeout(resolve, WAIT_MS);
           // A wait that is called off never ends: the turn is simply dropped.
           e.stop = () => clearTimeout(timer);
         });
         e.stop = null;
-        announced = false; // the id is no longer new
+        announced = false;
       } else if (answer.error === 'not_found' && !announced) {
         // The server clears away what was announced and not sent for two hours.
         set(e, { id: null });

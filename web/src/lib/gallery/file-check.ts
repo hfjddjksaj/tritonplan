@@ -19,6 +19,15 @@ export function titleFromName(name: string): string {
     .replace(/[_\-\s\p{Cc}]+/gu, ' ')
     .replace(/\b(?:lecture|lec) ?0*(\d+)(?![\p{L}\p{N}])/iu, 'Lecture $1')
     .trim();
-  // The server counts UTF-16 units; a character made of two is not to be cut in half.
-  return title.slice(0, GALLERY_LIMITS.titleMax).replace(/[\uD800-\uDBFF]$/, '').trimEnd();
+  return cutToFit(title).trimEnd();
+}
+
+/** As many whole characters as the server takes. It counts UTF-16 units; one character to the eye can be several. */
+function cutToFit(title: string): string {
+  let cut = '';
+  for (const { segment } of new Intl.Segmenter().segment(title)) {
+    if (cut.length + segment.length > GALLERY_LIMITS.titleMax) break;
+    cut += segment;
+  }
+  return cut;
 }

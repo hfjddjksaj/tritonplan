@@ -8,6 +8,10 @@ const MB = 1_000_000;
 const ok = (body: unknown = {}): ApiResult => ({ ok: true, body });
 const no = (status: number, error = 'error', retryAfter?: number): ApiResult => ({ ok: false, status, error, ...(retryAfter && { retryAfter }) });
 const CUT = no(0, 'network');
+/** What the question is answered when nothing is against the file. */
+const FREE = no(400, 'incomplete');
+const BUSY = no(409, 'already_uploading');
+const said = (r: ApiResult) => ({ done: Promise.resolve(r), abort: () => {} });
 const aFile = (name = 'lec1.pdf', size = MB) => {
   const file = new File(['%PDF-'], name);
   Object.defineProperty(file, 'size', { value: size });
@@ -31,6 +35,7 @@ function fakes(over: Partial<QueueDeps> = {}) {
       puts.push({ id, file, onSent, answer, abort });
       return { done, abort };
     }),
+    ask: vi.fn<QueueDeps['ask']>(() => said(FREE)),
     drop: vi.fn<QueueDeps['drop']>(async () => ok({ ok: true })),
     onTaken: vi.fn<QueueDeps['onTaken']>(),
   }, over);
@@ -147,7 +152,7 @@ describe('what the list tells', () => {
 });
 
 describe('a file the server does not take yet', () => {
-  it.each([[429, 'too_many_open'], [409, 'already_uploading']])('%i %s: waits ten seconds and tries by itself', async (status, error) => {
+  it.each([[429, 'too_many_open'], [409, 'already_uploading']])('%i %s: waits ten seconds and asks by itself', async (status, error) => {
     const { queue, deps, puts } = start(4);
     await tick();
     puts[0]!.onSent(500);
@@ -157,7 +162,9 @@ describe('a file the server does not take yet', () => {
     expect(deps.register).toHaveBeenCalledTimes(3); // its turn is not over: the fourth is not announced to wait as well
     await tick(9_999);
     expect(puts).toHaveLength(3);
+    expect(deps.ask).not.toHaveBeenCalled();
     await tick(1);
+    expect(deps.ask).toHaveBeenCalledExactlyOnceWith('id-1', expect.any(File));
     expect(puts[3]!.id).toBe('id-1');
     expect(only(queue).state).toBe('sending');
     expect(deps.register).toHaveBeenCalledTimes(3);
@@ -167,11 +174,10 @@ describe('a file the server does not take yet', () => {
     const { deps, puts } = start();
     await tick();
     puts[0]!.answer(no(429, 'too_many_open'));
+    deps.ask.mockReturnValueOnce(said(no(404, 'not_found')));
     await tick(10_000);
-    puts[1]!.answer(no(404, 'not_found'));
-    await tick();
     expect(deps.register).toHaveBeenCalledTimes(2);
-    expect(puts[2]!.id).toBe('id-2');
+    expect(puts[1]!.id).toBe('id-2');
   });
 
   it('counts one that is there already as taken', async () => {
@@ -212,13 +218,12 @@ describe('a file that stops', () => {
     await tick();
     puts[0]!.answer(CUT);
     await tick();
+    deps.ask.mockReturnValueOnce(said(no(404, 'not_found')));
     queue.again(only(queue).key);
     await tick();
-    puts[1]!.answer(no(404, 'not_found'));
-    await tick();
     expect(deps.register).toHaveBeenCalledTimes(2);
-    expect(puts[2]!.id).toBe('id-2');
-    puts[2]!.answer(no(404, 'not_found'));
+    expect(puts[1]!.id).toBe('id-2');
+    puts[1]!.answer(no(404, 'not_found'));
     await tick();
     expect(only(queue)).toMatchObject({ state: 'stopped', again: true });
     expect(deps.register).toHaveBeenCalledTimes(2);
@@ -261,7 +266,7 @@ describe('a file that stops', () => {
     [401, 'unauthorized', "You're signed out. Sign in from another tab, then try again.", true],
     [403, 'ucsd_only', "You're signed out. Sign in from another tab, then try again.", true],
     [429, 'rate_limited', 'Too many requests from this network. Try again in 2 minutes.', true],
-    [409, 'unknown_course', 'Something went wrong. Please try again.', true],
+    [409, 'unknown_course', 'Something went wrong. Please try again.', false],
   ] as const)('%i %s: says so, and the files behind it go on', async (status, error, problem, again) => {
     const refusal = no(status, error, error === 'rate_limited' ? 90 : undefined);
     for (const at of ['register', 'send'] as const) {
@@ -281,6 +286,221 @@ describe('a file that stops', () => {
       expect(only(queue).state).toBe(again ? 'waiting' : 'stopped'); // the other three have the turns
       expect(f.deps.send.mock.calls.length).toBe(calls);
     }
+  });
+});
+
+describe('a line that breaks every time', () => {
+  /** Every whole file that is sent is lost on the way. */
+  async function broken(answers: ApiResult[] = [], file = aFile()) {
+    let answer = FREE;
+    const send = vi.fn<QueueDeps['send']>(() => said(CUT));
+    const ask = vi.fn<QueueDeps['ask']>(() => {
+      answer = answers.shift() ?? answer;
+      return said(answer);
+    });
+    const f = fakes({ send, ask });
+    const queue = createUploadQueue(f.deps);
+    made.push(queue);
+    queue.add([{ placement, newCourse: false, file }]);
+    await tick();
+    return { queue, send, ask, deps: f.deps };
+  }
+
+  it('stops at once when nothing is against the file, and Try again asks first and sends once', async () => {
+    const { queue, send, ask } = await broken();
+    expect(only(queue)).toMatchObject({ state: 'stopped', problem: 'The upload stopped.', again: true });
+    await tick(60_000);
+    expect([send.mock.calls.length, ask.mock.calls.length]).toEqual([1, 1]);
+    queue.again(only(queue).key);
+    await tick(60_000);
+    expect([send.mock.calls.length, ask.mock.calls.length]).toEqual([2, 3]);
+    expect(ask.mock.invocationCallOrder[1]).toBeLessThan(send.mock.invocationCallOrder[1]!);
+    expect(only(queue).state).toBe('stopped');
+  });
+
+  it.each(['already_uploading', 'too_many_open'])('%s: only asks while it waits, and sends the whole file once more at most', async (error) => {
+    const held = no(error === 'too_many_open' ? 429 : 409, error);
+    const answers = [held];
+    const { queue, send, ask } = await broken(answers);
+    await tick(60_000);
+    expect(only(queue)).toMatchObject({ state: 'waiting', problem: null });
+    expect([send.mock.calls.length, ask.mock.calls.length]).toEqual([1, 7]);
+    answers.push(FREE, held); // free; then, the file sent and lost, held again
+    await tick(10_000);
+    expect(only(queue)).toMatchObject({ state: 'stopped', problem: 'The upload stopped.', again: true });
+    await tick(600_000);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(ask).toHaveBeenCalledTimes(9);
+    answers.push(FREE);
+    queue.again(only(queue).key);
+    await tick(600_000);
+    expect(send).toHaveBeenCalledTimes(3); // the new press has its own
+  });
+
+  it('goes on reading "waiting" while it only asks', async () => {
+    const { queue } = await broken([BUSY]);
+    const told: string[] = [];
+    queue.subscribe(() => told.push(...states(queue)));
+    await tick(30_000);
+    expect(told).not.toContain('sending');
+    expect(only(queue).state).toBe('waiting');
+  });
+
+  it('does not send a third time however the server answers the second', async () => {
+    const f = fakes();
+    f.deps.send.mockImplementation(() => said(no(429, 'too_many_open')));
+    const queue = createUploadQueue(f.deps);
+    made.push(queue);
+    queue.add(files(1));
+    await tick(600_000);
+    expect(f.deps.send).toHaveBeenCalledTimes(2);
+    expect(only(queue)).toMatchObject({ state: 'stopped', again: true });
+  });
+
+  it('stops when the question gets no answer either', async () => {
+    const { queue, send, ask } = await broken([CUT]);
+    await tick(60_000);
+    expect([send.mock.calls.length, ask.mock.calls.length]).toEqual([1, 1]);
+    expect(only(queue).problem).toBe('The upload stopped.');
+  });
+
+  it('stops when the line goes while it waits', async () => {
+    const { queue, send, ask } = await broken([BUSY, CUT]);
+    await tick(60_000);
+    expect([send.mock.calls.length, ask.mock.calls.length]).toEqual([1, 2]);
+    expect(only(queue)).toMatchObject({ state: 'stopped', problem: 'The upload stopped.', again: true });
+  });
+
+  it.each([
+    [413, 'too_large', 'This file is over 500 MB.', false],
+    [400, 'bad_type', "This isn't a PDF, PowerPoint or Word file.", false],
+    [403, 'uploads_off', 'Uploading is turned off for this account.', false],
+    [429, 'daily_limit', "That's as much as one account can add in a day. Try again tomorrow.", false],
+    [503, 'full', "The gallery can't take more files right now. Try again later.", true],
+  ] as const)('%i %s from the question says so', async (status, error, problem, again) => {
+    const { queue, send } = await broken([no(status, error)]);
+    await tick(60_000);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(only(queue)).toMatchObject({ state: 'stopped', problem, again });
+  });
+
+  it('takes a file that is whole in the question, once', async () => {
+    const { queue, send, deps } = await broken([ok({ status: 'working' })], aFile('a.pdf', 1000));
+    await tick(60_000);
+    expect(queue.items()).toEqual([]);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(deps.onTaken).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('labels the server will not have', () => {
+  it.each([
+    [409, 'unknown_course'], [400, 'bad_course'], [400, 'bad_quarter'], [400, 'bad_instructor'],
+    [400, 'title_required'], [400, 'bad_title'], [400, 'invalid_request'],
+  ])('%i %s: nothing to try again, and nothing to hold up leaving', async (status, error) => {
+    const { queue } = start(1, { register: async () => no(status, error) });
+    await tick();
+    expect(only(queue)).toMatchObject({ state: 'stopped', problem: 'Something went wrong. Please try again.', again: false });
+    expect([queue.busy(), leaving()]).toEqual([false, false]);
+  });
+});
+
+describe('a server that does not answer', () => {
+  it('is given up on after 30 seconds when announcing, and an id that comes later is dropped', async () => {
+    let answer!: (r: ApiResult) => void;
+    const { queue, deps, puts } = start(1, { register: () => new Promise((resolve) => { answer = resolve; }) });
+    await tick(29_999);
+    expect(only(queue).state).toBe('sending');
+    await tick(1);
+    expect(only(queue)).toMatchObject({ state: 'stopped', problem: 'The upload stopped.', again: true, id: null });
+    answer(ok({ id: 'late' }));
+    await tick();
+    expect(deps.drop).toHaveBeenCalledExactlyOnceWith('late');
+    expect(puts).toHaveLength(0);
+  });
+
+  it('is given up on when dropping: the answer that comes later changes nothing', async () => {
+    let answer!: (r: ApiResult) => void;
+    const { queue, deps } = start(1, { drop: () => new Promise((resolve) => { answer = resolve; }) });
+    await tick();
+    queue.cancel(only(queue).key);
+    await tick(30_000);
+    answer(no(409, 'already_uploaded'));
+    await tick();
+    expect(deps.onTaken).not.toHaveBeenCalled();
+  });
+});
+
+describe('a subscriber that calls back', () => {
+  /** Does `act` the first time the queue is told to look like this. */
+  function when(queue: UploadQueue, state: string, act: () => void) {
+    let done = false;
+    queue.subscribe(() => {
+      if (done || queue.items()[0]?.state !== state) return;
+      done = true;
+      act();
+    });
+  }
+
+  it.each(['cancel', 'close'] as const)('%s on "waiting" leaves no timer, and nothing is told later', async (how) => {
+    const { queue, puts } = start();
+    await tick();
+    when(queue, 'waiting', () => (how === 'cancel' ? queue.cancel(only(queue).key) : queue.close()));
+    const heard = vi.fn();
+    queue.subscribe(heard);
+    puts[0]!.answer(no(429, 'too_many_open'));
+    await tick();
+    expect(queue.items()).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+    heard.mockClear();
+    await tick(60_000);
+    expect(heard).not.toHaveBeenCalled();
+  });
+
+  it('add while told is sent once, in its turn', async () => {
+    const f = fakes();
+    const queue = createUploadQueue(f.deps);
+    made.push(queue);
+    when(queue, 'waiting', () => queue.add(files(3)));
+    queue.add(files(1));
+    await tick();
+    expect(f.deps.register).toHaveBeenCalledTimes(3);
+    expect(states(queue)).toEqual(['sending', 'sending', 'sending', 'waiting']);
+  });
+
+  it('cancel on "sending" asks the server for nothing', async () => {
+    const f = fakes();
+    const queue = createUploadQueue(f.deps);
+    made.push(queue);
+    when(queue, 'sending', () => queue.cancel(only(queue).key));
+    queue.add(files(1));
+    await tick();
+    expect(queue.items()).toEqual([]);
+    expect(f.deps.register).not.toHaveBeenCalled();
+  });
+});
+
+describe('pressed twice, or cancelled while waiting', () => {
+  it('again twice tries once', async () => {
+    const { queue, deps, puts } = start();
+    await tick();
+    puts[0]!.answer(CUT);
+    await tick();
+    queue.again(only(queue).key);
+    queue.again(only(queue).key);
+    await tick();
+    expect(deps.ask).toHaveBeenCalledTimes(2); // after the break, and before this try
+    expect(puts).toHaveLength(2);
+  });
+
+  it('gives the turn of one cancelled during its wait to the next', async () => {
+    const { queue, puts } = start(4);
+    await tick();
+    puts[0]!.answer(no(429, 'too_many_open'));
+    await tick();
+    queue.cancel(only(queue).key);
+    await tick();
+    expect(puts.map((p) => p.id)).toEqual(['id-1', 'id-2', 'id-3', 'id-4']);
   });
 });
 

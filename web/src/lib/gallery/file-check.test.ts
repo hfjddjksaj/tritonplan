@@ -39,5 +39,9 @@ describe('titleFromName', () => {
     expect(titleFromName(`${'a'.repeat(200)}.pdf`)).toBe('a'.repeat(80));
     expect(titleFromName(`${'a'.repeat(79)} bcd.pdf`)).toBe('a'.repeat(79));
     expect(titleFromName(`${'a'.repeat(79)}\u{1F600}.pdf`)).toBe('a'.repeat(79));
+    // One character to the eye, several to the server: a family joined into one, and a letter with its accent.
+    expect(titleFromName(`${'a'.repeat(76)}\u{1F469}\u200D\u{1F467}.pdf`)).toBe('a'.repeat(76));
+    expect(titleFromName(`${'a'.repeat(79)}e\u0301.pdf`)).toBe('a'.repeat(79));
+    expect(titleFromName(`${'a'.repeat(78)}e\u0301.pdf`)).toBe(`${'a'.repeat(78)}e\u0301`);
   });
 });
