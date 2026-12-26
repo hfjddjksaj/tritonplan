@@ -15,7 +15,7 @@ import { ask, forget, hold } from '../../../lib/gallery/answers';
 import { failedText, fileName, REFUSED } from '../../../lib/gallery/copy';
 import type { FileView } from '../../../lib/gallery/file';
 import {
-  asksFirst, buttonsFor, CHANGED, gist, ownerPost, pressable, QUEUE, stillElsewhere, UNLISTED, wentAsAsked, whatHappened,
+  asksFirst, buttonsFor, CHANGED, filesIn, gist, ownerPost, pressable, QUEUE, stillElsewhere, UNLISTED, wentAsAsked, whatHappened,
   type Did, type OwnerAction, type OwnerQueue,
 } from '../../../lib/gallery/owner';
 import { Dots } from '../icons';
@@ -136,8 +136,10 @@ function Actions({ owned: { file, held, unlisted, explicit, seen, locked }, what
     busy.current = true;
     setOut(action);
     setError(null);
-    // A file that this ends stays on screen for as long as something is asked about it.
-    letGo.current = hold(`/files/${file.id}`);
+    // A file that this ends stays on screen for as long as something is asked about it. Of one that has been taken down
+    // that is its row in the list.
+    const holds = [hold(`/files/${file.id}`), ...(file.state === 'blocked' ? [hold(filesIn('blocked'))] : [])];
+    letGo.current = () => holds.forEach((release) => release());
     const r = await send(action, placement);
     busy.current = false;
     setOut(null);

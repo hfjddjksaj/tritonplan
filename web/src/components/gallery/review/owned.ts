@@ -32,8 +32,12 @@ export interface Owned {
   show(): void;
 }
 
-/** null: nothing is known of the file yet, or there is none. `opened`: what `useFile` says of it. */
-export function useOwned(id: string, { file: answer, gone, sure }: ReturnType<typeof useFile>): Owned | null {
+/**
+ * null: nothing is known of the file yet, or there is none. `opened`: what `useFile` says of it. `ended`: what is known
+ * of one that has been taken down or refused, of which the server says nothing there.
+ */
+export function useOwned(id: string, { file: fetched, gone, sure }: ReturnType<typeof useFile>, ended?: FileView | null): Owned | null {
+  const answer = fetched ?? ended ?? null;
   const { owner } = useSession();
   const { value: queue } = useAnswer<OwnerQueue>(owner ? QUEUE : null);
   const of = answer?.id ?? id;

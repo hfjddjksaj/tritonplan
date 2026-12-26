@@ -1,5 +1,7 @@
 /** A file that is open: its pages, the bar over them that says what it is, and beside them the course it belongs to. */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject,
+} from 'react';
 import { courseSlug } from '@triton/shared';
 import { forget, useAnswer } from '../../lib/gallery/answers';
 import { failedText, FILE_GONE, fileFrom, fileName, fileTitle } from '../../lib/gallery/copy';
@@ -16,6 +18,30 @@ import type { Reported } from './ReportDialog';
 import { useSceneryOf } from './Scene';
 import { useSession } from './session';
 
+export interface OwnerFileProps {
+  id: string;
+  opened: ReturnType<typeof useFile>;
+  /** Where what is said over the pages goes. */
+  slot: HTMLElement | null;
+  jump: RefObject<(n: number) => void>;
+  /** Stands for the pages of the file as it is now. */
+  of: string;
+  /** Says `of` when those pages may be asked for, and null when not. */
+  onAllow: (of: string | null) => void;
+  /** Something was done after which there is no file here any more. */
+  onEnded: (line: string) => void;
+  /** What everybody else has in this place. */
+  report: ReactNode;
+}
+
+/** Where the owner's buttons do not come, the page is as everybody has it, and nothing explicit is asked for. */
+function NoButtons({ opened: { file }, of, onAllow, report }: OwnerFileProps) {
+  const allowed = file && file.reason !== 'explicit' ? of : null;
+  useLayoutEffect(() => onAllow(allowed), [allowed, onAllow]);
+  return <>{report}</>;
+}
+const OwnerFile = lazy(() => import('./review/OwnerFile').catch(() => ({ default: NoButtons })));
+
 /** What the rest of the gallery wants to know of an open file. */
 export type FilePlace = Pick<Place, 'course' | 'quarter'>;
 
@@ -28,8 +54,9 @@ export function FilePage({ id, phone, from, onPlace, onReport }: {
   onPlace: (place: FilePlace | null | undefined) => void;
   onReport: (file: Reported) => void;
 }): JSX.Element {
-  const { access } = useSession();
-  const { file, sure, gone, failed, again, onStopped } = useFile(id);
+  const { access, owner } = useSession();
+  const opened = useFile(id);
+  const { file, sure, gone, failed, again, onStopped } = opened;
   /** The course of the last file that was open here, which is still at hand when the next one is on its way, or gone. */
   const [course, setCourse] = useState<string | null>(null);
   const near = file?.course ?? course ?? from;
@@ -68,12 +95,32 @@ export function FilePage({ id, phone, from, onPlace, onReport }: {
   const [asking, setAsking] = useState<string | null>(null);
   if (asking && (asking !== standing || !access)) setAsking(null); // the check comes in its place, not over it
 
+  /** The owner's: where what is said over the pages goes, the pages that may be asked for, and what became of the file. */
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  const [allowed, setAllowed] = useState<string | null>(null);
+  const [ended, setEnded] = useState<{ id: string; line: string } | null>(null);
+  const pagesOf = file ? `${file.id} ${file.state} ${file.reason}` : '';
+  // Nothing that may be explicit comes up unasked, not even for the owner, who alone can open it, and of a held file only
+  // the list says whether it may be.
+  const withheld = !sure || (!(owner && allowed === pagesOf) && (file?.reason === 'explicit' || (owner && file?.state === 'held')));
+
+  const report = place && (
+    <button
+      type="button"
+      className="btn btn--sm gal-bar__report"
+      aria-label="Report this file"
+      onClick={() => onReport({ ...place, id: standing ?? id })}
+    >
+      <Flag size={14} /> <span>Report</span>
+    </button>
+  );
+
   return (
     <>
       {!phone && !lost && <FileRail course={course} id={standing ?? id} quarter={quarter ?? null} />}
       {gone || failed ? (
         <main key="none" className="gal-main">
-          <Card title={failed ? failedText(failed) : FILE_GONE} ready={!failed}>
+          <Card title={failed ? failedText(failed) : ended?.id === id ? ended.line : FILE_GONE} ready={!failed}>
             {failed
               ? <button type="button" className="btn" onClick={again}>Try again</button>
               : <GalleryLink to={{ page: 'home' }} className="btn">All courses</GalleryLink>}
@@ -99,20 +146,26 @@ export function FilePage({ id, phone, from, onPlace, onReport }: {
                     <p className="gal-bar__meta">{fileFrom(place)}</p>
                   </div>
                   {!phone && here && <PageNumber key={standing} {...here} onGo={goTo} />}
-                  <button
-                    type="button"
-                    className="btn btn--sm gal-bar__report"
-                    aria-label="Report this file"
-                    onClick={() => onReport({ ...place, id: standing ?? id })}
-                  >
-                    <Flag size={14} /> <span>Report</span>
-                  </button>
+                  {owner && file ? (
+                    <Suspense fallback={report}>
+                      <OwnerFile
+                        id={id}
+                        opened={opened}
+                        slot={slot}
+                        jump={jump}
+                        of={pagesOf}
+                        onAllow={setAllowed}
+                        onEnded={(line) => setEnded({ id, line })}
+                        report={report}
+                      />
+                    </Suspense>
+                  ) : report}
                 </>
               )}
             </div>
           )}
-          {/* Nothing that may be explicit comes up unasked, not even for the owner, who alone can open it. */}
-          {file && <Pages file={file} withheld={!sure || file.reason === 'explicit'} onCurrent={onCurrent} onStopped={onStopped} jump={jump} />}
+          {owner && <div ref={setSlot} className="gal-slot" />}
+          {file && <Pages file={file} withheld={withheld} onCurrent={onCurrent} onStopped={onStopped} jump={jump} />}
           {phone && here && (
             <button
               type="button"

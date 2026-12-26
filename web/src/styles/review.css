@@ -44,6 +44,14 @@
   font-weight: 600;
   color: var(--conflict-ink);
 }
+.gal-item__why--calm {
+  font-weight: 500;
+  color: var(--text-muted);
+}
+.gal-states__pick {
+  display: flex;
+  margin-top: 10px;
+}
 .gal-recheck {
   margin: 2px 0 12px;
 }
@@ -101,6 +109,40 @@
 .gal-why .callout__text:last-child {
   margin-bottom: 0;
 }
+/* On a file's own page it has a place of its own. */
+.gal-slot:has(.gal-why) + .gal-pages {
+  margin-top: 18px;
+}
+.gal-why + .gal-why {
+  margin-top: 12px;
+}
+.gal-quiet {
+  font-size: 13px;
+  text-align: center;
+  color: var(--text-muted);
+}
+.gal-report + .gal-report {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.gal-report > .callout__text:last-child {
+  margin-bottom: 0;
+}
+.gal-report + .callout__actions {
+  margin-top: 10px;
+}
+/* The words of a stranger, as they were typed. */
+.gal-quote {
+  margin-bottom: 9px;
+  padding: 9px 11px;
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--surface);
+  border-radius: var(--r-sm);
+}
 /* A card in the place of a file that has gone. */
 .gal-view > .gal-hello {
   max-width: calc(100% - 32px);
@@ -154,8 +196,13 @@
     width: auto;
     margin: 12px;
   }
-  .gal-why + .gal-pages {
+  .gal-why + .gal-pages,
+  .gal-slot:has(.gal-why) + .gal-pages {
     margin-top: 20px;
+  }
+  .gal-states__pick .msel {
+    height: 40px;
+    font-size: 14px;
   }
   /* A finger has 40px, whatever is drawn. */
   .gal-why .btn,

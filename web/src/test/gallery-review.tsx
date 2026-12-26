@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { vi } from 'vitest';
 import type { FileView } from '../lib/gallery/file';
-import type { Did, HeldFile, OwnerAction, OwnerQueue } from '../lib/gallery/owner';
+import type { Did, HeldFile, OpenReport, OwnerAction, OwnerQueue, StateFile } from '../lib/gallery/owner';
 import { ANA, json, settle } from './gallery-uploads';
 
 export const fileId = (n: number) => `0b0e1a52-7c1f-4d7e-9a55-${String(n).padStart(12, '0')}`;
@@ -27,6 +27,12 @@ export function startReview(held: HeldFile[], reportsTotal = 2) {
     /** How many there are of them, when that is more than the list has. */
     beyond: 0,
     reportsTotal,
+    /** The open reports that the list has. `reportsTotal` counts those beyond it too. */
+    reports: [] as OpenReport[],
+    /** Those that have been ended, whose pages are deleted. */
+    ended: [] as (StateFile & { state: 'blocked' | 'refused' })[],
+    /** How many there are of a state, where that is more than its list has. */
+    totals: {} as Partial<Record<string, number>>,
     /** Every file there is, held or not. */
     files: new Map(held.map((h) => [h.id, viewOf(h)])),
     /** What the next answers to an action say beside the usual. */
@@ -45,18 +51,36 @@ export function startReview(held: HeldFile[], reportsTotal = 2) {
     end(n: number, state: FileView['state'] | null) {
       srv.held = srv.held.filter((h) => h.id !== fileId(n));
       const file = srv.files.get(fileId(n));
+      if (file && (state === 'blocked' || state === 'refused')) srv.ended.unshift({ ...rowOf(file), state });
+      if (state === 'blocked' || state === 'refused' || state === null) {
+        srv.reportsTotal -= srv.reports.filter((r) => r.fileId === fileId(n)).length;
+        srv.reports = srv.reports.filter((r) => r.fileId !== fileId(n));
+      }
       if (file && (state === 'hidden' || state === 'shown')) srv.files.set(fileId(n), { ...file, state, reason: state === 'hidden' ? file.reason : null });
       else srv.files.delete(fileId(n));
     },
   };
-  const queue = (): OwnerQueue => ({ held: srv.held, heldTotal: srv.held.length + srv.beyond, reports: [], reportsTotal: srv.reportsTotal });
+  const queue = (): OwnerQueue => ({ held: srv.held, heldTotal: srv.held.length + srv.beyond, reports: srv.reports, reportsTotal: srv.reportsTotal });
+  const rowOf = ({ id, course, quarter, kind, title, instructors, pages, reason, addedOn }: FileView): StateFile => ({
+    id, course, quarter, kind, title, instructors, pages, reason: reason ?? null, addedOn, changedOn: '2027-01-11',
+  });
+  function list(state: string) {
+    const of = (s: string) =>
+      s === 'blocked' || s === 'refused' ? srv.ended.filter((f) => f.state === s) : [...srv.files.values()].filter((f) => f.state === s).map(rowOf);
+    const totals = Object.fromEntries(['shown', 'hidden', 'blocked', 'refused'].map((s) => [s, srv.totals[s] ?? of(s).length]));
+    return { files: of(state), totals };
+  }
 
   function act(id: string, body: { action: OwnerAction; placement?: Partial<HeldFile> }): Response {
     srv.sent.push({ id, ...body });
     const file = srv.files.get(id);
-    if (!file) return json(404, { error: 'not_found' });
     const { action, placement } = body;
     const more = srv.also.shift();
+    if (!file && action === 'remove' && srv.ended.some((f) => f.id === id)) {
+      srv.ended = srv.ended.filter((f) => f.id !== id);
+      return json(200, { state: null, ...more });
+    }
+    if (!file) return json(404, { error: 'not_found' });
     if (action === 'move') {
       srv.files.set(id, { ...file, ...(placement as Partial<FileView>) });
       srv.held = srv.held.map((h) => (h.id === id ? { ...h, ...placement, question: undefined } : h));
@@ -87,6 +111,14 @@ export function startReview(held: HeldFile[], reportsTotal = 2) {
     if (!path.startsWith('/owner/')) return json(200, {});
     if (!srv.owner) return json(404, { error: 'not_found' });
     if (path === '/owner/queue') return json(200, queue());
+    if (path.startsWith('/owner/files?state=')) return json(200, list(path.split('=')[1]!));
+    if (path === '/owner/reports/close') {
+      const { ids } = JSON.parse(init!.body as string) as { ids: string[] };
+      srv.sent.push({ closed: ids });
+      srv.reportsTotal -= srv.reports.filter((r) => ids.includes(r.id)).length;
+      srv.reports = srv.reports.filter((r) => !ids.includes(r.id));
+      return json(200, { ok: true });
+    }
     if (path === '/owner/recheck') {
       const count = srv.held.filter((h) => h.reason === 'unavailable').length;
       srv.held = srv.held.filter((h) => h.reason !== 'unavailable');

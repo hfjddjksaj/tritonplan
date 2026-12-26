@@ -50,6 +50,26 @@ export const QUEUE = '/owner/queue';
 /** The 200 that have waited longest, the 200 newest reports, and how many there are of both. */
 export interface OwnerQueue { held: HeldFile[]; heldTotal: number; reports: OpenReport[]; reportsTotal: number }
 
+export type ListedState = 'shown' | 'hidden' | 'blocked' | 'refused';
+/** A file in the list of a state. */
+export type StateFile = Omit<HeldFile, 'like' | 'fromSame' | 'question'> & { changedOn: string };
+/** The 200 that have come to be so last, and how many there are of every state. */
+export interface FilesByState { files: StateFile[]; totals: Record<ListedState, number> }
+/** Where that is. */
+export const filesIn = (state: ListedState) => `/owner/files?state=${state}`;
+
+/** The reports file by file, the file reported last on top, and of each the newest first. */
+export function reportsByFile(reports: readonly OpenReport[]): { fileId: string; file: OpenReport['file']; reports: OpenReport[] }[] {
+  const by = new Map<string, OpenReport[]>();
+  // By the day alone, so that those of one day stay as the server has them: newest first.
+  for (const report of [...reports].sort((a, b) => b.sentOn.localeCompare(a.sentOn))) {
+    const of = by.get(report.fileId);
+    if (of) of.push(report);
+    else by.set(report.fileId, [report]);
+  }
+  return [...by].map(([fileId, of]) => ({ fileId, file: of[0]!.file, reports: of }));
+}
+
 export type OwnerAction = 'approve' | 'restore' | 'refuse' | 'refuse_ban' | 'hide' | 'block' | 'remove' | 'move';
 
 /** `state`: null once the file is removed. The lists: the same document elsewhere, still in the gallery or still taken down. */

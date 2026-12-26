@@ -32,9 +32,10 @@ export const fileName = ({ kind, title }: Pick<Place, 'kind' | 'title'>): string
 export const fileFrom = ({ course, quarter, instructors }: Place): string => [course, quarterLabel(quarter), ...instructors].join(', ');
 /** In the tab, where there is room for little. */
 export const fileTitle = ({ course, title }: Place): string => (title ? `${title}, ${course}` : `${course} syllabus`);
+/** 'January 14', of a date like '2027-01-14'. */
+export const monthDay = (date: string): string => new Date(date).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
 /** One of several syllabi of the same instructor and quarter: 'Syllabus, added January 14'. */
-export const datedName = ({ title, addedOn }: ListedFile): string =>
-  `${title ?? 'Syllabus'}, added ${new Date(addedOn).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' })}`;
+export const datedName = ({ title, addedOn }: ListedFile): string => `${title ?? 'Syllabus'}, added ${monthDay(addedOn)}`;
 
 /** Of a course nobody has added anything for. */
 export const noFilesYet = (course: string) => `Nothing for ${course} yet`;

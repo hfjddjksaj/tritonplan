@@ -629,7 +629,7 @@ describe('the owner’s page', () => {
     expect(heading()).toBe('See a course before you pick it');
     srv.owner = true;
     await signInAs(ANA, true);
-    expect([address(), heading(), dialog()]).toEqual(['/gallery/review/reports', "The list of reports isn't here yet.", null]);
+    expect([address(), heading(), dialog()]).toEqual(['/gallery/review/reports', 'No open reports.', null]);
   });
 
   it('closing that leaves the front page', async () => {

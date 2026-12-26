@@ -253,12 +253,7 @@ describe('the held files', () => {
     expect([decisions(), toast(), at()]).toEqual([['restore 1'], 'Back among the held files.', open(1)]);
   });
 
-  it('the tabs that are still to come say so, and a file reported by mail opens at its address', async () => {
-    await visit('/gallery/review/reports');
-    expect(text('main h1')).toBe("The list of reports isn't here yet.");
-    await visit('/gallery/review/files');
-    act(() => root.unmount());
-    root = createRoot(container);
+  it('a file reported by mail opens at its address', async () => {
     srv.end(1, 'shown');
     await visit(`/gallery/review/reports/${fileId(1)}`);
     expect([heading(), text('.gal-bar .pill'), buttons()]).toEqual(['Lecture 1', 'In the gallery', ['Take down for good', 'Hide', 'More']]);
