@@ -13,6 +13,8 @@ const ENTITIES: Record<string, string> = {
   '&mdash;': '—', '&rsquo;': '’', '&ldquo;': '“', '&rdquo;': '”', '&hellip;': '…', '&lt;': '<', '&gt;': '>', '&amp;': '&',
 };
 
+const decoded = (text: string) => text.replace(/&\w+;/g, (entity) => ENTITIES[entity] ?? entity);
+
 /** The words in their order. Each file has a title of its own, so that is left out. */
 const words = (text: string) => text.replace(/[’‘]/g, "'").replace(/[“”]/g, '"').split(/\s+/).filter(Boolean);
 
@@ -43,15 +45,26 @@ function pageWords(): string[] {
   );
 }
 
-const linksIn = (text: string, pattern: RegExp) => [...text.matchAll(pattern)].map((match) => match[1]!);
+/** Each link as the words it stands on and where it leads. */
+const link = (on: string, to: string) => [words(decoded(on)).join(' '), to];
+const markdownLinks = () =>
+  [...markdown.matchAll(/\[([^\]]*)\]\(([^)]*)\)|<(https:\/\/([^>]*))>/g)].map((m) => link(m[1] ?? m[4]!, m[2] ?? m[3]!));
+const pageLinks = () => [...page.matchAll(/<a [^>]*href="([^"]*)"[^>]*>(.*?)<\/a>/g)].map((m) => link(m[2]!, m[1]!));
 
 describe('the privacy policy', () => {
   it('has the same words in the same order in PRIVACY.md and on the page', () => {
     expect(pageWords()).toEqual(markdownWords());
   });
 
-  it('links to the same places in both', () => {
-    expect(linksIn(page, /<a [^>]*href="([^"]*)"/g)).toEqual(linksIn(markdown, /(?:\]\(|<)(https:[^)>]*)/g));
+  it('links the same words to the same places in both', () => {
+    expect(pageLinks()).toEqual(markdownLinks());
+  });
+
+  // The comparison reads <main>, hidden or not.
+  it('has nothing on the page that the comparison reads but nobody sees, or the other way round', () => {
+    const body = /<body>([\s\S]*)<\/body>/.exec(page)![1]!;
+    expect(body.replace(/<main>[\s\S]*<\/main>/, '').replace(/<[^>]*>/g, '').trim()).toBe('');
+    expect(body).not.toMatch(/<[^>]*\shidden\b/);
   });
 
   it('has the same date in both', () => {

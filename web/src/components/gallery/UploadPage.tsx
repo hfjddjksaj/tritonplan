@@ -321,7 +321,7 @@ function Form({ phone, onSent }: { phone: boolean; onSent: () => void }) {
             <p className="gal-notes__title">Before you upload</p>
             <ul>
               <li>No exams, quizzes, homework or answers.</li>
-              <li>Every file goes to Anthropic, where Claude checks it before anyone sees it. We don't tell them who sent it.</li>
+              <li>Every file is checked before anyone else sees it, normally by Claude. For that it goes to Anthropic. We don't tell them who sent it.</li>
               <li>Names on the pages stay visible. Leave out files with students' grades or ID numbers.</li>
               <li>The gallery never shows who uploaded something.</li>
             </ul>

@@ -325,7 +325,7 @@ in proportion, so that it takes no larger a share of the calendar (`SCENE` and `
 The gallery at `/gallery…` is a second app beside the planner, on the same site and account. `web/src/Root.tsx`
 decides by the address and loads `components/gallery/GalleryApp.tsx` with `lazy()`. It is a chunk of its own, its
 stylesheet included, because the planner is what nearly everybody opens and its first load may not grow for pages
-they are not on; the owner's review page (`components/gallery/review/`, `styles/review.css`) is a further chunk
+they are not on; the owner's review page (`components/gallery/review/`, `styles/review.css`) is in further chunks
 that only one person ever downloads. So nothing the planner imports may import from the gallery:
 `web/scripts/verify-build.mjs` fails the build when a mark of the gallery turns up in the entry.
 

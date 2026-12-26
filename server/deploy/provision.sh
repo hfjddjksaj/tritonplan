@@ -91,7 +91,7 @@ EOF
 systemctl restart systemd-journald
 
 # The Tencent image runs rsyslog, which copies journal messages into
-# /var/log/syslog under logrotate's ~4-week retention. Keep rsyslog (the host
+# /var/log/syslog under logrotate's retention of up to about five weeks. Keep rsyslog (the host
 # security agent relies on auth logs) but keep our services out of it.
 if command -v rsyslogd >/dev/null; then
   install -d /etc/rsyslog.d

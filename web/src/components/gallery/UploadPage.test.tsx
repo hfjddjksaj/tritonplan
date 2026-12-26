@@ -227,7 +227,7 @@ describe('the form', () => {
     await open();
     expect([...container.querySelectorAll('.gal-notes li')].map((li) => li.textContent)).toEqual([
       'No exams, quizzes, homework or answers.',
-      "Every file goes to Anthropic, where Claude checks it before anyone sees it. We don't tell them who sent it.",
+      "Every file is checked before anyone else sees it, normally by Claude. For that it goes to Anthropic. We don't tell them who sent it.",
       "Names on the pages stay visible. Leave out files with students' grades or ID numbers.",
       'The gallery never shows who uploaded something.',
     ]);

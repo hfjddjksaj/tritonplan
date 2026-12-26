@@ -326,28 +326,44 @@ the gallery merged; "on the server" means as root in its terminal.
    new Caddyfile and ends with `provisioning done`; the deploy prints the release's name; the last line shows
    today's date.
 
-2. **Check that search engines are told off, and try the converter alone.** Your machine:
+2. **Check that search engines are told to stay out, and try the converter alone.** Your machine:
 
    ```sh
    curl -sI https://tritonplan.cn/gallery | grep -i x-robots-tag      # x-robots-tag: noindex
    curl -sI https://tritonplan.cn/ | grep -ci x-robots-tag            # 0
    ```
 
-   Then a dry run with a file of your own, which works while the gallery is off. On the server:
+   Then a dry run with a file of your own, which works while the gallery is off. Copy it over (your machine):
+
+   ```sh
+   scp mine.pptx "$TP_SSH:/root/mine.pptx"
+   ```
+
+   and on the server:
 
    ```sh
    id=$(cat /proc/sys/kernel/random/uuid)
    q=/srv/tritonplan/convert
    install -m 660 -o tpconvert -g tpconvert /root/mine.pptx $q/in/$id.part
    mv $q/in/$id.part $q/in/$id.pptx          # .pdf .doc .docx .ppt .pptx
-   journalctl -u tritonplan-convert -f       # wait for "<id> pptx ok 12s"
+   journalctl -u tritonplan-convert -f       # wait for "<id> pptx ok 12s", then Ctrl+C
    cat $q/out/$id/result.json                # {"ok":true,"pages":...}; pages are beside it: p-0001.jpg ...
-   rm -rf $q/out/$id
+   rm -rf $q/out/$id /root/mine.pptx
    ```
 
    Office files need LibreOffice's AppArmor profiles in complain mode, which is Debian's default. Enforced, they
    all end as `broken`, while PDFs convert. To tell: `aa-status` lists `libreoffice-soffice` and
    `libreoffice-oosplash` under "complain mode", not under "enforce mode".
+
+   Also on the server, look at how long the system keeps its own log, of which the policy says up to about five
+   weeks:
+
+   ```sh
+   cat /etc/logrotate.d/rsyslog       # Debian's own: weekly, rotate 4
+   ls -la /var/log/syslog*            # nothing older than about five weeks
+   ```
+
+   If it is kept longer, shorten the rule or change the sentence in both policy files before going on.
 
 3. **Push** (your machine), so that the policy and the README on GitHub say what the site does. The repository is
    public and everything on `main` goes with it, so read the list first:
@@ -364,22 +380,26 @@ the gallery merged; "on the server" means as root in its terminal.
    - `TP_GALLERY=on`
    - `TP_GALLERY_ADMIN_EMAIL=`: the email of your own account. The address must be verified.
    - `ANTHROPIC_API_KEY=`: a key from a workspace of its own in the Claude Console, with a spend limit of
-     5 dollars a month. Without a key, or past the limit, every upload waits for you.
+     5 dollars a month. Without a key, or past the limit, every upload waits for you. In the Console, make sure that the account has
+     not opted in to sharing data for training: the policy says that Anthropic does not train on what is sent.
 
    ```sh
    systemctl restart tritonplan
-   curl -fsS http://127.0.0.1:8787/api/health               # {"ok":true}
-   curl -s http://127.0.0.1:8787/api/gallery/courses        # {"courses":[]}
+   curl -fsS --retry 10 --retry-delay 1 --retry-connrefused http://127.0.0.1:8787/api/health
+                                                            # {"ok":true}, once the server listens
+   curl -fsS http://127.0.0.1:8787/api/gallery/courses       # {"courses":[]}
    journalctl -u tritonplan -n 20 | grep -i gallery         # nothing; "Gallery: off, as ..." says what is missing
    ```
 
-5. **Try what nobody has tried for real**, in a browser:
+5. **Try what nobody has tried for real**, in a browser. The gallery is open to everybody since step 4: if one of
+   these fails, switch it off again ("Turning it off" below) and look into it.
    - The check with UCSD Google. Signed in with an account that has no UCSD address (not the owner's, which needs
      no check), open <https://tritonplan.cn/gallery/upload>. It says "UCSD account needed"; after **Continue with
      UCSD Google** the upload form is there.
    - A file of your own, uploaded there. `journalctl -u tritonplan-convert -n 5` on the server shows
      `<id> pdf ok 12s`, and within a minute or so it is on its course's page, or on <https://tritonplan.cn/gallery/review>
-     with the reason it was held.
+     with the reason it was held. When the document names another quarter, course or instructor than you entered,
+     you are asked first, on <https://tritonplan.cn/gallery/uploads>.
    - A report: **Report** on that file, once it is listed. A mail "A file in the TritonPlan gallery was reported"
      reaches the owner's address, with a link to the report. Close it there.
 
@@ -539,7 +559,7 @@ Caddy has no access log. The journal keeps error logs only;
 `/etc/systemd/journald.conf.d/tritonplan.conf` sets `MaxRetentionSec=14day` and
 `MaxFileSec=1day` (so the active file rotates daily), matching the privacy
 policy's promise that error logs are deleted within 14 days. The host's rsyslog
-would otherwise copy them into `/var/log/syslog` (about 4 weeks of retention), so
+would otherwise copy them into `/var/log/syslog` (up to about five weeks of retention), so
 `/etc/rsyslog.d/10-tritonplan.conf` drops messages from `tritonplan`,
 `tritonplan-backup`, `tritonplan-convert` and `caddy`; rsyslog itself stays (the
 host security agent reads auth logs). Do not add an access log without updating the policy.
