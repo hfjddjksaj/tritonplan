@@ -52,11 +52,6 @@ export function isoDate(d: Date): string {
   return `${d.getFullYear()}-${m}-${day}`;
 }
 
-/** Today's ISO date in the browser's local time. */
-export function todayIso(now = new Date()): string {
-  return isoDate(now);
-}
-
 /** "8a" / "12p" / "9p" — compact hour label for the narrow mobile calendar gutter. */
 export function shortHour(h: number): string {
   return `${((h + 11) % 12) + 1}${h < 12 ? 'a' : 'p'}`;

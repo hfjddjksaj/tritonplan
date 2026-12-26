@@ -14,7 +14,7 @@ import { examDisplay } from '@triton/shared';
 import { matchBuilding } from './buildings';
 import { finalsSorted, meetingInstances, midtermsSorted, typeTag } from './plan';
 import { visibleDays } from './layout';
-import { dateParts, isoDate, todayIso, todayWeekday } from './format';
+import { dateParts, isoDate, todayWeekday } from './format';
 
 export type PinKind = 'meeting' | 'midterm' | 'final';
 
@@ -229,7 +229,7 @@ export function slicesFor(pins: MapPin[], by: SliceBy): PinSlices {
 /** The slice id "today" would have at a granularity: 'Wed' / '2026-10-21' / '2026-10-19'. */
 export function todayKey(by: SliceBy, now = new Date()): string {
   if (by === 'weekday') return todayWeekday(now);
-  const iso = todayIso(now);
+  const iso = isoDate(now);
   return by === 'date' ? iso : weekStartIso(iso);
 }
 
