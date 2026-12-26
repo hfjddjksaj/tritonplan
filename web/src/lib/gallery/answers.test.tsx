@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, StrictMode, useState, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { nav } from '../nav';
-import { ask, drop, forget, forgetAccount, hold, renew, resetAnswersForTests, useAnswer } from './answers';
+import { ask, forget, forgetAccount, hold, renew, resetAnswersForTests, retry, useAnswer } from './answers';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -214,6 +214,33 @@ describe('useAnswer', () => {
     expect(sent).toHaveLength(4);
   });
 
+  it.each([[500, 'server'], [404, 'not_found']])('requests that cross: a %s from before an answer does not stand beside it, one from after it does', async (status, error) => {
+    await render(<User path="/uploads" />);
+    await sent[0]!.answer(status, { error });
+    for (let i = 0; i < 3; i++) {
+      act(() => forget('/uploads'));
+      await settle();
+    }
+    expect([says('/uploads'), sent.length]).toEqual([`- failed ${status}`, 4]);
+    await sent[1]!.answer(200, { n: 1 });
+    expect(says('/uploads')).toBe('1');
+    await sent[3]!.drop();
+    await sent[2]!.answer(200, { n: 2 });
+    expect(says('/uploads')).toBe('2 failed 0');
+  });
+
+  it('the same failure again counts from the last time', async () => {
+    await render(<User path="/uploads" />);
+    await sent[0]!.drop();
+    for (let i = 0; i < 2; i++) {
+      act(() => forget('/uploads'));
+      await settle();
+    }
+    await sent[2]!.drop();
+    await sent[1]!.answer(200, { n: 1 });
+    expect(says('/uploads')).toBe('1 failed 0');
+  });
+
   it('coming and going while the answer is on its way neither loses nor doubles it', async () => {
     const complain = vi.spyOn(console, 'error');
     for (let i = 0; i < 3; i++) {
@@ -340,16 +367,19 @@ describe('an answer that is no longer new', () => {
     expect(await look()).toBe(false);
   });
 
-  it('dropped, it goes off the screen, and what is on its way already will do', async () => {
+  it('of no use to somebody, it is asked for at once, and only its failure goes off the screen', async () => {
     await render(<User path="/courses/CSE-130" />);
     await sent[0]!.answer(200, { n: 1 });
-    act(() => drop('/courses/CSE-130'));
+    act(() => retry('/courses/CSE-130'));
     await settle();
-    expect([says('/courses/CSE-130'), sent.length]).toEqual(['-', 2]);
-    act(() => drop('/courses/CSE-130'));
+    expect([says('/courses/CSE-130'), sent.length]).toEqual(['1', 2]);
+    await sent[1]!.drop();
+    expect(says('/courses/CSE-130')).toBe('1 failed 0');
+    act(() => retry('/courses/CSE-130'));
+    act(() => retry('/courses/CSE-130'));
     await settle();
-    expect(sent).toHaveLength(2);
-    await sent[1]!.answer(200, { n: 2 });
+    expect([says('/courses/CSE-130'), sent.length]).toEqual(['1', 3]);
+    await sent[2]!.answer(200, { n: 2 });
     expect(says('/courses/CSE-130')).toBe('2');
   });
 

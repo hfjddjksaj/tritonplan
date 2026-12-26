@@ -1,8 +1,8 @@
 /**
  * What the server says about the gallery, kept while the page is open: a page that comes back shows at once what it
  * showed before and asks again when that has grown old, and all who show the same share one request. It is the only cache
- * there is. `useAnswer` shows an answer; after a change of ours, `forget` says which ones no longer hold; `drop` is for one
- * that is worse than none, and `hold` keeps one on screen that has gone.
+ * there is. `useAnswer` shows an answer; after a change of ours, `forget` says which ones no longer hold; `retry` is for whoever
+ * has no use for the one there is, and `hold` keeps one on screen that has gone.
  */
 import { useCallback, useRef, useSyncExternalStore } from 'react';
 import type { ApiResult } from '../cloud/api';
@@ -40,6 +40,8 @@ interface Kept {
   out: boolean;
   /** The request that `shown.value` answers. */
   from: number;
+  /** The last one that failed, which `shown.failed` tells of. */
+  failedFrom: number;
   /** The first one that is new enough: `forget` was called before it was sent. */
   since: number;
   /** The last one that was for another account. */
@@ -59,7 +61,7 @@ const kept = new Map<string, Kept>();
 function keep(path: string): Kept {
   let k = kept.get(path);
   if (!k) {
-    k = { shown: NOTHING, users: new Set(), sent: 0, out: false, from: 0, since: 0, void: 0, until: 0, due: false, anew: false, holds: 0 };
+    k = { shown: NOTHING, users: new Set(), sent: 0, out: false, from: 0, failedFrom: 0, since: 0, void: 0, until: 0, due: false, anew: false, holds: 0 };
     kept.set(path, k);
   }
   return k;
@@ -111,12 +113,13 @@ async function send(path: string, k: Kept): Promise<void> {
   if (answer.ok) {
     if (n < k.from) return; // a newer one is on screen
     k.from = n;
-    show(k, { value: answer.body, failed: last ? null : k.shown.failed });
-  } else if (last && !sameFailure(k.shown.failed, answer)) {
+    show(k, { value: answer.body, failed: k.failedFrom > n ? k.shown.failed : null });
+  } else if (last) {
     // That it is not there is an answer as well, and no old value stands beside it, nor one that was asked for before.
     const gone = answer.status === 404;
     if (gone) k.from = n;
-    show(k, { value: gone ? null : k.shown.value, failed: answer });
+    k.failedFrom = n;
+    if (!sameFailure(k.shown.failed, answer)) show(k, { value: gone ? null : k.shown.value, failed: answer });
   }
 }
 
@@ -185,11 +188,11 @@ export function hold(path: string): () => void {
   };
 }
 
-/** What is kept of `path` is of no use to whoever shows it: it goes off the screen, and they wait for another. */
-export function drop(path: string): void {
+/** `again` for whoever has no use for the value there is and waits for another: the failure beside it goes off the screen. */
+export function retry(path: string): void {
   const k = keep(path);
   k.until = 0;
-  if (k.shown !== NOTHING) show(k, NOTHING);
+  if (k.shown.failed) show(k, { value: k.shown.value, failed: null });
   look(path, k);
 }
 

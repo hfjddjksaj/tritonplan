@@ -185,6 +185,26 @@ describe('the address of a course', () => {
       expect(seen.at(-1)).toBe('/gallery/MATH-18/WI27: MATH 18 Winter 2027 1');
     });
 
+    it('a new answer that cannot be had: the quarters it does have are still there, and one it has not waits anew', async () => {
+      pass();
+      answers['/courses/MATH-18'] = () => json(500, { error: 'server' });
+      await visit('WI27');
+      expect(main().querySelector('[role="alert"]')).not.toBeNull();
+      seen = [];
+      onItsWay();
+      await visit('FA25');
+      expect(main().querySelector('[role="alert"]')).toBeNull();
+      const alerts: Element[] = [];
+      const watch = new MutationObserver(() => alerts.push(...main().querySelectorAll('[role="alert"]')));
+      watch.observe(main(), { childList: true, subtree: true });
+      await visit('WI27');
+      expect(seen).toEqual(['/gallery/MATH-18/FA25: MATH 18 Fall 2025 1', '/gallery/MATH-18/WI27:  0']);
+      await arrive(json(200, listing('MATH 18', ['WI27', 'FA26'])));
+      watch.disconnect();
+      expect(alerts).toEqual([]);
+      expect(seen.at(-1)).toBe('/gallery/MATH-18/WI27: MATH 18 Winter 2027 1');
+    });
+
     it('the course alone leads to the newest there is now, not to the newest there was', async () => {
       pass();
       onItsWay();
