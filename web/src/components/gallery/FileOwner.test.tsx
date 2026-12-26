@@ -199,6 +199,21 @@ describe('for the owner', () => {
     };
   };
 
+  it('that becomes explicit while it is open is covered at once, and nothing more is asked for', async () => {
+    await visit(3);
+    const had = pagesAsked();
+    expect([had > 0, pagesShown() > 0]).toEqual([true, true]);
+    srv.files.set(fileId(3), { ...srv.files.get(fileId(3))!, state: 'held', reason: 'explicit' });
+    srv.held = [...srv.held, heldFile(3, { reason: 'explicit' })];
+    given.length = 0;
+    await pass(61_000);
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    await pass(2000);
+    expect([text('.gal-bar .pill'), pagesShown(), pagesAsked(), el('.gal-blur') !== null]).toEqual(['Held', 0, had, true]);
+    expect(text('.gal-why strong')).toBe('Held: may have explicit images.');
+    expect(given.at(-1)).toEqual([fileId(3), true]);
+  });
+
   it('Put back of a file that is held again keeps the pages that have come', async () => {
     restore('unsure');
     await visit(3);
@@ -260,4 +275,12 @@ it.each([['shown'], ['held'], ['hidden']] as const)('anybody else has Report and
   expect([report(), acts(), el('.gal-bar .pill'), el('.gal-why'), el('.gal-slot'), el('.gal-foot')]).toEqual([true, null, null, null, null, null]);
   expect(pagesAsked()).toBeGreaterThan(0);
   expect(srv.calls.filter((c) => c.includes('/owner/'))).toEqual([]);
+});
+
+it('nor has anybody else on a phone: Report is in the bar, and under the name only where the file belongs', async () => {
+  onAPhone();
+  srv.owner = false;
+  await visit(3);
+  expect([report(), acts(), el('.gal-bar .pill'), el('.gal-slot'), el('.gal-foot')]).toEqual([true, null, null, null, null]);
+  expect(el('.gal-bar__meta')!.innerHTML).toBe('CSE 12, Fall 2026, Theo Lindqvist');
 });
