@@ -15,6 +15,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent, type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { ArchivedMark } from './ArchivedMark';
 import { Check, ChevronDown } from './icons';
 
 export interface MenuOption {
@@ -22,8 +23,8 @@ export interface MenuOption {
   label: string;
   /** What the closed button shows instead of `label`, where it has less room than the list (the map's term on a phone). */
   short?: string;
-  /** A short caps tag after the label ("archived"). */
-  tag?: string;
+  /** The label names an archived term: its mark goes after it. */
+  archived?: boolean;
   /** A 13px icon before the label. */
   icon?: ReactNode;
   /** A colour swatch before the label (a course's colour). */
@@ -215,7 +216,7 @@ export function MenuSelect({
                   {o.swatch && <span className="menu__swatch" style={{ background: o.swatch }} aria-hidden="true" />}
                   {o.icon && <span className="menu__icon" aria-hidden="true">{o.icon}</span>}
                   <span className="menu__label">{o.label}</span>
-                  {o.tag && <span className="pill pill--muted">{o.tag}</span>}
+                  {o.archived && <ArchivedMark />}
                   {o.count != null && <span className="menu__count mono">{o.count}</span>}
                 </button>
               </div>

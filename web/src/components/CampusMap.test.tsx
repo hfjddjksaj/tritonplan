@@ -398,7 +398,7 @@ describe('CampusMap', () => {
     expect(menuValue(endA())).toBe('');
   });
 
-  it('tags an archived term, and paints no enrolment on it', async () => {
+  it('marks an archived term, and paints no enrolment on it', async () => {
     const winter = winterPlan();
     const enrolled = new Set(['CSE-8A|2026|2']);
     // Control: a live term paints the class it is enrolled in solid.
@@ -411,8 +411,8 @@ describe('CampusMap', () => {
     render({ plan: winter, terms: termsFor(winter, planWithMeeting(), { booked: enrolled, archived: true }) });
     await settle();
     act(() => termButton()!.click());
-    const pills = [...document.body.querySelectorAll('[role="option"] .pill')].map((p) => p.textContent);
-    expect(pills).toEqual(['archived']);
+    const marked = [...document.body.querySelectorAll('[role="option"]:has([aria-label="Archived"])')];
+    expect(marked.map((o) => o.getAttribute('data-value'))).toEqual(['2026|2']);
     act(() => termButton()!.click());
     menuPick(termButton()!, '2026|2');
     await pump();

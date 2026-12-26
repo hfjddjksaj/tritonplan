@@ -97,15 +97,20 @@ p {
   font-size: 15px;
   letter-spacing: -0.01em;
   color: var(--ink);
+  white-space: nowrap;
 }
 .brand__mark {
   color: var(--gold);
   flex: none;
 }
+/* On the name's own baseline, its capitals as tall as the name's small letters: at the name's size, four
+   capitals beside a mostly lowercase word looked larger than it and set too high. */
 .brand__sub {
-  font-weight: 500;
+  margin-left: 2px;
+  font-size: 11px;
+  font-weight: 600;
   color: var(--text-faint);
-  letter-spacing: 0.02em;
+  letter-spacing: 0.06em;
 }
 .topbar__term {
   display: flex;
@@ -780,30 +785,16 @@ p {
   letter-spacing: -0.01em;
   color: var(--c-text);
 }
-/* code + every status badge (Enrolled / Full / Conflict) share one line */
+/* The code and its status badges (Enrolled / Waitlisted / Full) on one line. Centring the boxes is all it takes: the
+   plate, the word in it (.tag's own top padding) and the code's capitals then share a middle to within a quarter of a
+   pixel. Leave out any nudge: the 1.5px that used to be here, meant to bring the two baselines closer, made the
+   badges sit low. */
 .course-card__codeline {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 5px 6px;
   min-width: 0;
-}
-/* Badges nudged down 1.5px, and the number is not arbitrary.
-   Box-centring two type sizes on one line does not give them a shared baseline:
-   measured live, the 14px/800 code's baseline lands 2.55px BELOW the 10.5px badge
-   text's, so the badge floats. (The drawn bang is centred in its own 18px square
-   to 0.00 — that half was never the problem.) `align-items: baseline` cannot fix
-   it either: `.tag` is inline-flex, and an inline-flex box exports its own flex
-   baseline rather than its text's — switching measured 2px WORSE.
-   Full 2.55px aligns the WORDS but drops the pill, and the eye reads the pill;
-   1.5px is where both look settled. Chosen at 1×, deliberately: a 4–6× blow-up
-   rasterises differently and argued for 0, and 1× is the size that ships.
-   Layout-neutral, so nothing reflows, and the icon-only alert plate rides along
-   with Enrolled — which is what keeps the two badges locked to each other. Scoped
-   to this line: the units/conflict chips below have no big type to align to. */
-.course-card__codeline .tag {
-  position: relative;
-  top: 1.5px;
 }
 .course-card__title {
   font-size: 11.5px;
@@ -882,72 +873,33 @@ p {
   color: var(--gold-ink);
   border-color: transparent;
 }
-/* "…but not the section you have." A square plate beside Enrolled — the standard
-   warning shape, and square because a 13px circle with a glyph in it read as a
-   smudge at this size. Same box metrics as its neighbours (18px tall) so the row of
-   badges keeps one baseline; the glyph is centred by flex, not by line-height,
-   which is what had it sitting off-centre. */
-/* The one badge on this line that is a glyph instead of a word. It is drawn as
-   a chip and nothing else: tinted fill, transparent border, the family's 4px
-   corner — exactly how Enrolled / Full / Waitlisted are built. The 1.5px solid
-   --conflict-ink outline it used to carry made it the only hard-edged object on
-   the card, and it read as a sticker from someone else's icon set.
-   --conflict here, amber on --tag--alert-queued below: the plate carries the card's
-   own standing, so a red circle means the ENROLMENT is on another section and an
-   amber triangle means a QUEUE PLACE is. Red for both would have shouted the same
-   volume at a booking that isn't wrong yet.
-   The 18px width holds through the border-box: 1px of transparent border plus
-   1px of slack around a 14px glyph puts a whole 2px on all four sides. */
+/* "…but not the section you have": a mark on its own beside Enrolled or Waitlisted, as tall as the words' plates
+   but with none. The mark is a solid shape already, and a plate behind it was one edge too many at this size. Red
+   circle: the enrollment is in another section. Gold triangle: the place in line is, and nothing is wrong yet. */
 .tag--alert {
   width: 18px;
   padding: 0;
   justify-content: center;
-  color: var(--conflict-ink);
-  background: var(--conflict-soft);
+  color: var(--conflict);
+  background: none;
   border-color: transparent;
   cursor: pointer;
 }
 .tag--alert:hover {
-  color: #fff;
-  background: var(--conflict-ink);
+  color: var(--conflict-ink);
 }
 .tag--alert:focus-visible {
   outline: 2px solid var(--conflict-ink);
-  outline-offset: 2px;
+  outline-offset: 1px;
 }
-/* The queued half of the same plate: TSS has you WAITING on a package the plan
-   doesn't show. Waitlisted's own --gold pair, so the two badges on this line read
-   as one statement rather than a standing and an unrelated alarm. */
 .tag--alert-queued {
-  color: var(--gold-ink);
-  background: var(--gold-soft);
+  color: var(--gold);
 }
 .tag--alert-queued:hover {
-  color: #fff;
-  background: var(--gold-ink);
+  color: var(--gold-ink);
 }
 .tag--alert-queued:focus-visible {
   outline-color: var(--gold-ink);
-}
-/* The one thing the circle needed no answer to. Flex centres the BOX; a triangle
-   inside it then reads low, because its area is all down at the base and the eye
-   finds its middle above the box's — the same effect .picker__wl corrects in a
-   text row.
-
-   Geometry first, so the nudge is the whole correction and not a fudge covering
-   something structural. WarnTriangle's ink runs y=2.130 (the apex arc's crown,
-   0.970 above its 3.1 control point) to y=21.7 in the 24 viewBox; at 13px inside
-   the 16px content box that leaves 3.654px above the apex and 3.746px below the
-   base, measured live — 0.046px off dead centre, which is nothing. So everything
-   this line moves is optical, not a structural error being papered over.
-
-   0.4px: half the 0.8px .picker__wl takes for the same 13px triangle. There the
-   anchor is a cap band with open air under it, so the correction runs the full
-   step; here it is a plate whose two edges sit ~3.7px away and answer for each
-   other, and the full step reads high. Picked from a 1× ladder (0, .3, .45, .6)
-   in a real card row — the same rule: measure to find it, choose at 1×. */
-.tag--alert-queued svg {
-  transform: translateY(-0.4px);
 }
 /* The four actions as two explicit rows. Explicit is what keeps them in the card:
    the old single wrapping row let the fourth button run past the edge, where the
@@ -1225,27 +1177,19 @@ p {
 .opt--full .opt__wl {
   color: var(--wl-ink);
 }
-/* Collapsed, the words don't fit, so the warning triangle stands in for them.
-   Full gold rather than --wl-ink: a 13px outline is thin enough that the quieter
-   amber reads as a smudge, and here it is the only mark on the row. */
+/* Collapsed, the words don't fit, so the warning triangle stands in for them, in full gold: it is the only mark on
+   the row. An <svg> stands on the text's baseline; lowered this far, the triangle's middle is a little above that of
+   the code's capitals. That is where it looks centred, with most of its area at the base. The margins keep the row
+   as low as the code alone would have it. The numbers go with the 14px in WaitlistOnlyMark. */
 .picker__wl {
   display: inline-flex;
   align-items: center;
   margin-left: 5px;
   color: var(--gold);
-  /* An <svg> has no baseline of its own, so what the inline box holding it hands
-     to the line is a replaced element's baseline — the BOTTOM of the box. Left
-     alone, this 13px triangle therefore STANDS ON the code's baseline: measured
-     live at 1×, it poked 3.70px above digits whose caps are 8.00px tall, putting
-     its centre 2.47px above the centre of the cap band, and stretching the row
-     from 13.08px to 16px to make room. That is the "floating" everyone saw.
-
-     -1.7px, not the -2.5px that would put the two centres together. Geometric
-     centring reads LOW on a triangle: its area is all down at the base, so the
-     eye finds its middle above the box's. The value was picked from a 1× ladder
-     of five steps (0.4px apart, in a real card row) — the same rule the badge
-     nudge above landed on: measure to find the problem, choose at 1×. */
-  vertical-align: -1.7px;
+  vertical-align: -2.2px;
+}
+.picker__wl svg {
+  margin: -1.5px 0;
 }
 
 /* ======================================================== topbar dropdown menus */
@@ -1623,11 +1567,12 @@ p {
   background: var(--gold-soft);
   box-shadow: inset 0 0 0 1px var(--gold-line);
 }
-/* A plain fact about a row (a term's "archived"), in the faint ink: gold is for the current choice. */
-.pill--muted {
-  color: var(--text-muted);
-  background: var(--surface-2);
-  box-shadow: inset 0 0 0 1px var(--line);
+
+/* --- archmark: beside the name of an archived term, wherever a term is named. --- */
+.archmark {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-faint);
 }
 
 /* --- prow: a recessed panel row, caps label left, the value or control right (the
@@ -3447,18 +3392,6 @@ p {
   align-items: center;
   gap: 4px;
 }
-.termsw__tag {
-  font-size: 10px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  padding: 1px 5px;
-  border-radius: 4px;
-  margin-left: 6px;
-  background: var(--surface-2);
-  color: var(--text-muted);
-  border: 1px solid var(--line);
-}
 .termsw__panel {
   position: absolute;
   top: calc(100% + 8px);
@@ -3500,6 +3433,10 @@ p {
   background: none;
   cursor: pointer;
   transition: background 0.14s ease, border-color 0.14s ease;
+}
+/* The mark takes no width, so that an archived term's name stays in line with the others of its column. */
+.termsw__cell .archmark {
+  margin: 0 -18px 0 6px;
 }
 button.termsw__cell:hover {
   background: var(--surface-2);

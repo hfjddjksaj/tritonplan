@@ -19,6 +19,9 @@ type Dialog = 'password' | 'calendar' | 'share' | 'delete' | null;
 /** How long leaving the planner (sign-out, import) waits for unsaved edits to reach the account before going anyway. */
 const LEAVE_SAVE_MS = 3000;
 
+/** The letter on the account's button. */
+export const accountInitial = (me: Me): string => me.email.charAt(0).toUpperCase();
+
 export function AccountMenu({
   me: initial,
   terms,
@@ -115,7 +118,7 @@ export function AccountMenu({
           }}
         >
           <span className="acctbtn__initial" aria-hidden="true">
-            {me.email.charAt(0).toUpperCase()}
+            {accountInitial(me)}
           </span>
           <ChevronDown size={12} />
         </button>
@@ -123,7 +126,7 @@ export function AccountMenu({
           <div className="menu menu--right acctmenu" role="menu">
             <div className="menu__head">
               <span className="acctbtn__initial" aria-hidden="true">
-                {me.email.charAt(0).toUpperCase()}
+                {accountInitial(me)}
               </span>
               <span className="menu__headtext">
                 <span className="eyebrow">Signed in as</span>

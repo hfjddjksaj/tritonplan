@@ -100,6 +100,19 @@ describe('createPrefsStore', () => {
     expect(store.get()).toEqual({ skin: 'spring' });
   });
 
+  it('says what was lost: what was sent, and what changed while it was out', async () => {
+    const { send, answer } = server();
+    const failed = vi.fn();
+    const store = createPrefsStore({ initial: { skin: 'winter' }, send });
+    store.onSaveFailed(failed);
+    store.set({ news: 'skins' });
+    await vi.advanceTimersByTimeAsync(400);
+    store.set({ glassBlur: 9 });
+    await answer(false);
+    expect(failed.mock.calls).toEqual([[{ news: 'skins', glassBlur: 9 }]]);
+    expect(store.get()).toEqual({ skin: 'winter' });
+  });
+
   it('a request that throws counts as failed', async () => {
     const failed = vi.fn();
     const store = createPrefsStore({ initial: null, send: () => Promise.reject(new Error('offline')) });

@@ -26,10 +26,8 @@ function WaitlistOnlyChip({ seatsAvailable }: { seatsAvailable?: number }) {
   );
 }
 
-/** Folded away there is no room for the words — the road sign says the same
- *  thing in 13px, in the shape everyone already reads. The 13 is repeated in
- *  `.picker__wl`'s vertical-align, which drops the mark onto the code's cap
- *  band; change one and the other stops holding the line. */
+/** Folded away there is no room for the words: the warning triangle says the same thing. Its size and the numbers
+ *  of `.picker__wl` go together. */
 function WaitlistOnlyMark({ seatsAvailable }: { seatsAvailable?: number }) {
   return (
     <span
@@ -38,7 +36,7 @@ function WaitlistOnlyMark({ seatsAvailable }: { seatsAvailable?: number }) {
       aria-label="Waitlist only"
       {...tip(waitlistOnlyTitle(seatsAvailable))}
     >
-      <WarnTriangle size={13} />
+      <WarnTriangle size={14} />
     </span>
   );
 }

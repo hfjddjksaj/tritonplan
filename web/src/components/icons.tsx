@@ -157,6 +157,13 @@ export const Palette = (p: P) => (
     <path d="M6.5 12.5h.01M8.5 7.5h.01M13.5 6.5h.01M17.5 10.5h.01" />
   </svg>
 );
+/** A term that is over: a box in the archive. */
+export const Archive = (p: P) => (
+  <svg {...base(p)}>
+    <rect x="3" y="4" width="18" height="5" rx="1" />
+    <path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4" />
+  </svg>
+);
 /** Account menu: password. */
 export const Key = (p: P) => (
   <svg {...base(p)}>
@@ -250,67 +257,34 @@ export const Compass = (p: P) => (
   </svg>
 );
 
-/**
- * The road-sign warning mark: a bang inside a triangular frame, all one colour.
- * Drawn rather than typed: a "!" is a character, so it aligns to a line box
- * and sits high in whatever you centre it in. The bar and dot here are
- * geometry inside the same viewBox as the frame, so they cannot drift when
- * the font changes.
- */
-export function WarnTriangle({ size = 13, ...props }: P) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden {...props}>
-      <path
-        fillRule="evenodd"
-        clipRule="evenodd"
-        d="M10.32 3.1a1.94 1.94 0 0 1 3.36 0l9.06 15.7a1.94 1.94 0 0 1-1.68 2.9H2.94a1.94 1.94 0 0 1-1.68-2.9zM12 8.15a1.3 1.3 0 0 0-1.3 1.37l.26 4.62a1.04 1.04 0 0 0 2.08 0l.26-4.62A1.3 1.3 0 0 0 12 8.15m0 7.75a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6"
-      />
-    </svg>
-  );
-}
+/** The bang of both warning marks: cut out of a solid shape, so that the page shows through it. */
+const Bang = ({ shape, bang, size, ...props }: P & { shape: string; bang: string }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden {...props}>
+    <path fillRule="evenodd" clipRule="evenodd" d={shape + bang} />
+  </svg>
+);
 
 /**
- * A bang inside a circle — the mark beside Booked when TSS has you in a
- * different package than the plan shows.
+ * The two warning marks: one solid shape, and in it a bang drawn as heavy as the shape allows. Any more, such as an
+ * outline or a plate behind, turns to mud at the 14 to 16px they are shown at. They are drawn and not typed because a
+ * "!" sits high in whatever it is centred in.
  *
- * A stroke, because every other warning in the app is a 2px stroke (`Warning`
- * on conflicts, blocks, finals); a circle, because the triangle is the
- * waitlist's shape — `WarnTriangle` marks waitlist-only sections, and stands in
- * amber on this same badge when TSS has the student QUEUED for a package the
- * plan doesn't show (`.tag--alert-queued`). The two split the badge slot the way
- * the card's standing does: red circle for an enrolment on another section,
- * amber triangle for a queue place on one, neither silhouette carrying both.
- * `r=9` is `Clock`'s circle, deliberately.
- *
- * Two numbers here are measured, not chosen. The ink runs from y=6.45 (the
- * bar's round cap above 7.6) to y=17.55 (the dot's cap below 16.4), centring
- * on exactly 12.00 — a "!" typed as a character cannot do that, because it
- * aligns to a line box whose descent below the baseline is empty, so it rides
- * high by a fraction that moves with the font. And the badge renders this at
- * an EVEN size inside an even content box, so both side margins are whole
- * pixels and the mark cannot read as shifted.
- *
- * `strokeWidth` 2.3 rather than the shared 2: at 14px that is a 1.34px stroke,
- * which is what `base()`'s 2 gives at its own 16px call size. Same ink, one
- * size down.
+ * The shape says which it is: a triangle is about the waitlist (a section that has only that left, or a place in line
+ * for another section than the plan's), a circle is an enrollment in another section than the plan's.
  */
-export function WarnCircle({ size = 14, ...props }: P) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2.3}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-      {...props}
-    >
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 7.6v5" />
-      <path d="M12 16.4h.01" />
-    </svg>
-  );
-}
+export const WarnTriangle = ({ size = 14, ...props }: P) => (
+  <Bang
+    size={size}
+    shape="M9.85 3.22a2.5 2.5 0 0 1 4.3 0l9 15.1A2.5 2.5 0 0 1 21 22.1H3a2.5 2.5 0 0 1-2.15-3.78z"
+    bang="M10.2 9.4a1.8 1.8 0 0 1 3.6 0l-.55 4.05a1.25 1.25 0 0 1-2.5 0zM12 16.2a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 0 0 0-3.2z"
+    {...props}
+  />
+);
+export const WarnCircle = ({ size = 16, ...props }: P) => (
+  <Bang
+    size={size}
+    shape="M12 .5a11.5 11.5 0 1 0 0 23 11.5 11.5 0 0 0 0-23z"
+    bang="M10.05 7.05a1.95 1.95 0 0 1 3.9 0l-.6 5.3a1.35 1.35 0 0 1-2.7 0zM12 15.3a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6z"
+    {...props}
+  />
+);

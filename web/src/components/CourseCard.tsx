@@ -164,21 +164,7 @@ export function CourseCard({ entry, index, conflicted, readOnly = false, shared 
                     : `TSS has you in ${bookedOption.code}, not the section on this plan. Click for details.`,
                 )}
               >
-                {/* Two shapes, two sizes, both measured. The circle takes 14 — an even
-                    size in the badge's even content box, whole pixels either side (see
-                    the note on WarnCircle). The triangle takes 13, which is its size at
-                    the other place a student meets it (`WaitlistOnlyMark`) and what
-                    holds the two marks at one optical weight: a triangle is wider at
-                    its base than a circle of equal height, so 14 gives it 10.6% more
-                    ink and 1.16px less air in the identical plate and reads as the
-                    louder of the two — backwards for the state where nothing is wrong
-                    yet. 13 lands its ink at 10.60px against the circle's 10.50px. The
-                    even/odd rule does not decide it: at neither size do this glyph's
-                    ink margins fall on whole pixels (2.59px at 14, 3.05px at 13), so
-                    the only whole-pixel thing 14 buys is an invisible box edge. The
-                    optical nudge the triangle needs and the circle does not lives on
-                    .tag--alert-queued svg. */}
-                {queued ? <WarnTriangle size={13} /> : <WarnCircle size={14} />}
+                {queued ? <WarnTriangle size={16} /> : <WarnCircle size={16} />}
               </button>
             )}
           </div>

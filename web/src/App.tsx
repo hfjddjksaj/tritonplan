@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { lockedForGuest, usePlan } from './hooks/usePlan';
 import { useIsMobile } from './hooks/useIsMobile';
 import { useApptTimes } from './hooks/useApptTimes';
@@ -7,7 +7,7 @@ import { PlanSwitcher } from './components/PlanSwitcher';
 import { ApptCapsule } from './components/ApptCapsule';
 import { SyncBanner } from './components/SyncBanner';
 import { ExtensionUpdateNote } from './components/ExtensionUpdateNote';
-import { AccountMenu } from './components/AccountMenu';
+import { AccountMenu, accountInitial } from './components/AccountMenu';
 import { ShareMenu } from './components/ShareMenu';
 import { GuestBanner } from './components/GuestBanner';
 import { PlannerBody, type CampusOpen } from './components/PlannerBody';
@@ -16,6 +16,8 @@ import { Check } from './components/icons';
 import { TooltipLayer } from './components/Tooltip';
 import { AppearanceDialog } from './components/skins/AppearanceDialog';
 import { SkinProvider } from './components/skins/SkinProvider';
+import { SkinsNews } from './components/skins/SkinsNews';
+import { SKINS_NEWS, skinsNewsDue } from './lib/news';
 import { displayTermLabel, termKey } from './lib/terms';
 import { TermOpenBanner } from './components/TermOpenBanner';
 import type { CloudBoot } from './lib/cloud/boot';
@@ -54,10 +56,26 @@ export default function App({
   const [restyling, setRestyling] = useState(false);
   const openAppearance = useCallback(() => setRestyling(true), []);
 
+  // Closed counts for the rest of this page even if it could not be saved.
+  const [newsClosed, setNewsClosed] = useState(false);
+  const prefs = useSyncExternalStore(boot.prefs.subscribe, boot.prefs.get);
+  // One dialog at a time: a course on its way in from TSS is asked about first.
+  const showNews = boot.me !== null && !newsClosed && !restyling && !campus && !ctl.pendingAdd && skinsNewsDue(prefs, new Date());
+  const closeNews = useCallback(() => {
+    setNewsClosed(true);
+    boot.prefs.set({ news: SKINS_NEWS.id });
+  }, [boot.prefs]);
+
   // Once per boot: Root remounts App with a new boot on refocus, and the old
   // engine's listeners must not outlive it.
   useEffect(() => installUnloadGuard(boot.engine), [boot.engine]);
-  useEffect(() => boot.prefs.onSaveFailed(() => flash(PREFS_NOT_SAVED)), [boot.prefs, flash]);
+  useEffect(
+    () => boot.prefs.onSaveFailed((lost) => {
+      // An announcement that will show once more is not a setting the student lost.
+      if (Object.keys(lost).some((key) => key !== 'news')) flash(PREFS_NOT_SAVED);
+    }),
+    [boot.prefs, flash],
+  );
   // The unload guard sends waiting plan edits as the page is hidden, which may be the last it hears; so does this.
   useEffect(() => {
     const onHidden = () => { if (document.visibilityState === 'hidden') void boot.prefs.flush(); };
@@ -145,6 +163,16 @@ export default function App({
         {ctl.guest && <GuestBanner onSignIn={onSignIn} />}
         <PlannerBody ctl={ctl} campus={campus} setCampus={setCampus} />
         {restyling && <AppearanceDialog onClose={() => setRestyling(false)} />}
+        {boot.me && showNews && (
+          <SkinsNews
+            initial={accountInitial(boot.me)}
+            onClose={closeNews}
+            onOpenAppearance={() => {
+              closeNews();
+              openAppearance();
+            }}
+          />
+        )}
 
         {toast && (
           <div className="toast" role="status">

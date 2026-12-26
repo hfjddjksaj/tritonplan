@@ -54,7 +54,7 @@ test('stores, merges and removes keys', async () => {
 });
 
 test.each([
-  { glassFill: 0 }, { glassFill: 1 }, { glassBlur: 0 }, { glassBlur: 64 }, { skin: 'a'.repeat(32) },
+  { glassFill: 0 }, { glassFill: 1 }, { glassBlur: 0 }, { glassBlur: 64 }, { skin: 'a'.repeat(32) }, { news: 'skins' },
 ])('takes %j, the last value each way', async (body) => {
   const { mk, send, state } = setup();
   const a = mk('a@ucsd.edu');
@@ -63,7 +63,7 @@ test.each([
 });
 
 test.each([
-  { skin: 'Winter' }, { skin: '' }, { skin: 'a'.repeat(33) }, { skin: 5 }, { glassFill: 1.5 }, { glassFill: '0.5' },
+  { skin: 'Winter' }, { skin: '' }, { skin: 'a'.repeat(33) }, { skin: 5 }, { news: 'Skins!' }, { news: true }, { glassFill: 1.5 }, { glassFill: '0.5' },
   { glassBlur: -1 }, { glassBlur: 65 }, { other: 1 }, { skin: { a: 1 } }, [], 'winter', null,
 ])('refuses %j', async (body) => {
   const { mk, send, state } = setup();
