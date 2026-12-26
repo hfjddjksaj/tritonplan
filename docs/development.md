@@ -294,10 +294,13 @@ in proportion, so that it takes no larger a share of the calendar (`SCENE` and `
    that time of year in its hand (`ITEMS`). On a holiday it has taken over the job of somebody in the
    scene, written down beat by beat with `script()`: it sets off the fireworks at New Year, carries the
    dragon at Lunar New Year, and hangs a bauble on the tree at Christmas. `clawd.test.ts` fails for a skin that is offered without it.
-3. Its id and name in `calendar.ts`, with its window: fixed days, or a dated anchor for each year.
-   Lunar dates are looked up, never computed, because browsers disagree by a day in some years. The
-   ten planned skins are already there, the unfinished ones without art. A test checks every anchor
-   against its date.
+3. Its line in the table of `calendar.ts`: name, day, and how many days before and after it the skin is
+   up. All 21 planned holidays are there, the unfinished ones without art. `major` ones have all of
+   their days and show with Automatic as an account starts out; the others show with "All Holidays"
+   only, take what the major ones leave them with two days of season in between, and sit a year out
+   when the holiday itself is taken. Lunar dates are looked up in the Hong Kong Observatory's tables,
+   never computed in the browser, because browsers disagree by a day in some years. The tests check
+   every anchor against its date and every year's schedule up to 2035, where the dates end.
 4. The generator's hashes in `art/golden.json`, and the skin in the lists of `golden.test.ts` and
    `index.test.ts`: every drawing is pinned pixel for pixel. A sway of another width or a loop of
    another length needs its rule in `skins.css`; a new way to move also its name in `types.ts` and its
