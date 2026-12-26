@@ -1,17 +1,19 @@
-import { useContext } from 'react';
+import { useContext, useSyncExternalStore } from 'react';
 import { BUG_REPORT_URL } from '../../lib/brand';
 import type { Me } from '../../lib/cloud/api';
 import { isPlainClick, OpenRoute } from '../../lib/gallery/nav';
 import { signOut } from '../../lib/leave';
-import { nav } from '../../lib/nav';
 import { parseRoute, routePath, type GalleryRoute } from '../../lib/gallery/routes';
+import { nav } from '../../lib/nav';
+import { pluralize } from '../../lib/format';
 import { AccountMenuFrame } from '../AccountMenuFrame';
+import { Dialog } from '../Dialog';
 import { Bug, Palette } from '../icons';
 import { MenuRow } from '../MenuRow';
 import { AppearanceDialog } from '../skins/AppearanceDialog';
 import { Upload } from './icons';
 import { SceneryContext } from './Scene';
-import { useSession } from './session';
+import { useClearDesk, useDesk, useSession } from './session';
 
 const UPLOADS: GalleryRoute = { page: 'uploads' };
 
@@ -29,12 +31,18 @@ export function GalleryMenu({ me, flush }: { me: Me; flush: () => Promise<void> 
   const { access, say } = useSession();
   const open = useContext(OpenRoute);
   const { season } = useContext(SceneryContext);
+  const { queue } = useDesk();
+  const clear = useClearDesk();
+  function leave() {
+    clear(); // first: the browser would ask whether to leave with files on their way, and theirs is not for the next one
+    void signOut(flush).then(() => nav.assign(pageForAll()));
+  }
   return (
-    <AccountMenuFrame<'appearance'>
+    <AccountMenuFrame<'appearance' | 'leaving'>
       me={me}
       gallery
       onFlash={(text) => say(text, true)}
-      onSignOut={() => void signOut(flush).then(() => nav.assign(pageForAll()))}
+      onSignOut={(show) => (queue.busy() ? show('leaving') : leave())}
       rows={(choose, show) => (
         <>
           {access && (
@@ -60,7 +68,33 @@ export function GalleryMenu({ me, flush }: { me: Me; flush: () => Promise<void> 
         </>
       )}
     >
-      {(dialog, close) => dialog === 'appearance' && <AppearanceDialog place="gallery" meta={APPEARANCE} season={season} onClose={close} />}
+      {(dialog, close) => (
+        <>
+          {dialog === 'appearance' && <AppearanceDialog place="gallery" meta={APPEARANCE} season={season} onClose={close} />}
+          {dialog === 'leaving' && <LeavingDialog onLeave={leave} onClose={close} />}
+        </>
+      )}
     </AccountMenuFrame>
+  );
+}
+
+/** Signing out stops what has not been uploaded yet, and nobody can go on with it. */
+function LeavingDialog({ onLeave, onClose }: { onLeave: () => void; onClose: () => void }) {
+  const { queue } = useDesk();
+  const n = useSyncExternalStore(queue.subscribe, queue.items).filter((item) => item.state !== 'stopped' || item.again).length;
+  return (
+    <Dialog
+      label="Sign out now?"
+      title="Sign out now?"
+      meta={n
+        ? `${n} ${pluralize(n, 'file')} ${pluralize(n, "isn't", "aren't")} uploaded yet. If you sign out, ${pluralize(n, 'it', 'they')} won't be added.`
+        : 'Everything is uploaded now.'}
+      onClose={onClose}
+    >
+      <div className="mappop__actions">
+        <button type="button" className="btn btn--primary" onClick={onLeave}>Sign out</button>
+        <button type="button" className="btn" onClick={onClose}>{n ? 'Keep uploading' : 'Stay signed in'}</button>
+      </div>
+    </Dialog>
   );
 }

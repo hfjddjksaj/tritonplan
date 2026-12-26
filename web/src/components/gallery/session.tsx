@@ -1,14 +1,18 @@
 /**
  * Who is at the gallery and what they may do. Pages ask `useSession`. `useAccount`, below it, is for GalleryApp: it
- * reads the account when the page opens, and again when something says that it may have changed.
+ * reads the account when the page opens, and again when something says that it may have changed. At the end, what somebody
+ * adds to the gallery and is not done with: `useDesk`.
  */
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import type { UserPrefs } from '@triton/shared';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import type { GalleryKind, UserPrefs } from '@triton/shared';
 import { fetchMe, NO_ANSWER, type Account, type Me } from '../../lib/cloud/api';
 import { fetchPrefs } from '../../lib/cloud/get';
 import { accountLook, guestLook, type Look } from '../../lib/cloud/look';
 import { ask, forgetAccount, renew, type Failed } from '../../lib/gallery/answers';
+import { createOwnUploads, type OwnUploads } from '../../lib/gallery/own-uploads';
+import { BLANK, sameDraft, type PlacementDraft } from '../../lib/gallery/placement';
 import { forgetTab } from '../../lib/gallery/tab';
+import { createUploadQueue, type UploadQueue } from '../../lib/gallery/upload-queue';
 import { nav } from '../../lib/nav';
 
 interface Rights {
@@ -93,7 +97,8 @@ async function whoIsThis(look: boolean, last: string | null): Promise<Found | Fa
 /** A check of the account that has been asked for. */
 interface Check { look: boolean; address?: string; done: Promise<boolean> }
 
-export function useAccount(onClosed: (account: Account) => void) {
+/** `onOver`: what has been begun here cannot be gone on with, and the page is about to be left for that. */
+export function useAccount(onClosed: (account: Account) => void, onOver: () => void) {
   const [visit, setVisit] = useState<Visit>({ kind: 'loading' });
   // What comes back from the server meets the visit as it is then, not as it was when it was asked.
   const now = useRef(visit);
@@ -147,13 +152,18 @@ export function useAccount(onClosed: (account: Account) => void) {
       }
       const { account: { me, gallery }, rights } = found;
       if (!gallery) {
-        if (was.kind === 'open') nav.assign('/');
-        else closed.current(found.account);
+        if (was.kind === 'open') {
+          onOver();
+          nav.assign('/');
+        } else {
+          closed.current(found.account);
+        }
         return false;
       }
       // What the pages hold, half-filled forms included, is somebody else's, even if their session had ended before.
       if (isAnother(me, last.current)) {
         if (was.kind === 'open') was.look.prefs.dispose();
+        onOver();
         show({ kind: 'loading' });
         forgetTab();
         if (mine.address && mine.address !== window.location.pathname + window.location.search) nav.assign(mine.address);
@@ -178,7 +188,7 @@ export function useAccount(onClosed: (account: Account) => void) {
       return true;
     });
     return mine.done;
-  }, [inTurn, show, showRights]);
+  }, [inTurn, onOver, show, showRights]);
 
   const refresh = useCallback(async () => {
     const over = await inTurn(async () => {
@@ -224,4 +234,84 @@ export function useAccount(onClosed: (account: Account) => void) {
   }, [check]);
 
   return { visit, refresh, expired, settled, signedIn, retry };
+}
+
+/** What is filled in on the upload page. A syllabus and slides each keep their own files. */
+export interface UploadForm {
+  kind: GalleryKind;
+  placement: PlacementDraft;
+  syllabus: File | null;
+  slides: { file: File; title: string }[];
+}
+
+/** What outlives a change of page: the files on their way, what became of the others, and the form. */
+export interface Desk {
+  queue: UploadQueue;
+  own: OwnUploads;
+  form: UploadForm;
+  /** `sent`: with what stands in it now something was just uploaded, so nothing of that is new. */
+  setForm: (form: UploadForm, sent?: boolean) => void;
+  /** A file is chosen, or something was filled in since the last upload. */
+  halfDone: boolean;
+}
+
+const NO_FORM: UploadForm = { kind: 'syllabus', placement: BLANK, syllabus: null, slides: [] };
+
+/** For GalleryApp, which has one for as long as the page is open. */
+export function createDesk() {
+  const own = createOwnUploads();
+  const queue = createUploadQueue({ onTaken: () => void own.refresh() });
+  const listeners = new Set<() => void>();
+  /** `old`: a placement that is not theirs to lose. */
+  let now = { form: NO_FORM, old: BLANK };
+  const set = (form: UploadForm, old: PlacementDraft) => {
+    now = { form, old };
+    for (const fn of [...listeners]) fn();
+  };
+  return {
+    queue,
+    own,
+    now: () => now,
+    subscribe(fn: () => void) {
+      listeners.add(fn);
+      return () => { listeners.delete(fn); };
+    },
+    setForm: (form: UploadForm, sent = false) => set(form, sent ? form.placement : now.old),
+    /** From the address of the page. What is there already stays. */
+    fill(course: string) {
+      const { form, old } = now;
+      if (!form.placement.course.trim()) set({ ...form, placement: { ...form.placement, course } }, { ...old, course });
+    },
+    /** Stops and forgets everything, for good: before the page is left with the account. */
+    clear() {
+      queue.close();
+      own.close();
+      set(NO_FORM, BLANK);
+    },
+  };
+}
+
+export const DeskContext = createContext<ReturnType<typeof createDesk> | null>(null);
+
+function useWholeDesk() {
+  const desk = useContext(DeskContext);
+  if (!desk) throw new Error('useDesk: not inside the gallery');
+  return desk;
+}
+
+export function useDesk(): Desk {
+  const { queue, own, setForm, subscribe, now } = useWholeDesk();
+  const { form, old } = useSyncExternalStore(subscribe, now);
+  return { queue, own, form, setForm, halfDone: form.syllabus !== null || form.slides.length > 0 || !sameDraft(form.placement, old) };
+}
+
+/** For whoever leaves the page with the account. */
+export const useClearDesk = () => useWholeDesk().clear;
+
+/** How many of one's own files wait for an answer: from the list of them, once that is known. */
+export function useQuestions(): number {
+  const { access, questions } = useSession();
+  const { own } = useWholeDesk();
+  const rows = useSyncExternalStore(own.subscribe, own.rows);
+  return access && rows ? rows.filter((r) => r.status === 'question').length : questions;
 }

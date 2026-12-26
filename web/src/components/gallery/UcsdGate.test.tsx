@@ -120,7 +120,7 @@ async function visit(path: string, me: Me | null, access = false) {
   await load();
 }
 const address = () => window.location.pathname + window.location.search;
-const heading = () => container.querySelector('main h1')?.textContent;
+const heading = () => container.querySelector('h1')?.textContent;
 const dialog = () => {
   const all = [...document.body.querySelectorAll<HTMLElement>('[role="dialog"]')];
   expect(all.length).toBeLessThan(2);
@@ -270,7 +270,7 @@ describe('a click by somebody who may not open files', () => {
       await click('Upload');
       srv.access = true;
       await comes();
-      expect([address(), heading(), dialog()]).toEqual(['/gallery/upload?course=MATH-20D', 'Upload', null]);
+      expect([address(), heading(), dialog()]).toEqual(['/gallery/upload?course=MATH-20D', 'Upload a syllabus or slides', null]);
       await travel(-1);
       expect(address()).toBe(FALL);
     });
@@ -447,7 +447,7 @@ describe('coming back from Google', () => {
 
   it('to the upload: open, or the check over the front page', async () => {
     await visit('/gallery/upload?course=MATH-20D&ucsd=ok', ANA, true);
-    expect([address(), heading(), dialog()]).toEqual(['/gallery/upload?course=MATH-20D', 'Upload', null]);
+    expect([address(), heading(), dialog()]).toEqual(['/gallery/upload?course=MATH-20D', 'Upload a syllabus or slides', null]);
     await visit('/gallery/upload?course=MATH-20D', SAM);
     await press();
     await visit('/gallery/upload?course=MATH-20D&ucsd=failed', SAM);
@@ -596,7 +596,7 @@ describe('a session that ends under an open page', () => {
 
   it('leaves the page as it is, under the check; signed in again one goes on', async () => {
     const page = container.querySelector('main h1');
-    expect(page!.textContent).toBe('Upload');
+    expect(page!.textContent).toBe('Upload a syllabus or slides');
     await act(() => session.expired());
     expect(says()).toEqual([GATE, ADDING, BUTTON, "You'll come straight back to the upload page.", SIGN_IN]);
     expect(container.querySelector('main h1')).toBe(page);

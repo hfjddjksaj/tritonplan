@@ -26,13 +26,15 @@ import { GalleryTopbar } from './GalleryTopbar';
 import { Home } from './Home';
 import { ReportDialog, type Reported } from './ReportDialog';
 import { Scene, SceneryContext } from './Scene';
-import { SessionContext, useAccount, type Session, type Visit } from './session';
+import { createDesk, DeskContext, SessionContext, useAccount, type Session, type Visit } from './session';
 import { UcsdGate, type NotPassed, type Wanted } from './UcsdGate';
+import { UploadPage } from './UploadPage';
 import '../../styles/gallery.css';
 
 /** `onClosed`: there is no gallery. Told once, with the account that was read to find out, before anything has shown. */
 export default function GalleryApp({ onClosed }: { onClosed: (account: Account) => void }): JSX.Element {
-  const { visit, retry, ...account } = useAccount(onClosed);
+  const [desk] = useState(createDesk);
+  const { visit, retry, ...account } = useAccount(onClosed, desk.clear);
   // Read before anything is on screen, so that no page is shown at an address with it, nor any link made of one.
   const returned = useRef<Returned | null>(null);
   useEffect(() => { returned.current ??= takeReturned(); }, []);
@@ -48,7 +50,11 @@ export default function GalleryApp({ onClosed }: { onClosed: (account: Account) 
         </AuthCard>
       );
     case 'open':
-      return <Gallery visit={visit} returned={returned.current!} {...account} />;
+      return (
+        <DeskContext.Provider value={desk}>
+          <Gallery visit={visit} returned={returned.current!} fill={desk.fill} {...account} />
+        </DeskContext.Provider>
+      );
   }
 }
 
@@ -73,6 +79,7 @@ function cameBack(on: GalleryRoute, { open, ucsd }: Returned): Asked | null {
 function Gallery({
   visit: { me, rights, look },
   returned,
+  fill,
   refresh,
   expired,
   settled,
@@ -80,6 +87,8 @@ function Gallery({
 }: {
   visit: Extract<Visit, { kind: 'open' }>;
   returned: Returned;
+  /** Puts the course of an address into the upload form. */
+  fill: (course: string) => void;
 } & Omit<ReturnType<typeof useAccount>, 'visit' | 'retry'>) {
   const at = useRoute();
   const address = routePath(at);
@@ -134,6 +143,10 @@ function Gallery({
   useEffect(() => {
     if (me && !owner && at.page === 'review') go(HOME, 'replace');
   }, [me, owner, at]);
+
+  useEffect(() => {
+    if (route.page === 'upload' && route.course) fill(route.course);
+  }, [route, fill]);
 
   /** `over`: the step of the history it was begun on, with which it goes. A file that is replaced meanwhile takes nothing from it. */
   const [report, setReport] = useState<{ file: Reported; course: string | null; over: string } | null>(null);
@@ -201,6 +214,8 @@ function Gallery({
                     onPlace={setFiled}
                     onReport={(file) => setReport({ file, course: null, over: stepNow() })}
                   />
+                ) : route.page === 'upload' || route.page === 'uploads' ? (
+                  <UploadPage at={route.page} phone={isMobile} />
                 ) : list !== 'page' && <main className="gal-main"><Page route={route} phone={isMobile} /></main>}
               </div>
               <Toast key={toast.n} text={toast.text} ticked={toast.ticked} onDone={() => setToast((t) => ({ ...t, text: null }))} />

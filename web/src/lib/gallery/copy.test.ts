@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { failedText, pageTitle, tooManyPages } from './copy';
+import { failedText, fileSize, pageTitle, thanksLine, tooManyPages, uploadLine } from './copy';
 import type { Failed } from './answers';
 
 const failed = (status: number, error = 'error', retryAfter?: number): Failed => ({ ok: false, status, error, retryAfter });
@@ -42,4 +42,66 @@ describe('pageTitle', () => {
   ] as const)('%o', (route, title) => {
     expect(pageTitle(route)).toBe(title);
   });
+});
+
+describe('uploadLine', () => {
+  const TRY_AGAIN = 'Something went wrong. Please try again.';
+  it.each([
+    ['working', "We're getting it ready"],
+    ['question', 'We have a question about this one'],
+    ['review', "We're taking a closer look at this one"],
+    ['done', 'In the gallery'],
+    ['removed', 'No longer in the gallery'],
+    ['failed', TRY_AGAIN],
+    ['refused', 'Not added.'],
+  ] as const)('%s', (status, line) => {
+    expect(uploadLine({ status, format: 'pdf' })).toBe(line);
+  });
+
+  it.each([
+    ['locked', 'This file needs a password. Upload a copy without one.'],
+    ['broken', "We couldn't open this file. Check that it opens on your computer, then upload it again."],
+    ['too_many_pages', 'This file has more than 400 pages. Upload it in parts.'],
+    ['another one', TRY_AGAIN],
+    ['toString', TRY_AGAIN],
+  ])('failed, %s', (reason, line) => {
+    expect(uploadLine({ status: 'failed', reason, format: 'pptx' })).toBe(line);
+  });
+
+  it.each(['too_heavy', 'too_slow'])('failed, %s: what helps depends on what it was', (reason) => {
+    const said = (format: Parameters<typeof uploadLine>[0]['format']) => uploadLine({ status: 'failed', reason, format });
+    expect(said('ppt')).toBe('This file was too big to convert. Save it as PPTX or PDF and try again.');
+    expect(said('doc')).toBe('This file was too big to convert. Save it as DOCX or PDF and try again.');
+    for (const format of ['pptx', 'docx'] as const) expect(said(format)).toBe('This file was too big to convert. Save it as a PDF and try again.');
+    expect(said('pdf')).toBe('This file was too big to convert. Upload it in parts.');
+  });
+
+  it.each([
+    ['exam', "Not added. Exams, quizzes, homework and answers can't go in the gallery."],
+    ['personal', "Not added. It shows students' personal information."],
+    ['unrelated', "Not added. It doesn't look like a syllabus or slides."],
+    ['explicit', "Not added. It has images that can't go in the gallery."],
+    ['taken_down', "Not added. This document was taken down and can't be added again."],
+    ['another one', 'Not added.'],
+    ['toString', 'Not added.'],
+  ])('refused, %s', (reason, line) => {
+    expect(uploadLine({ status: 'refused', reason, format: 'pdf' })).toBe(line);
+  });
+
+  it('what a newer server says and this page does not know reads like the plainest', () => {
+    expect(uploadLine({ status: 'resting' as 'working', format: 'pdf' })).toBe("We're getting it ready");
+    expect(uploadLine({ status: 'failed', reason: 'too_heavy', format: 'key' as 'pdf' })).toBe('This file was too big to convert. Upload it in parts.');
+  });
+});
+
+it('thanksLine', () => {
+  expect(thanksLine({ course: 'MATH 20D', quarter: 'WI27', kind: 'syllabus' })).toBe('Thanks! The MATH 20D syllabus for Winter 2027 is in the gallery.');
+  expect(thanksLine({ course: 'MATH 20D', quarter: 'WI27', kind: 'slides' })).toBe('Thanks! The MATH 20D slides for Winter 2027 are in the gallery.');
+});
+
+it.each([
+  [1, '1 KB'], [1_400, '1 KB'], [340_000, '340 KB'], [999_499, '999 KB'], [999_500, '1 MB'], [6_200_000, '6.2 MB'], [6_049_999, '6 MB'],
+  [99_900_000, '99.9 MB'], [99_960_000, '100 MB'], [123_400_000, '123 MB'], [500_000_000, '500 MB'],
+])('a file of %d bytes is %s', (bytes, size) => {
+  expect(fileSize(bytes)).toBe(size);
 });

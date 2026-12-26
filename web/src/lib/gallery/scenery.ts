@@ -20,8 +20,9 @@ export function sceneryOf(route: GalleryRoute, said: string | null | undefined, 
     case 'home':
       return phone ? 'strip' : { quarter: null };
     case 'upload':
-    case 'uploads':
       return { quarter: null };
+    case 'uploads':
+      return phone ? null : { quarter: null }; // a list alone, on a page of its own
     case 'course':
       return { quarter: said === null ? null : route.quarter ?? said };
     case 'file':

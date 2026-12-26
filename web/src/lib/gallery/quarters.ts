@@ -43,3 +43,10 @@ export function uploadYears(now: Date): YearTable {
   const all = Array.from({ length: 100 }, (_, year) => COLUMNS.map((c) => c + String(year).padStart(2, '0'))).flat();
   return schoolYears(all.filter((code) => isUploadQuarter(code, now)));
 }
+
+/** Which quarter it is about now, as far as the month tells. */
+export function quarterOn(day: Date): string {
+  const month = day.getMonth();
+  const column = month < 3 ? 'WI' : month < 6 ? 'SP' : month < 7 ? 'S1' : month < 8 ? 'S2' : 'FA';
+  return column + String(day.getFullYear()).slice(2);
+}

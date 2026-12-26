@@ -38,9 +38,11 @@ function show(grid: HTMLElement, el: HTMLElement): void {
  * Quarters to choose from: a row for every school year, each quarter in the place of its season. It is as high as whoever
  * shows it lets it be, and scrolls. It takes the focus when it opens; inside, the arrow keys lead from quarter to quarter.
  */
-export function YearGrid({ table, current, onPick, cell, href }: {
+export function YearGrid({ table, current, start = null, onPick, cell, href }: {
   table: YearTable;
   current: string | null;
+  /** Where one begins while there is no current one. Without it, at the newest. */
+  start?: string | null;
   onPick: (code: string) => void;
   /** What stands in the place of a quarter. The place of one that is not there has the name of its season. */
   cell: (code: string) => ReactNode;
@@ -51,7 +53,7 @@ export function YearGrid({ table, current, onPick, cell, href }: {
   const [last, setLast] = useState(current); // the one that has, or had, the focus
   const held = useRef<Element | null>(null); // its place, while it has it
   const codes = table.years.flatMap((y) => y.cells).filter((c) => c !== null);
-  const stop = [last, current].find((c) => c !== null && codes.includes(c)) ?? codes[0];
+  const stop = [last, current, start].find((c) => c !== null && codes.includes(c)) ?? codes[0];
 
   const enter = () => {
     const el = grid.current!.querySelector<HTMLElement>('[tabindex="0"]');

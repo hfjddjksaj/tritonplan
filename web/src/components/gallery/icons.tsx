@@ -37,3 +37,8 @@ export const Dots = (p: P) => (
     <path d="M5 12h.01M12 12h.01M19 12h.01" />
   </svg>
 );
+export const Minus = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M5 12h14" />
+  </svg>
+);

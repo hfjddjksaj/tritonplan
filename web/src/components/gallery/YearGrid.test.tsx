@@ -57,7 +57,7 @@ describe('the grid of quarters', () => {
     expect(onPick.mock.calls).toEqual([['SP26']]);
   });
 
-  it('begins at the current quarter, the only one Tab stops at; without one, at the newest', () => {
+  it('begins at the current quarter, the only one Tab stops at; without one, where it is told to, or at the newest', () => {
     render();
     expect(focused()).toBe('Winter 2027');
     expect(cells().filter((c) => c.tabIndex === 0).map((c) => c.getAttribute('aria-label'))).toEqual(['Winter 2027']);
@@ -67,6 +67,12 @@ describe('the grid of quarters', () => {
     render({ current: null });
     expect(focused()).toBe('Fall 2026');
     expect(container.querySelector('[aria-current]')).toBeNull();
+    for (const [start, first] of [['SP26', 'Spring 2026'], ['FA99', 'Fall 2026']]) {
+      act(() => root.render(null));
+      render({ current: null, start });
+      expect(focused()).toBe(first);
+      expect(container.querySelector('[aria-current]')).toBeNull();
+    }
   });
 
   it('a quarter that goes while it has the focus gives it to the current one; one that has not changes nothing', () => {

@@ -1,9 +1,10 @@
 /** What several of the gallery's pages say. */
-import { quarterLabel } from '@triton/shared';
+import { quarterLabel, type UploadStatus } from '@triton/shared';
 import { failureText, inMinutes } from '../../components/auth/copy';
 import { pluralize } from '../format';
 import type { Failed } from './answers';
 import type { ListedFile, Place } from './listing';
+import type { OwnUpload } from './own-uploads';
 import type { GalleryRoute } from './routes';
 
 /** Why there is no answer, for whoever has nothing more exact to say about it. */
@@ -58,3 +59,54 @@ export const SIGNED_OUT_UPLOAD = "You're signed out. Sign in from another tab, t
 export const DAILY_LIMIT = "That's as much as one account can add in a day. Try again tomorrow.";
 export const GALLERY_FULL = "The gallery can't take more files right now. Try again later.";
 export const UPLOADS_OFF = 'Uploading is turned off for this account.';
+
+/** Under a field of the form. */
+export const NO_COURSE = 'Enter a course code, like MATH 20D.';
+export const NO_QUARTER = 'Choose a quarter.';
+export const NO_NAME = "Enter the instructor's first and last name.";
+export const TOO_MANY_NAMES = 'Up to 4 instructors.';
+export const NO_FILE = 'Choose a file.';
+export const NO_TITLE = 'Give each file a title, like Lecture 3.';
+export const TITLE_TOO_LONG = 'Titles can be up to 80 characters.';
+
+/** '6.2 MB', counted as the limit of 500 MB is. */
+export function fileSize(bytes: number): string {
+  if (bytes < 999_500) return `${Math.max(1, Math.round(bytes / 1000))} KB`;
+  const mb = bytes / 1e6;
+  return `${mb < 99.95 ? Number(mb.toFixed(1)) : Math.round(mb)} MB`;
+}
+
+/** What has become of a file, where that is all there is to say. A newer server may know more of them than this page. */
+const LINES = new Map<UploadStatus, string>([
+  ['question', 'We have a question about this one'],
+  ['review', "We're taking a closer look at this one"],
+  ['done', 'In the gallery'],
+  ['removed', 'No longer in the gallery'],
+]);
+const FAILURES = new Map([
+  ['locked', 'This file needs a password. Upload a copy without one.'],
+  ['broken', "We couldn't open this file. Check that it opens on your computer, then upload it again."],
+  ['too_many_pages', 'This file has more than 400 pages. Upload it in parts.'],
+]);
+const REFUSALS = new Map([
+  ['exam', " Exams, quizzes, homework and answers can't go in the gallery."],
+  ['personal', " It shows students' personal information."],
+  ['unrelated', " It doesn't look like a syllabus or slides."],
+  ['explicit', " It has images that can't go in the gallery."],
+  ['taken_down', " This document was taken down and can't be added again."],
+]);
+/** What an old format is saved as, so that less work is left to the server. A PDF needs none. */
+const LIGHTER: Partial<Record<OwnUpload['format'], string>> = {
+  ppt: 'Save it as PPTX or PDF', doc: 'Save it as DOCX or PDF', pptx: 'Save it as a PDF', docx: 'Save it as a PDF',
+};
+
+export function uploadLine({ status, reason = '', format }: Pick<OwnUpload, 'status' | 'reason' | 'format'>): string {
+  if (status === 'refused') return `Not added.${REFUSALS.get(reason) ?? ''}`;
+  if (status !== 'failed') return LINES.get(status) ?? "We're getting it ready";
+  if (reason !== 'too_heavy' && reason !== 'too_slow') return FAILURES.get(reason) ?? 'Something went wrong. Please try again.';
+  const lighter = LIGHTER[format];
+  return `This file was too big to convert. ${lighter ? `${lighter} and try again` : 'Upload it in parts'}.`;
+}
+
+export const thanksLine = ({ course, quarter, kind }: Pick<OwnUpload, 'course' | 'quarter' | 'kind'>): string =>
+  `Thanks! The ${course} ${kind} for ${quarterLabel(quarter)} ${kind === 'slides' ? 'are' : 'is'} in the gallery.`;

@@ -5,7 +5,7 @@ import { saveBeforeLeaving } from '../../lib/leave';
 import { BrandSwitch } from '../BrandSwitch';
 import { GalleryMenu } from './GalleryMenu';
 import { Upload } from './icons';
-import { useSession } from './session';
+import { useQuestions, useSession } from './session';
 
 /** The planner's bar with what the gallery needs in it: Review for its owner, Upload, and whose account this is. */
 export function GalleryTopbar({
@@ -22,7 +22,8 @@ export function GalleryTopbar({
   flush: () => Promise<void>;
   onSignIn: () => void;
 }) {
-  const { me, owner, questions, waiting } = useSession();
+  const { me, owner, waiting } = useSession();
+  const questions = useQuestions();
   // Gold is for what one may want to do next, which is no longer that where one has come to do something.
   const reading = route.page === 'home' || route.page === 'course' || route.page === 'file';
   return (

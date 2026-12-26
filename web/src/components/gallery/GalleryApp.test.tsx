@@ -810,7 +810,7 @@ describe('the scenery', () => {
     // the address | on a desktop | on a phone
     ['/gallery', [['christmas'], undefined], [[], 'christmas']],
     ['/gallery/upload', [['christmas'], undefined], [['christmas'], undefined]],
-    ['/gallery/uploads', [['christmas'], undefined], [['christmas'], undefined]],
+    ['/gallery/uploads', [['christmas'], undefined], [[], undefined]],
     ['/gallery/MATH-20D/SP26', [['spring'], undefined], [['spring'], undefined]],
     [`/gallery/f/${ID}`, [['winter'], undefined], [[], undefined]],
     ['/gallery/review', [[], undefined], [[], undefined]],
@@ -878,13 +878,13 @@ describe('the pages', () => {
   it.each([
     ['/gallery', 'See a course before you pick it', 'Syllabus Gallery · TritonPlan'],
     ['/gallery/MATH-20D/FA26', 'MATH 20D Fall 2026', 'MATH 20D Fall 2026 · Syllabus Gallery'],
-    ['/gallery/upload', 'Upload', 'Upload · Syllabus Gallery'],
+    ['/gallery/upload', 'Upload a syllabus or slides', 'Upload · Syllabus Gallery'],
     ['/gallery/uploads', 'Your uploads', 'Your uploads · Syllabus Gallery'],
     ['/gallery/review', 'Review', 'Review · Syllabus Gallery'],
   ])('%s has a heading and a name in the tab', async (path, heading, title) => {
     srv.access.owner = true;
     await mountAs(SAM, path);
-    expect([...container.querySelectorAll('main h1')].map((h) => h.textContent)).toEqual([heading]);
+    expect([...container.querySelectorAll('h1')].map((h) => h.textContent)).toEqual([heading]);
     expect(document.title).toBe(title);
     expect(document.activeElement).toBe(document.body);
   });
@@ -894,7 +894,7 @@ describe('the pages', () => {
     named('Upload')!.focus();
     await click('Upload');
     expect(document.activeElement).toBe(container.querySelector('h1'));
-    expect(document.activeElement!.textContent).toBe('Upload');
+    expect(document.activeElement!.textContent).toBe('Upload a syllabus or slides');
   });
 });
 
@@ -930,7 +930,7 @@ describe('the list of courses', () => {
   it.each(['/gallery/upload', '/gallery/uploads', '/gallery/review'])('is not at %s, nor asked for there', async (path) => {
     srv.access.owner = true;
     await mountAs(SAM, path);
-    expect(el('.gal-rail')).toBeNull();
+    expect(el('[aria-label="Courses"]')).toBeNull();
     expect(asked('/api/gallery/courses')).toBe(0);
   });
 

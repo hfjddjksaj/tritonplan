@@ -463,6 +463,406 @@
   text-underline-offset: 3px;
 }
 
+/* ------------------------------------------------ adding files: the form, on a sheet over the scenery */
+.gal-sheet {
+  width: 692px;
+  max-width: 100%;
+  margin: 0 auto;
+  padding: 30px 36px 34px;
+  background: var(--surface);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-lg);
+}
+.gal-form,
+.gal-form__fields,
+.gal-files {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.gal-form {
+  margin-top: 20px;
+}
+.gal-form__kind {
+  align-self: flex-start;
+}
+.gal-form__pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.gal-form .field__input,
+.gal-form .msel,
+.gal-who__box {
+  font-size: 13.5px;
+  background: var(--surface);
+}
+.gal-form .field__input,
+.gal-form .msel {
+  height: 36px;
+}
+.gal-form__go {
+  align-self: flex-start;
+  height: 38px;
+  padding: 0 18px;
+}
+.gal-form__go[aria-busy] {
+  opacity: 0.6;
+}
+
+/* The quarters: names to press, five beside a year. */
+.gal-quarters {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+.gal-quarters .gal-years {
+  max-height: 306px;
+  padding: 10px 12px;
+}
+.gal-quarters .gal-years__row {
+  grid-template-columns: 54px repeat(var(--n), minmax(0, 1fr));
+  gap: 0 4px;
+}
+.gal-quarters .gal-years__row + .gal-years__row {
+  margin-top: 4px;
+}
+.gal-quarters .gal-years__year {
+  font-size: 12.5px;
+}
+.gal-quarters :is(.gal-years__cell, .gal-years__none) {
+  justify-content: center;
+  height: 32px;
+  border-radius: var(--r-sm);
+}
+.gal-quarters .gal-years__cell:hover {
+  background: var(--surface-2);
+}
+.gal-quarters .gal-years__cell[aria-current] {
+  background: var(--gold-soft);
+  box-shadow: inset 0 0 0 1px var(--gold-line);
+}
+.gal-quarters .gal-years__cell:focus-visible {
+  outline-offset: -2px;
+}
+
+/* Who taught it: the names that are down, and the box for one more. */
+.gal-who {
+  scroll-margin-top: 12px;
+}
+.gal-who__box {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 8px;
+  min-height: 36px;
+  padding: 4px 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  cursor: text;
+}
+.gal-who__box:hover {
+  border-color: var(--text-faint);
+}
+.gal-who__box:focus-within {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 3px var(--gold-soft);
+}
+.gal-who__box input {
+  flex: 1;
+  min-width: 130px;
+  height: 26px;
+  padding: 0 4px;
+  border: none;
+  background: transparent;
+  font: inherit;
+  color: var(--ink);
+}
+.gal-who__box input:focus {
+  outline: none; /* the box around it shows it */
+}
+.gal-who__one {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 25px;
+  max-width: 100%;
+  padding: 0 4px 0 9px;
+  font-size: 12.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+}
+.gal-who__one button,
+.gal-x {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+}
+.gal-who__one button:hover,
+.gal-x:hover {
+  color: var(--ink);
+  background: var(--line);
+}
+.gal-x {
+  width: 32px;
+  height: 32px;
+}
+.gal-who__list {
+  right: 0;
+  left: 0;
+  width: auto;
+  max-height: 260px;
+  overflow-y: auto;
+  scroll-margin-bottom: 12px;
+}
+.gal-who__list .menu__row {
+  font-size: 13px;
+  cursor: pointer;
+}
+.gal-who__list .menu__row[aria-selected='true'] {
+  font-weight: 400;
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+.gal-taught {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.gal-taught__name {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 25px;
+  padding: 0 9px 0 7px;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  color: var(--ink-2);
+  background: transparent;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+}
+.gal-taught__name:hover {
+  background: var(--surface-2);
+  border-color: var(--text-faint);
+}
+
+.gal-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 16px;
+  font-size: 13.5px;
+  text-align: center;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1.5px dashed var(--line-strong);
+  border-radius: var(--r-md);
+}
+.gal-drop[data-over] {
+  background: var(--surface-2);
+  border-color: var(--ink);
+}
+/* A file over them is over the field. */
+.gal-drop[data-over] * {
+  pointer-events: none;
+}
+.gal-drop svg {
+  margin-bottom: 3px;
+  color: var(--text-faint);
+}
+.gal-drop__hint {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.gal-files .msg {
+  overflow-wrap: anywhere;
+}
+.gal-picked {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.gal-picked__row {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+}
+.gal-picked__main {
+  flex: 1;
+  min-width: 0;
+}
+.gal-picked__file,
+.gal-picked .field__error {
+  display: block;
+  margin-top: 3px;
+}
+.gal-picked__file {
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+  color: var(--text-muted);
+}
+/* Of a syllabus there is nothing more to say: its name is the line. */
+.gal-picked__file:first-child {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 32px;
+  color: var(--ink);
+}
+.gal-notes {
+  padding: 14px 16px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-2);
+  background: var(--surface-2);
+  border-radius: var(--r-md);
+}
+.gal-notes__title {
+  font-weight: 700;
+  color: var(--ink);
+}
+.gal-notes ul {
+  margin: 6px 0 9px;
+  padding-left: 17px;
+}
+.gal-notes li + li {
+  margin-top: 4px;
+}
+
+/* ------------------------------------------------ one's own uploads */
+.gal-rail .rail__count {
+  color: var(--text-muted);
+}
+.gal-rail .msg {
+  margin: 2px 0 6px;
+}
+.gal-ups:focus {
+  outline: none; /* it only has it once the last button is gone */
+}
+.gal-up {
+  display: flex;
+  gap: 8px;
+  padding: 11px 8px;
+}
+.gal-up + .gal-up {
+  border-top: 1px solid var(--line);
+}
+.gal-up .gal-file__icon {
+  height: 18px;
+}
+.gal-up__main {
+  flex: 1;
+  min-width: 0;
+}
+.gal-up__title {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.gal-up__meta {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.gal-up__status {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+.gal-up__status > svg {
+  flex: none;
+  margin-top: 2px;
+}
+.gal-up__status > .tlink,
+.gal-up__acts {
+  margin-left: auto;
+}
+.gal-up__acts {
+  flex: none;
+  display: flex;
+  gap: 10px;
+}
+.gal-up__status--question {
+  font-weight: 600;
+  color: var(--gold-ink);
+}
+.gal-up__status--done {
+  font-weight: 600;
+  color: var(--ok-ink);
+}
+.gal-up__status--failed,
+.gal-up__status--refused {
+  color: var(--conflict-ink);
+}
+/* Its sentence takes the whole width, and what one can do stands under it. */
+.gal-up__status--stopped {
+  flex-wrap: wrap;
+}
+.gal-up__status--stopped > span:not(.gal-up__acts) {
+  flex: 1;
+}
+.gal-up__status--stopped .gal-up__acts {
+  flex-basis: 100%;
+  padding-left: 19px;
+}
+.gal-up__answer {
+  margin-top: 8px;
+}
+.gal-progress {
+  align-self: center;
+  flex: 1;
+  height: 6px;
+  overflow: hidden;
+  background: var(--line);
+  border-radius: 999px;
+}
+.gal-progress > span {
+  display: block;
+  height: 100%;
+  background: var(--gold);
+  border-radius: 999px;
+}
+/* On a phone: the way there from the form, and a page of its own. */
+.gal-own {
+  min-height: 48px;
+  margin-bottom: 16px;
+  padding: 0 10px 0 13px;
+  background: var(--surface);
+  color: var(--ink);
+  text-decoration: none;
+}
+.gal-own__label {
+  flex: 1;
+  font-size: 14px;
+  font-weight: 700;
+}
+.gal-main--plain {
+  background: var(--surface);
+}
+
 /* ------------------------------------------------ an open file: the course beside it */
 .gal-rail .gal-back {
   margin: 0 0 8px 2px;
@@ -787,6 +1187,137 @@
     width: auto;
     max-width: none;
   }
+  .gal-sheet {
+    padding: 16px 16px 18px;
+  }
+  .gal-form,
+  .gal-form__fields,
+  .gal-files {
+    gap: 16px;
+  }
+  .gal-form {
+    margin-top: 16px;
+  }
+  .gal-form__kind,
+  .gal-form__go {
+    align-self: stretch;
+  }
+  .gal-form__kind .tab {
+    position: relative;
+    flex: 1;
+    justify-content: center;
+    height: 38px;
+    font-size: 14px;
+  }
+  /* Under 16px, iOS zooms the page when a field takes focus. */
+  .gal-form .field__input,
+  .gal-form .msel,
+  .gal-who__box {
+    font-size: 16px;
+  }
+  .gal-form .field__input,
+  .gal-form .msel {
+    height: 44px;
+  }
+  .gal-form__go,
+  .gal-choose {
+    height: 46px;
+    font-size: 14.5px;
+  }
+  /* "Choose a quarter" is longer than any course. */
+  .gal-form__pair {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  }
+  .gal-quarters .gal-years__row {
+    grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+  }
+  .gal-quarters :is(.gal-years__cell, .gal-years__none) {
+    height: 40px;
+  }
+  .gal-who__box {
+    min-height: 44px;
+    padding: 5px 6px;
+  }
+  .gal-who__box input {
+    height: 32px;
+  }
+  .gal-who__one {
+    min-height: 32px;
+    font-size: 14px;
+  }
+  /* A finger has 40px, whatever is drawn. */
+  .gal-form__kind .tab::after,
+  .gal-notes .tlink::after,
+  .gal-who__one button::after,
+  .gal-taught__name::after {
+    content: '';
+    position: absolute;
+    inset: -11px -8px -11px -14px;
+  }
+  .gal-form__kind .tab::after {
+    inset: -4px 0;
+  }
+  .gal-notes .tlink {
+    position: relative;
+  }
+  .gal-notes .tlink::after {
+    inset: -12px 0;
+  }
+  .gal-taught__name::after {
+    inset: -4px -1px;
+  }
+  .gal-who__list .menu__row {
+    min-height: 42px;
+    font-size: 15px;
+  }
+  .gal-taught {
+    font-size: 13px;
+  }
+  .gal-taught__name {
+    min-height: 34px;
+    padding: 0 12px 0 9px;
+    font-size: 13px;
+  }
+  .gal-x {
+    width: 44px;
+    height: 44px;
+  }
+  .gal-picked__file:first-child {
+    font-size: 14.5px;
+    line-height: 44px;
+  }
+  .gal-notes {
+    font-size: 13.5px;
+  }
+  .gal-up {
+    padding: 13px 4px;
+  }
+  .gal-up__title {
+    font-size: 14px;
+  }
+  .gal-up__meta,
+  .gal-up__status {
+    font-size: 13px;
+  }
+  .gal-up__status .tlink {
+    position: relative;
+  }
+  .gal-up__status .tlink::after {
+    content: '';
+    position: absolute;
+    inset: -11px -4px;
+  }
+  .gal-up__answer {
+    height: 40px;
+    padding: 0 18px;
+    font-size: 13.5px;
+  }
+  .gal-ups {
+    margin-top: 6px;
+  }
+  .gal-main > .msg {
+    margin-top: 14px;
+  }
   /* The list is the page: it scrolls with its heading, and the search stops at the top. */
   .gal-rail {
     --gal-fold-top: 62px;
@@ -862,6 +1393,9 @@
     width: auto;
     margin: 0 0 18px;
   }
+  .mappop__actions .btn {
+    height: 40px;
+  }
   .mappop__actions .auth__google {
     height: 46px;
     font-size: 14px;
@@ -872,6 +1406,10 @@
   }
 }
 @media (max-width: 350px) {
+  .gal-form__pair {
+    grid-template-columns: none;
+    gap: 16px;
+  }
   /* "Summer I" and "Summer II" side by side */
   .gal-album .gal-years {
     padding-inline: 10px;

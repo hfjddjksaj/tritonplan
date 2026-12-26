@@ -20,7 +20,7 @@ describe('which page has which scenery', () => {
     // the page, its address, what it says itself | on a desktop | on a phone
     ['the front page', HOME, UNSAID, today, 'strip'],
     ['the upload', UPLOAD, UNSAID, today, today],
-    ['your uploads', UPLOADS, UNSAID, today, today],
+    ['your uploads', UPLOADS, UNSAID, today, null],
     ['a course', course('SP26'), UNSAID, { quarter: 'SP26' }, { quarter: 'SP26' }],
     ['a course whose newest quarter is still being looked up', course(null), UNSAID, unknown, unknown],
     ['a course that turns out to have no files', course(null), null, today, today],

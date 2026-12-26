@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { hexToRgb, hslToHex, rgbToHsl } from '../skins/art/px';
 import { SEASONS } from '../skins/calendar';
-import { schoolYears, seasonName, seasonOfQuarter, uploadYears } from './quarters';
+import { quarterOn, schoolYears, seasonName, seasonOfQuarter, uploadYears } from './quarters';
 
 it('a quarter wears the season it is taught in, both Summer sessions the same one', () => {
   expect(['WI27', 'SP26', 'S126', 'S226', 'FA26'].map(seasonOfQuarter)).toEqual(['winter', 'spring', 'summer', 'summer', 'autumn']);
@@ -62,5 +62,12 @@ describe('quarters by school year', () => {
 
   it('beside its year a quarter goes by its season', () => {
     expect(['FA26', 'WI27', 'SP27', 'S127', 'S227'].map(seasonName)).toEqual(['Fall', 'Winter', 'Spring', 'Summer I', 'Summer II']);
+  });
+
+  it.each([
+    ['2027-01-01', 'WI27'], ['2027-03-31', 'WI27'], ['2027-04-01', 'SP27'], ['2027-06-30', 'SP27'], ['2027-07-01', 'S127'],
+    ['2027-08-10', 'S227'], ['2027-09-15', 'FA27'], ['2026-12-25', 'FA26'],
+  ])('about %s it is %s', (day, code) => {
+    expect(quarterOn(new Date(`${day}T12:00:00`))).toBe(code);
   });
 });

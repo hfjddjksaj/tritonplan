@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { ACCEPT, checkFile, titleFromName } from './file-check';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ACCEPT, checkFile, readTitle, titleFromName } from './file-check';
 
 const NOT_A_DOCUMENT = "This isn't a PDF, PowerPoint or Word file.";
 
@@ -44,4 +44,23 @@ describe('titleFromName', () => {
     expect(titleFromName(`${'a'.repeat(79)}e\u0301.pdf`)).toBe('a'.repeat(79));
     expect(titleFromName(`${'a'.repeat(78)}e\u0301.pdf`)).toBe(`${'a'.repeat(78)}e\u0301`);
   });
+
+  describe('in a browser that cannot tell characters apart (Firefox before 125)', () => {
+    afterEach(() => { vi.unstubAllGlobals(); });
+
+    it('cuts all the same, and leaves no half of one', () => {
+      vi.stubGlobal('Intl', { ...Intl, Segmenter: undefined });
+      expect(titleFromName('lec05.pdf')).toBe('Lecture 5');
+      expect(titleFromName(`${'a'.repeat(200)}.pdf`)).toBe('a'.repeat(80));
+      expect(titleFromName(`${'a'.repeat(79)}\u{1F600}.pdf`)).toBe('a'.repeat(79));
+      expect(titleFromName(`${'a'.repeat(78)}\u{1F600}b.pdf`)).toBe(`${'a'.repeat(78)}\u{1F600}`);
+    });
+  });
+});
+
+it('a title is there to be read, and as long as the server takes', () => {
+  expect(readTitle('  Lecture 3:\tMaps\u0007and  more ')).toEqual({ title: 'Lecture 3: Maps and more' });
+  for (const typed of ['', '  ', '\u200b', '\u0007']) expect(readTitle(typed)).toEqual({ problem: 'Give each file a title, like Lecture 3.' });
+  expect(readTitle('x'.repeat(80))).toEqual({ title: 'x'.repeat(80) });
+  expect(readTitle(`${'x'.repeat(81)}`)).toEqual({ problem: 'Titles can be up to 80 characters.' });
 });
