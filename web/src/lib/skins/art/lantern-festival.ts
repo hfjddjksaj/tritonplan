@@ -63,24 +63,24 @@ function dumpling(p: Px, cx: number, cy: number, rad: number, mood: Mood, pink: 
   }
   if (mood === 'start') p.rect(cx, y + 2, 1, 2, SESAME[1]); else if (mood !== 'asleep') p.set(cx, y + 2, PINK[0]);
 }
-/** What is in the bowl: sweet soup, five of them, a spoon. The middle of the rim is at (cx, y); `up`: how far they are thrown. */
-function filling(p: Px, cx: number, y: number, mood: Mood, up = 0, look = 0): void {
+/** What is in the bowl: sweet soup, five of them, a spoon on the side `m`. The middle of the rim is at (cx, y); `up`: how far they are thrown. */
+function filling(p: Px, cx: number, y: number, mood: Mood, m: number, up = 0, look = 0): void {
   p.ellipse(cx + 0.5, y + 0.5, HALF - 1, 5, APRICOT[3]);
   for (const [dx, dy, wd] of [[-19, 1, 5], [15, 2, 5], [-2, 4, 6]]) p.hline(cx + dx, y + dy, wd, APRICOT[2]);
-  dumpling(p, cx - 13, y - 4 - up, 6.5, mood, false, look);
+  dumpling(p, cx - 13 * m, y - 4 - up, 6.5, mood, false, look);
   for (let i = 0; i <= 22; i++) { // the spoon's handle, from the soup up over the edge
-    const x = cx + 12 + Math.round(i * 0.42), Y = y - i;
+    const x = cx + m * (12 + Math.round(i * 0.42)) - (m < 0 ? 1 : 0), Y = y - i;
     p.hline(x - 1, Y, 4, i % 22 > 17 ? TEAL[4] : RICE[2]).set(x + 2, Y, RICE[0]).set(x - 2, Y, RIM).set(x + 3, Y, RIM);
     if (i === 22) p.hline(x - 1, Y - 1, 4, RIM);
   }
-  dumpling(p, cx + 14, y - 3 - up, 6, mood, true, look);
-  dumpling(p, cx + 1, y - 8 - up, 7, mood, false, look);
-  dumpling(p, cx - 6, y + 1 - up, 7, mood, false, look);
-  dumpling(p, cx + 8, y + 2 - up, 6.5, mood, false, look);
+  dumpling(p, cx + 14 * m, y - 3 - up, 6, mood, true, look);
+  dumpling(p, cx + m, y - 8 - up, 7, mood, false, look);
+  dumpling(p, cx - 6 * m, y + 1 - up, 7, mood, false, look);
+  dumpling(p, cx + 8 * m, y + 2 - up, 6.5, mood, false, look);
 }
 const lipAt = (dx: number) => Math.round(5 * Math.sqrt(Math.max(0, 1 - (dx / (HALF + 0.5)) ** 2)));
-/** All of it, on (cx, top). */
-function bowl(px: Px, cx: number): void {
+/** All of it, on (cx, top), its spoon on the side `m`: the one Yuanxiao is not on. */
+function bowl(px: Px, cx: number, m: number): void {
   // the stand: two steps and a drum of lit paper
   px.rect(cx - HALF, top - 2, HALF * 2 + 1, 3, STONE[2]).hline(cx - HALF, top - 2, HALF * 2 + 1, STONE[3]).hline(cx - HALF, top, HALF * 2 + 1, STONE[1]);
   px.rect(cx - 20, top - 4, 41, 2, TEAL[1]).hline(cx - 20, top - 4, 41, TEAL[3]);
@@ -90,14 +90,14 @@ function bowl(px: Px, cx: number): void {
       ? TEAL[1]
       : y === 0 || y === 8 ? TEAL[2] : far ? APRICOT[2] : Math.abs(k - 3.5) < 3 && y > 1 && y < 7 ? APRICOT[3] : APRICOT[2]);
   }
-  for (const m of [-9, 0, 9]) {
-    px.disc(cx + m + 0.5, top - 8.5, 2.6, RICE[3]).set(cx + m + 1, top - 8, RICE[1]).set(cx + m, top - 7, RICE[1]).set(cx + m, top - 9, m ? PINK[1] : SESAME[1]);
+  for (const k of [-9, 0, 9]) {
+    px.disc(cx + k + 0.5, top - 8.5, 2.6, RICE[3]).set(cx + k + 1, top - 8, RICE[1]).set(cx + k, top - 7, RICE[1]).set(cx + k, top - 9, k ? PINK[1] : SESAME[1]);
   } // on every pane one of them
   px.rect(cx - 21, top - 15, 43, 2, TEAL[2]).hline(cx - 21, top - 15, 43, TEAL[4]);
   px.rect(cx - 9, top - 18, 19, 3, TEAL[1]).hline(cx - 9, top - 17, 19, TEAL[4]);
   // the inside, then the wall of it in front
   px.ellipse(cx + 0.5, LIP + 0.5, HALF + 0.5, 5.6, TEAL[5]);
-  filling(px, cx, LIP, 'asleep');
+  filling(px, cx, LIP, 'asleep', m);
   const deep = 19;
   for (let y = 0; y <= deep; y++) {
     const t = y / deep, hw = Math.round(9 + (HALF - 9) * (1 - t * t) ** 0.62);
@@ -117,9 +117,9 @@ function bowl(px: Px, cx: number): void {
     px.set(cx + x, y, RICE[3]).set(cx + x, y + 1, x > 13 ? RICE[1] : RICE[2]);
     glaze(x, y + 3, TEAL[4]);
   }
-  for (const m of [-14, 0, 14]) for (const [dx, dy] of [
+  for (const k of [-14, 0, 14]) for (const [dx, dy] of [
     [-4, 2], [-3, 1], [-2, 1], [-1, 0], [0, 0], [1, 0], [2, 1], [3, 1], [4, 2], [-3, 3], [-2, 3], [-1, 2], [0, 3], [1, 2], [2, 3], [3, 3],
-  ]) glaze(m + dx, LIP + lipAt(m) + 5 + dy - (Math.abs(m) > 9 ? 0 : 0), TEAL[5]);
+  ]) glaze(k + dx, LIP + lipAt(k) + 5 + dy, TEAL[5]);
   for (let x = -HALF; x <= HALF; x++) {
     const k = Math.abs((((x + 4) % 8) + 8) % 8 - 4), y0 = LIP + deep - 6 + (k > 2 ? (k - 2) * 2 : k > 1 ? 1 : 0);
     glaze(x, y0, TEAL[5]);
@@ -134,16 +134,299 @@ function wakes(dir: number): Px[] {
   return ([null, ['start', 2], ['start', 0], ['awake', 0], ['blink', 0]] as ([Mood, number] | null)[]).map((m) => {
     const p = new Px(WAKE.w, WAKE.h);
     if (!m) return p;
-    filling(p, c, WAKE.up, m[0], m[1], -dir);
+    filling(p, c, WAKE.up, m[0], dir, m[1], -dir);
     for (let x = 0; x < p.w; x++) for (let y = WAKE.up + lipAt(x - c); y < p.h; y++) p.d[y * p.w + x] = null; // behind the lip
     return p;
   });
 }
 
+/* ------------------------------------------------------------- the story */
+// Yuanxiao, a maid of the palace who made the best of these, had not seen her people for years. Dongfang Shuo put it
+// about that the god of fire would burn the city down on the fifteenth, unless every street hung out so many lights that
+// it looked as if it were burning already; everybody came to see them, and there in the crowd were her parents and her
+// sister. They are figures of a tale, and a head taller than the people of the quay.
+type Pal = Record<string, string>;
+const FACE: Pal = { s: '#FBDCC2', S: '#EDBFA0', k: '#2B2F3A', l: '#96604A', c: '#F2A99B', m: '#C4545A' };
+/** H h hair · g gold · A a L the jacket · R r P the skirt · t T the sash · w W undersleeve and hem */
+const SILK: Pal = {
+  ...FACE, H: '#3E4650', h: '#6C7780', g: APRICOT[2], f: '#E5777F', w: RICE[3], W: RICE[1], A: '#F4B26E', a: '#DE9050', L: '#FCD9A8', R: '#EDA0A1',
+  r: '#D27C82', P: '#F9CECA', t: TEAL[3], T: TEAL[2],
+};
+/** The line around them; hair has none, or its loops would close. */
+const SEAMS: Pal = {
+  [SILK.H]: '', [SILK.h]: '', '#FBDCC2': '#C08A6A', '#EDBFA0': '#C08A6A', '#2B2F3A': '', '#96604A': '', '#F2A99B': '#C08A6A', '#C4545A': '',
+  [SILK.A]: '#B5713B', [SILK.a]: '#A9622B', [SILK.L]: '#B5713B', [SILK.R]: '#B5646C', [SILK.r]: '#A85E68', [SILK.P]: '#B5646C', [SILK.f]: '',
+  '#7D6A45': '',
+};
+const seam = (c: string): string => SEAMS[c] ?? line(c);
+const turned = (p: Px, flip: boolean): Px => (flip ? flipped(p) : p);
+
+/** Her head from the front, turned a little to the right: two loops of hair, a flower at the brow. 15 wide. */
+const LOOPS = [
+  '..HHH.....HHH..', '.HHhHH...HHhHH.', '.HH.HH...HH.HH.', '.HH.HHH.HHH.HH.', '..HHgHHHHHgHH..', '...HHHhhHHHH...', '..HHHHHHHHHHH..',
+  '..HHHssfssHHH..', '..HHsssssssHH..', '..HHsskssskss..', '..HHsskssskss..', '..HHscssssscs..', '...HHssmmsss...', '....HHsssss....',
+];
+/** What her face does, from the eighth row down. */
+const LOOKS = {
+  calm: [], shut: ['', '', '..HHsssssssss..', '..HHsllsssllS..'], oh: ['', '..HHsskssskss..', '', '', '..HHscsmmsscs..', '...HHssmmsss...'],
+  laugh: ['', '..HHsssssssss..', '..HHsllsssllS..', '..HHsssssssss..', '..HHscmmmmscs..', '...HHssmmsss...'], low: ['', '', '..HHsssssssss..', '..HHsskssskss..'],
+} satisfies Record<string, string[]>;
+/** From the neck to the hem: a short jacket, a sash high up, a long skirt. */
+const GOWN = [
+  '......sSs......', '....AwwSwwA....', '...AAwwwwwAa...', '...AAAwwwAAa...', '....AAAwAAa....', '....tttttttT...', '....RRRtRRRr...', '....RPRtRPRr...', '...RRPRtTPRRr..', '...RPRRtTRPRr..', '...RPRRtRRPRr..', '..RRPRRRRRPRRr.', '..RPRRRRRRRPRr.', '..WwwwwwwwwwwW.',
+];
+/** A wide sleeve along these points, and the hand at the end of it. */
+function arm(p: Px, pts: [number, number][], pal: Pal, [cloth, shade]: [string, string], hang = 2): void {
+  pts.slice(1)
+    .forEach(([x, y], i) => { const [a, b] = pts[i]; for (let k = hang; k >= 0; k--) p.line(a, b + k, x, y + Math.min(k, i === pts.length - 2 ? hang : 2), k === hang ? shade : cloth); });
+  const [x, y] = pts.at(-1)!, [a] = pts.at(-2)!, d = Math.sign(x - a) || 1;
+  p.vline(x, y - 1, hang + 2, pal.w ?? RICE[3]).rect(d > 0 ? x + 1 : x - 2, y - 1, 2, 2, pal.s);
+}
+/** A long ladle, the middle of its rim at (x, y), its handle by way of (hx, hy); `wide` enough for a yuanxiao with legs. */
+const SPOON = 34, cane = (c: string): string => (c.length > 7 || c === RIM ? '' : BAMBOO.includes(c) || c === '#EBDDB2' ? '#7D6A45' : line(c));
+function ladle(p: Px, x: number, y: number, hx: number, hy: number): void {
+  const x0 = x + (hx > x ? 8 : -8), d = Math.hypot(hx - x0, hy - y) || 1, x1 = x0 + ((hx - x0) / d) * SPOON, y1 = y + ((hy - y) / d) * SPOON;
+  p.line(x0, y, x1, y1, BAMBOO[2]);
+  for (let j = 0; j <= 6; j++) {
+    const w = Math.round(8 * Math.sqrt(1 - (j / 6.6) ** 2));
+    for (let i = -w; i <= w; i++) p.set(x + i, y + j, j === 0 ? BAMBOO[3] : i > w - 3 || j > 4 ? BAMBOO[1] : i < 2 - w ? '#EBDDB2' : BAMBOO[2]);
+  }
+}
+const DECK = 28, LIFTS = 10; // how high she stands beside the bowl; how often three px she lifts what is in the ladle
+/** The ladle when it goes down to the ground: a drawing's size, and the column of the post in it. */
+const SCOOP = { w: 74, h: 74, at: 26 };
+/** All of her with what she holds: 58 by 52, the first column and row of her head at (HX, HY), her feet on row HY + 27. */
+const HX = 16, HY = 18;
+const MAID = ['stir0', 'stir1', 'stir2', 'show', 'blow', 'see', 'wave0', 'wave1', 'oh', 'over', 'reach', 'hold', 'holdOh', 'holdShut', 'holdLaugh', 'hug0', 'hug1', 'give'] as const;
+type Maid = (typeof MAID)[number];
+function maid(k: Maid, sis: Px | null): Px {
+  const p = new Px(58, 52), back = new Px(58, 52), front = new Px(58, 52), J: [string, string] = [SILK.A, SILK.a], X = HX, Y = HY;
+  const away = ['see', 'wave0', 'wave1', 'oh', 'over', 'reach', 'hold', 'holdOh', 'holdShut', 'holdLaugh', 'hug0', 'hug1', 'give'].includes(k), hugs = k === 'hug0' || k === 'hug1';
+  const look: keyof typeof LOOKS = k === 'see' || k === 'show'
+    ? 'calm'
+    : k === 'wave0' || k === 'wave1' || k === 'holdLaugh' || k === 'give'
+      ? 'laugh'
+      : k === 'oh' || k === 'over' || k === 'holdOh' ? 'oh' : k === 'blow' || k === 'holdShut' || hugs ? 'shut' : 'low';
+  const lean = hugs ? -1 : k === 'reach' || k === 'give' ? -1 : 0, drop = hugs || k === 'reach' ? 2 : k === 'give' ? 1 : 0;
+  const tool = (x: number, y: number, hx: number, hy: number, on = false) => {
+    const q = new Px(58, 52);
+    if (on) { q.disc(x + 0.5, y - 2.5, 6.4, RIM); dumpling(q, x, y - 3, 5.5, 'asleep', false); }
+    const own = new Px(58, 52);
+    ladle(own, x, y, hx, hy);
+    lay(q, own.outline(cane), 0, 0);
+    return q;
+  };
+  const [L, R]: [number, number][] = [[X + 3, Y + 16 + drop], [X + 11, Y + 16 + drop]];
+  const stir = { stir0: 0, stir1: 1, stir2: 2 }[k as 'stir0'];
+  if (stir !== undefined) { // the spoon of it is in the soup
+    const t = new Px(58, 52), sx = X + 21 + stir, sy = Y + 19; t.line(sx, sy, sx - 3 - stir * 2, sy - 27, BAMBOO[2]);
+    lay(back, t.outline(cane), 0, 0); const y1 = Y + 15, xAt = (y: number) => sx - ((3 + stir * 2) * (sy - y)) / 27;
+    arm(front, [L, [X + 10, Y + 19], [Math.round(xAt(y1)) - 2, y1 + 1]], SILK, J); arm(front, [R, [X + 14, Y + 13], [Math.round(xAt(Y + 9)) - 2, Y + 9]], SILK, J);
+  } else if (k === 'show' || k === 'blow') {
+    lay(front, tool(X + 26, Y + 6, X + 9, Y + 15, true), 0, 0); arm(front, [L, [X + 3, Y + 20], [X + 5, Y + 19]], SILK, J, 1); arm(front, [R, [X + 12, Y + 19], [X + 13, Y + 14]], SILK, J, 1);
+  } else if (k === 'wave0' || k === 'wave1' || k === 'see' || k === 'oh') { // it stands in the bowl by itself
+    lay(back, new Px(58, 52).line(X + 21, Y + 19, X + 20, Y - 8, BAMBOO[2]).outline(cane), 0, 0);
+    arm(k === 'oh' ? front : back, k === 'oh' ? [R, [X + 12, Y + 19], [X + 9, Y + 14]] : [R, [X + 14, Y + 19], [X + 18, Y + 17]], SILK, J);
+    if (k === 'oh') arm(front, [L, [X + 2, Y + 19], [X + 5, Y + 14]], SILK, J); else if (k === 'see') arm(front, [L, [X + 1, Y + 20], [X + 6, Y + 20]], SILK, J);
+    else arm(front, [L, [X - 1, Y + 14], k === 'wave0' ? [X - 3, Y + 6] : [X - 6, Y + 8]], SILK, J, 3);
+  } else if (k === 'over') {
+    lay(front, tool(X - 7, Y + 5, X + 8, Y + 15), 0, 0);
+    arm(front, [R, [X + 12, Y + 20], [X + 10, Y + 17]], SILK, J, 1);
+    arm(front, [L, [X + 2, Y + 18], [X + 3, Y + 13]], SILK, J, 1);
+  }
+  else if (k === 'reach') { arm(front, [R, [X + 9, Y + 22], [X + 4, Y + 21]], SILK, J); arm(front, [L, [X + 1, Y + 20], [X - 1, Y + 18]], SILK, J); }
+  else if (k.startsWith('hold')) { arm(front, [R, [X + 12, Y + 21], [X + 9, Y + 22]], SILK, J, 1); arm(front, [L, [X + 2, Y + 20], [X + 2, Y + 21]], SILK, J, 1); }
+  else if (k === 'give') { arm(front, [R, [X + 9, Y + 20], [X + 3, Y + 20]], SILK, J); arm(front, [L, [X + 1, Y + 19], [X - 1, Y + 19]], SILK, J); }
+  const own = new Px(58, 52), head = new Px(15, 14).sprite(LOOPS, SILK, 0, 0).sprite(LOOKS[look], SILK, 0, 7);
+  own.sprite(GOWN.slice(0, 5), SILK, X + lean, Y + 13 + drop).sprite(GOWN.slice(5), SILK, X, Y + 18); lay(own, turned(head, away), X + lean + (k === 'hug1' ? -1 : 0), Y + drop);
+  lay(p, back.outline(seam), 0, 0); lay(p, own.outline(seam), 0, 0);
+  if (hugs && sis) lay(p, sis, X - 8 + (k === 'hug1' ? -1 : 0), Y + 28 - 14);
+  if (hugs) arm(front, [R, [X + 8, Y + 24], [X - 2 - (k === 'hug1' ? 1 : 0), Y + 25]], SILK, J, 1);
+  const lines = stir !== undefined || k === 'over' || k === 'show' || k === 'blow' ? new Px(58, 52) : null;
+  if (lines) { lay(lines, front, 0, 0); front.outline((c) => (c.length > 7 ? '' : seam(c))); lay(p, front, 0, 0); } else lay(p, front.outline(seam), 0, 0);
+  return p;
+}
+/** Where she stands: a bamboo frame as high as the bowl's foot, 22 wide, with rungs to climb. `x0` is its left post. */
+function frame(p: Px, x0: number, x1: number): void {
+  const [a, b] = x0 < x1 ? [x0, x1] : [x1, x0];
+  for (const y of [8, 17]) p.hline(a, top - y, b - a + 1, BAMBOO[2]).hline(a, top - y + 1, b - a + 1, BAMBOO[1]);
+  for (const x of [x0, x1]) {
+    const up = x === x0 ? DECK + 4 : DECK;
+    p.vline(x, top - up, up + 1, BAMBOO[2]).vline(x + 1, top - up, up + 1, BAMBOO[1]);
+    for (const y of [4, 13, 22]) p.hline(x, top - y, 2, BAMBOO[0]);
+  }
+  p.hline(a - 2, top - DECK, b - a + 6, BAMBOO[3]).hline(a - 2, top - DECK + 1, b - a + 6, BAMBOO[2]).hline(a - 2, top - DECK + 2, b - a + 6, BAMBOO[1]);
+}
+
+/** Her people. */
+const KIN: Partial<Record<string, string>> = { s: '#F9D3B0', c: '#F2A08E' };
+const father = (r: Dice) => ({
+  ...who(r, [TEAL[3], TEAL[2], RICE[2], '#5B7376', '#4B6265'], { h: BAMBOO[3], H: BAMBOO[1], t: BAMBOO[2], e: '#C9CCD6' }), ...KIN,
+}), mother = (r: Dice) => ({ ...who(r, ['#D9CBA8', '#BBA97E', PINK[0], TEAL[2], TEAL[1]], { a: PINK[1], e: '#6E5A52' }), ...KIN });
+const sister = (r: Dice) => ({ ...who(r, [PINK[1], PINK[0], APRICOT[2], TEAL[3], TEAL[2]], { a: APRICOT[2], e: '#3E4650' }), ...KIN });
+const HULL = ['#3F6C70', '#5B8A8C', '#86B1AF'];
+/** Their boat, `long` px of it, the two of them in it; room for one more on the right. Its keel is on row 25; out on the canal there is water round it. */
+function kin(r: Dice, long: number, out: boolean): Px[] {
+  const pa = father(r), ma = mother(r), half = long / 2 - 0.5, [dark, wood, light] = out ? ['#5C8789', '#7BA6A6', '#A3C6C3'] : HULL;
+  return ([
+    ['smile', 'hip', 'smile', 'down'], ['laugh', 'high', 'laugh', 'wave'], ['laugh', 'up', 'laugh', 'high'], ['laugh', 'hip', 'laugh', 'hold'],
+    ['laugh', 'hip', 'laugh', 'down'],
+  ] as const).map(([f1, a1, f2, a2], i) => {
+    const p = new Px(48, 30), sit = (q: Px, x: number, y: number) => { for (let j = 0; j < 17; j++) for (let k = 0; k < q.w; k++) p.set(x + k, y + j, q.get(k, j)); };
+    const oar = new Px(48, 28).line(6, 1, 3, 22, BAMBOO[2]).outline(line); lay(p, oar, 0, 0);
+    sit(person(pa, {
+      head: 'straw', body: 'robe', face: f1, left: 'fore', right: a1, line,
+    }), 4, 3); sit(person(ma, {
+      head: 'bun', body: 'skirt', face: f2, left: i === 3 ? 'hold' : 'down', right: a2, over: i === 3 ? (q) => cupped(q, 5, 11) : undefined, line,
+    }), long > 40 ? 17 : 14, 3);
+    const h = new Px(48, 28); for (let x = 0; x < long; x++) {
+      const k = Math.abs(x - half) / (half + 0.5), y = 19 - Math.round(4 * k ** 3);
+      h.vline(1 + x, y, 25 - y - (Math.min(x, long - 1 - x) < 2 ? 2 : Math.min(x, long - 1 - x) < 4 ? 1 : 0), wood).set(1 + x, y, light).set(1 + x, y + 1, dark);
+    }
+    lay(p, h.outline(line), 0, 0);
+    if (out) for (const [x, y, w, c] of [
+      [0, 24, 5, 0], [long - 3, 24, 5, 0], [3, 25, long - 4, 0], [6, 26, 9, 1], [18, 26, 15, 1], [2, 27, 12, 2], [21, 27, 17, 2], [9, 29, 18, 2],
+    ] as const) p.hline(x + (i === 1 && y > 25 ? 1 : 0), y, w, ['#8FC1BC', '#A8CFCB', '#C6E1DD'][c]); // the water carries it, and shows it once more
+    return p;
+  });
+}
+/** Her sister, in the boat and out of it: 15 by 15. */
+const SIS = ['calm', 'wave0', 'wave1', 'climb0', 'climb1', 'stand', 'carry', 'away'] as const;
+function girl(r: Dice): Px[] {
+  const pal = sister(r), of = (k: (typeof SIS)[number]): Px => {
+    const p = new Px(15, 15); if (k === 'away') return p;
+    const q = kid(pal, {
+      head: 'buns', body: 'robe', face: k === 'calm' ? 'smile' : k === 'climb0' || k === 'climb1' ? 'up' : 'laugh',
+      left: k === 'wave1' || k === 'climb0' ? 'high' : k === 'carry' ? 'hold' : 'down',
+      right: k === 'wave0' || k === 'wave1' || k === 'climb1' || k === 'stand' ? 'high' : k === 'carry' ? 'hold' : k === 'climb0' ? 'wave' : 'down',
+      over: k === 'carry' ? (o) => cupped(o, 4, 11) : undefined, line,
+    });
+    for (let y = 0; y < (['calm', 'wave0', 'wave1'].includes(k) ? 12 : 15); y++) for (let x = 0; x < q.w; x++) p.set(x + 1, y, q.get(x, y)); // in the boat no more of her shows
+    return p;
+  };
+  return SIS.map(of);
+}
+/** Dongfang Shuo: a Han hat as tall as his face, a thin moustache, always up to something. He looks to the right; 24 by 36, his feet on row 34. */
+const ROBE: Pal = {
+  ...FACE, K: '#5A6A72', L: '#8494A0', H: '#46525A', g: APRICOT[1], G: APRICOT[2], j: TEAL[4], J: TEAL[3], e: TEAL[5], q: TEAL[1], Q: TEAL[0],
+  w: RICE[3], b: '#46525A', M: '#3E4650',
+};
+const HAT = ['.......KK..', '.....KKLKK.', '...KKLKLKK.', '..KLKLKLKK.', '..KLKLKLKK.', '..KLKLKLK..', '..KLKLKLK..', '..GGGGGGGg.'];
+const SHUO = {
+  sly: ['.HHHsssss..', '.HHssMsMMs.', '.HHssksskss', '.HHssssssss', '..HcsMMsMM.', '..sssMsmsM.', '...ssssMs..'],
+  tell: ['.HHHsssss..', '.HHsMMsMMs.', '.HHsslsslss', '.HHssssssss', '..HcsMMMMM.', '..sssMmmsM.', '...ssssMs..'],
+  up: ['.HHHsMsMM..', '.HHssksskss', '.HHssssssss', '..HcsMMsMM.', '..sssMsmsM.', '...ssssMs..', '....sss....'],
+} satisfies Record<string, string[]>;
+const CLOAK = [
+  '......wsw.......', '....jjwwqjj.....', '...jjjjwqjjJ....', '...jejjqjjjJ....', '...jejjqjjJJ....', '....ggGgggg.....', '....jjjqjjJ.....',
+  '....jejqjjJ.....', '...jjejqjjJJ....', '...jjejjqjJJ....', '...jjejjqjjJ....', '..jjjejjqjjJJ...', '..jjjejjjqjJJ...', '..qqqqqqqqqqq...',
+  '....bbb..bbb....',
+];
+type Plot = 'whisper' | 'mutter' | 'glance' | 'hush' | 'pole' | 'wink';
+function schemer(k: Plot): Px {
+  const p = new Px(26, 37), back = new Px(26, 37), front = new Px(26, 37), cloth: [string, string] = [ROBE.J, ROBE.q], X = 4, tips = k === 'whisper' || k === 'mutter';
+  // bamboo slips behind his back: whatever is written there, he has made it up
+  if (k !== 'pole' && k !== 'wink') { back.sprite(['BBbBBbB', 'BBbBBbB', 'aaaaaaa', 'BBbBBbB', 'BBbBBbB', 'aaaaaaa', 'BBbBBbB'], { B: BAMBOO[3], b: BAMBOO[1], a: APRICOT[0] }, 1, 23); }
+  lay(p, back.outline(line), 0, 0);
+  const own = new Px(26, 37).sprite(CLOAK, ROBE, X - 1, 20)
+    .sprite(HAT, ROBE, X + (tips ? 2 : 0), 5)
+    .sprite(SHUO[k === 'pole' ? 'up' : k === 'whisper' || k === 'hush' ? 'tell' : 'sly'], ROBE, X + (tips ? 2 : 0), 13);
+  lay(p, own.outline(seam), 0, 0);
+  if (k === 'pole' || k === 'wink') { arm(front, [[X + 3, 23], [X + 8, 27], [X + 13, 25]], ROBE, cloth); arm(front, [[X + 8, 22], [X + 11, 23], [X + 14, 19]], ROBE, cloth); }
+  else {
+    arm(front, [[X + 2, 23], [X, 26], [X - 1, 27]], ROBE, cloth, 1);
+    arm(front, tips
+      ? [[X + 9, 23], [X + 13, 22], [X + 12, 18]]
+      : k === 'hush' ? [[X + 9, 23], [X + 11, 24], [X + 9, 19]] : [[X + 9, 23], [X + 10, 27], [X + 6, 28]], ROBE, cloth, tips ? 3 : 2);
+  }
+  lay(p, front.outline(seam), 0, 0);
+  return p;
+}
+/** He tells somebody, who can hardly believe it, and looks round to see how far it has got; 36 wide. */
+function rumour(r: Dice, x: number, dur: number, flip: boolean): Part {
+  const one = wear(r), head = pick(r, ['bun', 'bare', 'knit'] as const), told = (face: 'smile' | 'laugh' | 'up', left: 'down' | 'hip' | 'hold') => person(one, {
+    head, body: 'jacket', face, left, right: left === 'hold' ? 'hold' : 'down', line,
+  });
+  const list = ([
+    ['glance', 'smile', 'down', 0], ['whisper', 'smile', 'down', 0], ['mutter', 'smile', 'down', 0], ['whisper', 'laugh', 'hold', 0],
+    ['hush', 'laugh', 'hold', 1], ['glance', 'up', 'hip', 0],
+  ] as const).map(([k, face, left, hop]) => { const p = new Px(36, 37); lay(p, told(face, left), 20, 18 - hop); lay(p, schemer(k), 0, 0); return turned(p, flip); });
+  const beats: Beat[] = [], ms = dur * 1000, y = top - 34; let t = 0;
+  const show = (n: number, d: number) => { beats.push([Math.round(t), x, y, n]); t += d; };
+  for (let k = 0; k < 2; k++) {
+    show(0, ms * 0.09);
+    for (let i = 0; i < 5; i++) { show(1, 260); show(2, 240); }
+    show(3, 1300);
+    show(4, 1500);
+    show(3, 700);
+    show(5, ms * 0.1);
+    show(0, 900);
+    t = Math.max(t, (ms / 2) * (k + 1));
+  }
+  return act(list, inOrder(beats.filter(([at]) => at < ms)), dur);
+}
+/** The god of fire: small, round, easily pleased. He sits on a roof with a bowl of them and takes the lights for the fire he was to make. 28 by 30; row 29 is the ridge. */
+const EMBER: Pal = {
+  f: '#E98A4A', F: '#F6B45E', Y: '#FDE0A0', s: '#F6C08E', S: '#E09A68', k: '#4A3230', c: '#E98A6A', m: '#A8483E', j: '#F0B95A', J: '#D3943F',
+  g: '#CC6A4A', w: RICE[2], b: '#8A5A48',
+};
+const glowing = (c: string): string => (c === EMBER.f || c === EMBER.F || c === EMBER.Y || c === EMBER.k || c === EMBER.m
+  ? ''
+  : c === EMBER.w ? RIM : c === EMBER.g ? '#9A4A36' : c === EMBER.j || c === EMBER.J ? '#A9722E' : c === EMBER.b ? '#5E3D34' : '#B06A42');
+/** His hair, three drawings of it: 24 by 16. */
+const blaze = (n: number): Px => {
+  const p = new Px(24, 16), tall = [
+    [2, 5, 3, 7, 9, 6, 11, 13, 9, 12, 8, 10, 5, 6, 3, 2], [3, 3, 6, 8, 6, 10, 12, 10, 13, 9, 11, 7, 8, 4, 5, 2],
+    [2, 4, 7, 5, 8, 11, 9, 12, 11, 13, 7, 9, 6, 7, 3, 3],
+  ][n];
+  tall.forEach((h, i) => {
+    const x = 4 + i, low = 15 - Math.round(3 - ((i - 7.5) / 8) ** 2 * 3);
+    for (let y = 0; y < h + 2; y++) p.set(x, low - y + 2, y > h * 0.72 ? EMBER.f : y > h * 0.4 ? EMBER.F : EMBER.Y);
+  });
+  return p;
+};
+type Taste = 'gaze' | 'bite' | 'chew0' | 'chew1' | 'glad';
+function imp(k: Taste): Px {
+  const p = new Px(28, 30), q = new Px(28, 30), chews = k === 'chew0' || k === 'chew1';
+  q.ellipse(13.5, 22, 8.4, 6.4, (x, y) => (x > 18 || y > 26 ? EMBER.J : EMBER.j)); // a round one, in a robe with a gold hem
+  for (const x of [8, 16]) q.rect(x, 26, 4, 3, EMBER.b).hline(x - 1, 28, 5, EMBER.b);
+  q.hline(6, 24, 15, EMBER.g).vline(13, 17, 7, EMBER.g);
+  q.ellipse(13.5, 12.5, 7.4, 5.8, (x, y) => (x > 18 || y > 16 ? EMBER.S : EMBER.s));
+  for (const s of [-1, 1]) {
+    const x = 13 + s * 4; if (k === 'gaze' || chews) q.set(x - 1, 12, EMBER.k)
+      .set(x, 11, EMBER.k).set(x + 1, 12, EMBER.k); else q.vline(x, 11, k === 'glad' ? 3 : 2, EMBER.k).set(x, 11, k === 'glad' ? '#8A5A4A' : EMBER.k);
+    q.rect(x + s - (s > 0 ? 0 : 1), 14, 2, 1, EMBER.c).hline(x - 1, 9, 3, EMBER.f);
+  }
+  if (k === 'bite') q.rect(12, 14, 3, 3, EMBER.m); else if (k === 'glad') q.hline(11, 15, 5, EMBER.m).hline(12, 16, 3, EMBER.m); else if (k === 'chew0') q.hline(13, 15, 2, EMBER.m).rect(17, 13, 3, 3, EMBER.s); else if (k === 'chew1') q.hline(12, 15, 2, EMBER.m).rect(8, 13, 2, 3, EMBER.s); else q.set(11, 15, EMBER.m)
+    .hline(12, 16, 3, EMBER.m).set(15, 15, EMBER.m);
+  lay(p, q.outline(glowing), 0, 0);
+  const h = new Px(28, 30), spoon = k === 'bite' ? 15 : k === 'glad' ? 19 : 20; // his bowl on his knees, a spoon on its way
+  h.hline(4, 20, 9, RICE[3])
+    .hline(4, 21, 9, TEAL[3]).hline(5, 22, 7, TEAL[2]).hline(6, 23, 5, TEAL[1]).rect(5, 18, 3, 2, RICE[2]).rect(9, 18, 3, 2, RICE[2])
+    .rect(3, 21, 2, 2, EMBER.s).rect(12, 22, 2, 2, EMBER.s);
+  if (k === 'bite') h.line(21, 21, 18, 18, EMBER.j)
+    .line(21, 22, 18, 19, EMBER.J).rect(16, 17, 2, 2, EMBER.s); else if (k === 'glad') h.line(20, 21, 23, 16, EMBER.j)
+      .line(21, 21, 24, 16, EMBER.J).rect(23, 13, 2, 3, EMBER.s); else h.line(20, 21, 21, 23, EMBER.j).rect(19, 23, 2, 2, EMBER.s);
+  if (k === 'gaze' || k === 'bite') {
+    const [x, y] = k === 'bite' ? [13, 17] : [spoon, 21];
+    h.hline(x, y, 4, TEAL[4]).set(x + 3, y + 1, TEAL[4]);
+    if (k === 'gaze') h.rect(x, y - 3, 3, 3, RICE[3]).set(x + 2, y - 1, RICE[0]);
+  }
+  lay(p, h.outline((c) => (c === EMBER.w || RICE.includes(c) ? RIM : TEAL.includes(c) ? TEAL[1] : glowing(c))), 0, 0);
+  return p;
+}
+/** Something afloat: what it shows from each moment on, a pixel down and up again every so often. */
+function afloat(shows: [at: number, n: number][], x: number, y: number, ms: number, every = 1800): Beat[] {
+  const at = [...new Set([...shows.map(([t]) => Math.floor(t)), ...Array.from({ length: Math.ceil(ms / every) }, (_, i) => i * every)])].sort((a, b) => a - b);
+  return at.map((t): Beat => [t, x, y + (Math.floor(t / every) % 2), (shows.filter(([u]) => Math.floor(u) <= t).at(-1) ?? shows.at(-1)!)[1]]);
+}
+
 /* ------------------------------------------------------ Clawd and the sieve */
 const SIEVE = 16, HOME = 33; // from the start of its corner: the middle of the sieve, where Clawd stands to shake it
-/** How long its corner is, when there is this much room: the basket, the sieve, a run, and the stand of the bowl at the end of it. */
-const cornerOf = (room: number) => (room > 190 ? 88 : room > 108 ? 74 : 61);
+/** How long its corner is, when there is this much room: the basket, the sieve, a run, the frame Yuanxiao stands on, and the stand of the bowl at the end of it. */
+const cornerOf = (room: number) => (room > 190 ? 96 : room > 108 ? 74 : 61);
+/** In that corner: the post of her frame that is further from the bowl, where the ladle comes down. */
+const postOf = (long: number) => long - 22;
 const FLOUR = ['#F6F1E6', '#E9E3D5', '#D5D3C8'];
 /** Fillings to yuanxiao in eight looks, each level and tipped to either side. 23 wide, the middle of the rim at (11, 14). */
 function sieves(): Px[] {
@@ -223,7 +506,8 @@ const floured = (p: Px): Px => {
 };
 
 /** What it needs, on the ground: the basket for the finished ones, the block the sieve rocks on. */
-function corner(mid: Px, front: Px, at: (x: number) => number): void {
+function corner(mid: Px, front: Px, at: (x: number) => number, long: number): void {
+  frame(mid, at(postOf(long)), at(long - 4));
   const b = at(3);
   [[-2, -7], [1, -7], [-1, -9], [2, -5], [-3, -5]].forEach(([dx, dy]) => mid.rect(b + dx - 1, top + dy, 3, 3, RICE[2])
     .set(b + dx + 1, top + dy + 2, RICE[0]).set(b + dx - 1, top + dy, RICE[3]));
@@ -234,8 +518,10 @@ function corner(mid: Px, front: Px, at: (x: number) => number): void {
 /**
  * Its round. It shakes the sieve; four times more flour, and the fillings are white and round. One does not stop growing:
  * it hops over Clawd's head and rolls away. Clawd after it, a dive, and it is in the ball itself, until they run into
- * the stand of the great bowl, where five sleepers sit up. There it stands, a yuanxiao with legs. It shakes, it sneezes,
- * it is a crab again; back to the sieve, the good ones into the basket, new fillings in.
+ * the stand of the great bowl, where five sleepers sit up. There it stands, a yuanxiao with legs, and wants to tiptoe
+ * off; but Yuanxiao has seen it, and down comes the ladle for the one that fell out. Eye to eye with her it shakes, it
+ * sneezes, it is a crab again; she sets it down, and back to the sieve, the good ones into the basket, new fillings in.
+ * She has a round of her own meanwhile: stirs, tries one, looks up, and there in a boat are her parents and her sister.
  */
 function sieving(S: number, long: number, dir: 1 | -1, cx: number, seed: number): Part[] {
   const at = (x: number) => (dir > 0 ? S + x : S + long - 1 - x), foot = G, r = rng(seed * 11 + 7);
@@ -257,6 +543,7 @@ function sieving(S: number, long: number, dir: 1 | -1, cx: number, seed: number)
     white: floured(as({})), whiteBlink: floured(as({ shut: true })), whiteUp: floured(as({ shut: true, left: 'up', right: 'up' })), sneeze: as({ shut: true, legs: 'folded', left: 'out', right: 'out' }),
   });
   type Name = Parameters<typeof s.put>[0];
+  const wide = long > 80, POST = postOf(long), hers: [at: number, k: Maid][] = [], scoops: [at: number, n: number][] = [], theirs: [at: number, n: number][] = [], sis: Beat[] = [];
   const tray: Beat[] = [], ball: Beat[] = [], puffs: Beat[] = [], bits: Beat[] = [], wake: Beat[] = [];
   let X = HOME;
   const put = (n: Name, ms: number, up = 0) => s.put(n, ms, at(X), foot - up);
@@ -308,23 +595,68 @@ function sieving(S: number, long: number, dir: 1 | -1, cx: number, seed: number)
   puff(E + 4, top - 8);
   for (const [ms, n] of [[0, 1], [130, 2], [900, 3], [2500, 4], [2640, 3]]) stir(hit + ms, n);
   for (const up of [2, 4, 3, 1]) { X--; put('ballUp', 65, up); }
-  put('ballWide', 760); put('ballBlink', 140); put('ball', 520); put('ballTo', 900); put('ballBlink', 140); put('ballTo', 420); put('ballOff', 380);
-  for (let i = 0; i < 3; i++) { X--; put(i % 2 ? 'b1' : 'b0', 190); }
-  put('ballBlink', 300);
+  hers.push([hit + 160, 'oh'], [hit + 1500, 'over']); theirs.push([hit + 200, 4]);
+  put('ballWide', 760); put('ballBlink', 140); put('ball', 260); put('ballTo', 420); put('ballOff', 240);
+  // ---- away on tiptoe, and into the ladle
+  const seen = s.now(); [0, 90, 180].forEach((t, i) => scoops.push([seen + t, 1 + i])); hers.push([seen, 'reach']);
+  for (let i = 0; X > POST; i++) { X--; if (X - POST < 3) scoops.push([s.now(), 6 - (X - POST)]); put((i >> 1) % 2 ? 'b1' : 'b0', 95); }
+  put('ballWide', 420); hers.push([s.now(), 'hold']);
+  for (let i = 1; i <= LIFTS; i++) { scoops.push([s.now(), 6 + i]); put('ballUp', 75, i * 3); }
+  const high = LIFTS * 3; hers.push([s.now(), 'holdOh']); put('ballWide', 640, high); put('ballBlink', 140, high); hers.push([s.now(), 'holdShut'], [s.now() + 150, 'holdOh']); put('ballWide', 460, high); put('ballBlink', 200, high);
   // ---- out of it
-  for (let i = 0; i < 10; i++) { X += i % 2 ? 1 : -1; if (i === 2) puff(X, top - 8); if (i === 7) puff(X, top - 7); put(i < 6 ? (i % 2 ? 'b0' : 'b1') : 'whiteBlink', 75); }
-  put('white', 620); put('whiteBlink', 130); put('white', 340); put('whiteUp', 560);
-  puff(X, top - 6); stir(s.now(), 2); stir(s.now() + 700, 3); stir(s.now() + 2100, 4); stir(s.now() + 2500, 0);
-  put('sneeze', 420); put('blink', 200); put('still', 420);
-  for (let i = 0; i < 2; i++) { put('low', 120); put('high', 80, 3); put('high', 130, 4); put('high', 80, 2); put('low', 110); }
-  put('left', 240); walk(HOME, long > 80 ? 62 : 74, 'l0', 'l1');
+  for (let i = 0; i < 10; i++) {
+    X += i % 2 ? 1 : -1;
+    if (i === 2) puff(X, top - 8 - high);
+    if (i === 7) puff(X, top - 7 - high);
+    put(i < 6 ? (i % 2 ? 'b0' : 'b1') : 'whiteBlink', 75, high);
+  }
+  put('white', 520, high); put('whiteBlink', 130, high); put('white', 240, high); put('whiteUp', 480, high);
+  hers.push([s.now(), 'holdShut'], [s.now() + 620, 'holdLaugh']);
+  puff(X, top - 6 - high); stir(s.now(), 2); stir(s.now() + 700, 3); stir(s.now() + 2100, 4); stir(s.now() + 2500, 0);
+  put('sneeze', 420, high); put('blink', 200, high); put('still', 420, high); put('cheer', 300, high); put('still', 200, high); put('cheer', 300, high); put('still', 260, high);
+  for (let i = LIFTS - 1; i >= 0; i--) { scoops.push([s.now(), 6 + i]); put('left', 62, i * 3); }
+  put('left', 200); const off = s.now(); walk(HOME, wide ? 56 : 74, 'l0', 'l1');
+  scoops.push([off + 640, 10], [off + 720, 13], [off + 800, 0]); hers.push([off + 800, 'over'], [off + 1080, 'stir0']); theirs.push([off + 900, 0]);
   // ---- the good ones into the basket, new fillings in
   put('hold', 260); sieve(6, 2); put('hold', 120);
   [1, 2, 3].forEach((n, i) => bits.push([s.now() + i * 110, at(SIEVE - 6) - 14, top - 22, n])); bits.push([s.now() + 330, at(SIEVE - 6) - 14, top - 22, 0]);
   sieve(7, 2); put('hold', 360); sieve(7); put('blink', 130); put('nuts', 480); put('fling', 60);
   [4, 5, 6].forEach((n, i) => bits.push([s.now() + i * 90, at(SIEVE + 4) - 14, top - 22, n])); bits.push([s.now() + 270, at(SIEVE + 4) - 14, top - 22, 0]);
   put('fling', 270); sieve(0); put('hold', 300 + Math.round(r() * 200));
-  const crab = s.part(), dur = crab.dur;
+  const crab = s.part(), dur = crab.dur, ms = dur * 1000;
+
+  // ---- hers, and her people's
+  const stirs = (from: number, to: number) => { for (let t = from, i = 0; t < to; t += 340, i++) hers.push([t, (['stir0', 'stir1', 'stir2', 'stir1'] as const)[i % 4]]); };
+  const waves = (from: number, n: number, list: [at: number, n: number][], a: number, b: number) => { for (let i = 0; i < n; i++) list.push([from + i * 300, i % 2 ? b : a]); };
+  const SEEN = 2300, tries = wide ? 10900 : 7000; hers.push([0, 'stir0'], [SEEN, 'see']);
+  stirs(340, SEEN - 200); waves(SEEN - 900, 14, theirs, 1, 2); theirs.push([SEEN + 3300, 0]);
+  for (let i = 0; i < (wide ? 4 : 9); i++) hers.push([SEEN + 500 + i * 300, i % 2 ? 'wave1' : 'wave0']);
+  const boatX = wide ? POST - 47 : -3, boatY = wide ? top - 26 : top - 65, place = (x: number, w: number) => (dir > 0 ? S + x : S + long - x - w),
+    put1 = (n: (typeof SIS)[number], t: number, x: number, up: number) => sis.push([t, place(x, 15), top + 2 - 15 - up, SIS.indexOf(n)]);
+  const aboard = (from: number, to: number, list: [number, number][]) => {
+    for (const b of afloat(list, place(boatX + (wide ? 31 : 25), 15), boatY + 6, ms)) if (b[0] >= from && b[0] < to) sis.push(b);
+  };
+  const greet: [number, number][] = [[0, 0]]; waves(SEEN - 900, 14, greet, 1, 2); greet.push([SEEN + 3300, 0]);
+  if (wide) { // up the frame, into her sister's arms, and down again with a bowl for the two in the boat
+    const up = SEEN + 1700, held = up + 1150, down = held + 3300, gone = down + 900, home = gone + 1200;
+    aboard(0, up, greet);
+    for (let i = 0; i < 10; i++) put1(i % 2 ? 'climb1' : 'climb0', up + i * 100, POST - 13 + Math.min(i, 6), 6 + Math.min(i, 8) * 3);
+    put1('stand', up + 1000, POST - 4, DECK); put1('away', held, POST - 4, DECK);
+    for (let i = 0; i < 6; i++) hers.push([held + i * 480, i % 2 ? 'hug1' : 'hug0']); hers.push([held + 2880, 'give']); put1('stand', held + 2880, POST - 6, DECK); put1('carry', down, POST - 6, DECK);
+    for (let i = 0; i < 8; i++) put1(i % 2 ? 'carry' : 'carry', gone + i * 120, POST - 7 - Math.min(i, 6), DECK - i * 3);
+    aboard(home, ms, [[0, 0], [hit + 200, 1], [hit + 1100, 0]]); theirs.push([home, 3], [home + 4200, 0]); hers.push([gone, 'see']); stirs(gone + 500, tries);
+  } else { aboard(0, ms, [...greet, [hit + 200, 2], [off + 900, 0]]); stirs(SEEN + 3400, tries); }
+  hers.push([tries, 'show'], [tries + 700, 'blow'], [tries + 1700, 'show']); stirs(tries + 2300, hit); stirs(off + 1420, ms);
+  const sis0 = kid(sister(r), {
+    head: 'buns', body: 'robe', face: 'laugh', right: 'fore', line,
+  }), boats = kin(r, wide ? 46 : 40, !wide), ladles: Px[] = [new Px(SCOOP.w, SCOOP.h), ...[
+    [-9, 26], [-9, 13], [-9, 0], [-6, 0], [-3, 0], [0, 0], ...Array.from({ length: LIFTS }, (_, i) => [0, Math.max(0, i * 3 - 2)]),
+  ].map(([dx, up]) => {
+    const p = new Px(SCOOP.w, SCOOP.h), k = up / (LIFTS * 3 - 5), c = SCOOP.at + dx; ladle(p, c, SCOOP.h - 9 - up, SCOOP.at + (dx ? 2 : 2 + 14 * k), SCOOP.h - 43 + Math.round(5 * k)); return p.outline(cane);
+  })];
+  const face = (list: Px[]) => list.map((p) => turned(p, dir < 0)),
+    mark = (list: [at: number, n: number][], x: number, y: number): Beat[] => inOrder(list.map(([t, n]): Beat => [t, x, y, n]));
+  const hx = place(long - 18 - HX, 58), hy = top - DECK - 28 - HY, sx = place(POST - SCOOP.at, SCOOP.w), sy = top - SCOOP.h + 5;
 
   // ---- the drawings of the rest
   const clouds = [0, 1, 2, 3, 4].map((n) => {
@@ -347,8 +679,9 @@ function sieving(S: number, long: number, dir: 1 | -1, cx: number, seed: number)
   });
   const none = (list: Beat[], x: number, y: number) => inOrder([[0, x, y, 0], ...list]);
   return [
-    act(wakes(dir), none(wake, wx, wy), dur), act(sieves(), inOrder(tray), dur), act(thrown, none(bits, at(SIEVE - 6) - 14, top - 22), dur),
-    act(balls(), none(ball, at(SIEVE) - 8, top - 20), dur), act(clouds, none(puffs, at(SIEVE) - 12, top - 20), dur), crab,
+    act(face(boats), afloat(theirs.sort((p, q) => p[0] - q[0]), place(boatX, 48), boatY, ms), dur), act(face(girl(r)), inOrder(sis), dur),
+    act(wakes(dir), none(wake, wx, wy), dur), act(face(MAID.map((k) => maid(k, sis0))), mark(hers.map(([t, k]) => [t, MAID.indexOf(k)]), hx, hy), dur), act(sieves(), inOrder(tray), dur), act(thrown, none(bits, at(SIEVE - 6) - 14, top - 22), dur),
+    act(balls(), none(ball, at(SIEVE) - 8, top - 20), dur), crab, act(face(ladles), mark([[0, 0], ...scoops], sx, sy), dur), act(clouds, none(puffs, at(SIEVE) - 12, top - 20), dur),
   ];
 }
 
@@ -378,7 +711,6 @@ const HARE = [
   '.......ww.ww..', '.......wp.wp..', '.......wp.wp..', '.......wwwww..', '..www.wwkwkww.', '.wyyywwwwwwpw.', 'wyYYYywwwwww..', 'wyYWYywwww....',
   '.wyyyywww.....', '..wwwwww......', '....t..t......', '....t..t......',
 ];
-const BUD = ['..P.P..', '.PpYpP.', 'PpYWYpP', '.ggggg.'];
 const FISH = ['.....aa......', '...aAAAaa...a', '..aYAyAyAa.aa', '.akaYYyYyAaAa', '.aaYYYYyAaAA.', '..aAyAyAa.aAa', '...aaAaa...aa', '.....t.......', '.....t.......'];
 const LOTUS_BUD = ['...P...', '..PpP..', '..PpP..', '.GPpPG.', '..gGg..'];
 const LOTUS = ['.....P.....', '..P.PpP.P..', '.PpPpYpPpP.', 'PpPpYWYpPpP', '.pPpYYYpPp.', '..gGggGgg..', '...ggggg...'];
@@ -398,7 +730,7 @@ function hang(parts: Part[], r: Dice, rows: string[], x: number, y: number, amp:
 interface Layers { back: Px; mid: Px; folk: Px; front: Px; near: Px }
 const PANES = '#FFF0D2';
 /** The tangyuan shop, 58 wide: a tiled roof, a lit room behind a counter, the big pan on its stove. */
-function shop(l: Layers, parts: Part[], late: Part[], r: Dice, x0: number, look: number): void {
+function shop(l: Layers, parts: Part[], late: Part[], r: Dice, x0: number, look: number, taken = 0): void {
   const m = x0 + 29, eave = top - 44, floor = top - 10;
   l.back.rect(x0 + 6, eave, 47, 44, PANES);
   for (let y = 0; y < 34; y++) for (let x = 0; x < 47; x++) if (y < 7 || (y < 10 && (x + y) % 2)) l.back.set(x0 + 6 + x, eave + y, APRICOT[3]); // the light is under the roof
@@ -426,7 +758,7 @@ function shop(l: Layers, parts: Part[], late: Part[], r: Dice, x0: number, look:
   l.mid.rect(m - 20, eave - 14, 41, 2, TEAL[3])
     .hline(m - 20, eave - 14, 41, TEAL[4]).rect(m - 22, eave - 16, 3, 3, TEAL[3]).rect(m + 20, eave - 16, 3, 3, TEAL[3])
     .set(m - 22, eave - 17, TEAL[4]).set(m + 22, eave - 17, TEAL[4]);
-  l.mid.disc(m + 0.5, eave - 15.5, 3, RICE[2]).set(m, eave - 17, RICE[3]).set(m - 1, eave - 16, SESAME[1]).set(m + 1, eave - 16, SESAME[1]); // one of them on the ridge
+  if (!taken) l.mid.disc(m + 0.5, eave - 15.5, 3, RICE[2]).set(m, eave - 17, RICE[3]).set(m - 1, eave - 16, SESAME[1]).set(m + 1, eave - 16, SESAME[1]); // one of them on the ridge
   for (let k = 0; k < 4; k++) { // the short curtain, one on every cloth
     const x = x0 + 7 + k * 11, c = look % 2 ? [PINK[1], PINK[0]] : [TEAL[2], TEAL[1]];
     l.mid.rect(x, eave + 2, 10, 8, c[0])
@@ -465,7 +797,28 @@ function shop(l: Layers, parts: Part[], late: Part[], r: Dice, x0: number, look:
   smoke(late, x0 + 14, floor - 6, { rise: 26, drift: 5, n: 4, dur: 5, cols: ['#DCECE8', '#C9E0DB'] });
   for (const x of [47, 40]) for (let k = 0; k < (x === 47 ? 4 : 2); k++) l.near.hline(x0 + x, floor - 2 - k * 2, 6, k % 2 ? RICE[2] : TEAL[4])
     .hline(x0 + x + 1, floor - 1 - k * 2, 4, k % 2 ? TEAL[3] : TEAL[2]); // bowls in piles
-  for (const x of [-1, 59]) hang(late, r, MOONLET, x0 + x, eave - 1);
+  for (const x of [-1, 59]) if (x < 0 ? taken >= 0 : taken <= 0) hang(late, r, MOONLET, x0 + x, eave - 1);
+}
+/** The same with the god of fire on its roof, and Dongfang Shuo beside it, who holds a light up to him; 96 wide. */
+function ruse(l: Layers, parts: Part[], late: Part[], r: Dice, x: number, dur: number, flip: boolean): void {
+  const x0 = flip ? x + 32 : x + 6, m = x0 + 29, god = top - 80, dir = flip ? 1 : -1, him = flip ? x + 4 : x0 + 62, hx = him + (flip ? 19 : 6), end = m - dir * 23, tip = top - 76;
+  shop(l, parts, late, r, x0, 0, -dir);
+  [0, 1, 2].forEach((of) => late.push({ type: 'frame', px: blaze(of), x: m - 12, y: god - 5, of, n: 3, dur: 0.75 }));
+  const eats: Beat[] = [], tastes: Taste[] = ['gaze', 'bite', 'chew0', 'chew1', 'glad'], ms = dur * 1000; let t = 0;
+  const show = (k: Taste, d: number) => { eats.push([Math.round(t), m - 14, god, tastes.indexOf(k)]); t += d; };
+  for (let k = 0; k < 4; k++) {
+    show('gaze', 1500 + r() * 900);
+    show('bite', 520);
+    for (let i = 0; i < 5; i++) { show('chew0', 240); show('chew1', 240); }
+    show('gaze', 900);
+    show(k % 2 ? 'glad' : 'gaze', 1300);
+    t = Math.max(t, (ms / 4) * (k + 1));
+  }
+  late.push(act(tastes.map(imp), inOrder(eats.filter(([at]) => at < ms)), dur));
+  const cane = new Px(l.mid.w, MARKET_H); cane.line(hx - dir * 3, top - 5, hx, top - 15, BAMBOO[2]).line(hx, top - 15, end, tip, BAMBOO[2]); lay(l.near, cane.outline(line), 0, 0);
+  hang(late, r, pick(r, [HARE, FISH, LOTUS]), end, tip);
+  const plots: Beat[] = []; for (let i = 0, at = 0; at < ms; i++) { plots.push([Math.round(at), him, top - 34, i % 2]); at += i % 2 ? 1700 : 4200; }
+  late.push(act((['pole', 'wink'] as const).map((k) => turned(schemer(k), !flip)), plots, dur));
 }
 
 /** A table where they are made, 50 wide: dough, black sesame, pink beans, white ones in rows. */
@@ -616,28 +969,6 @@ function pole(l: Layers, late: Part[], r: Dice, x: number, dir: number, rows: st
   hang(late, r, rows, x + 12 * dir, top - h, 2);
 }
 
-/** A boat with a woven roof, tied up behind the quay: what shows of it over the edge, 50 wide. */
-function boat(parts: Part[], late: Part[], r: Dice, x0: number, flip: boolean): void {
-  const p = new Px(52, 30), HULL = ['#234A4F', '#3A6A6E', '#5E8F90'], b = 28;
-  for (let x = 0; x < 50; x++) {
-    const k = Math.abs(x - 24.5) / 25, y = b - 5 - Math.round(6 * k ** 3);
-    p.vline(1 + x, y, b - y + 1, HULL[1]).set(1 + x, y, HULL[2]).set(1 + x, y + 1, HULL[0]);
-  }
-  for (let x = -12; x <= 12; x++) {
-    const h = Math.round(13 * Math.sqrt(1 - (x / 12.6) ** 2));
-    for (let y = 0; y < h; y++) p.set(23 + x, b - 5 - y, (x + 14) % 7 === 0 ? BAMBOO[2] : (x + y) % 2 ? '#4C5A5A' : '#5F6E6C');
-    p.set(23 + x, b - 5 - h, BAMBOO[2]);
-  }
-  p.rect(13, b - 11, 5, 6, APRICOT[3]).rect(14, b - 10, 3, 5, APRICOT[2]);
-  lay(p, person(wear(r), { head: 'straw', body: 'shirt', left: 'down', right: 'fore', line }), 34, b - 20);
-  for (let y = 0; y < 26; y++) p.set(48 - Math.round(y / 9), y + 1, BAMBOO[y % 7 === 6 ? 0 : 2]);
-  p.vline(1, 3, 21, BAMBOO[2]).hline(1, 3, 6, BAMBOO[2]); // the bow light's post
-  p.outline(line);
-  const o = new Px(52, 30); lay(o, p, 0, 0); // nothing under the edge
-  parts.push({ type: 'bob', px: flip ? flipped(o) : o, x: x0, y: top - 30, dur: T(4 + r() * 2), delay: T(-r() * 3) });
-  hang(late, r, MOONLET, x0 + (flip ? 45 : 6), top - 26);
-}
-
 /** A mother duck and three behind her, on the water. */
 const DUCKLING = ['.yy..', 'yykya', '.yyy.', 'yyyyy', '.yyy.'];
 function ducks(): Px {
@@ -648,12 +979,12 @@ function ducks(): Px {
 }
 
 /* ---------------------------------------------------------------- the quay */
-type Act = 'shop' | 'kneading' | 'mill' | 'supper' | 'rabbit' | 'riddles' | 'lights' | 'plum' | 'pair';
+type Act = 'ruse' | 'rumour' | 'shop' | 'kneading' | 'mill' | 'supper' | 'rabbit' | 'riddles' | 'lights' | 'plum';
 /** How much of the quay each takes. */
-const ROOM: Record<Act, number> = { shop: 68, kneading: 54, mill: 56, supper: 46, rabbit: 44, riddles: 48, lights: 54, plum: 46, pair: 34 };
-const SHOWPIECES: Act[] = ['shop', 'kneading', 'lights'], OTHERS: Act[] = ['rabbit', 'riddles', 'mill', 'supper', 'plum', 'pair'];
+const ROOM: Record<Act, number> = { ruse: 96, rumour: 42, shop: 68, kneading: 54, mill: 56, supper: 46, rabbit: 44, riddles: 48, lights: 54, plum: 46 };
+const SHOWPIECES: Act[] = ['shop', 'kneading', 'lights'], OTHERS: Act[] = ['rabbit', 'riddles', 'mill', 'supper', 'plum'];
 /** What fills a wide quay, again and again. */
-const FILL: Act[] = ['pair', 'supper', 'rabbit', 'plum', 'shop', 'riddles', 'mill', 'pair', 'lights', 'kneading', 'rabbit'];
+const FILL: Act[] = ['supper', 'rabbit', 'plum', 'shop', 'riddles', 'mill', 'lights', 'kneading', 'rabbit'];
 
 function lanternStrip(w: number, seed: number): Strip {
   const r = rng(seed), layer = () => new Px(w, MARKET_H), l: Layers = { back: layer(), mid: layer(), folk: layer(), front: layer(), near: layer() };
@@ -664,21 +995,19 @@ function lanternStrip(w: number, seed: number): Strip {
   if (Math.max(cx, w - cx) < least) cx = cx < w / 2 ? w - least : least;
   const left = cx > w - cx || (cx === w - cx && r() < 0.5), long = cornerOf((left ? cx : w - cx) - HALF - 1 > 190 && w < 260 ? 120 : (left ? cx : w - cx) - HALF - 1);
   const S = left ? cx - HALF - long : cx + HALF + 1, at = (x: number) => (left ? S + x : S + long - 1 - x);
-  bowl(l.mid, cx); corner(l.mid, l.front, at);
-  const crab = sieving(S, long, left ? 1 : -1, cx, seed);
+  bowl(l.mid, cx, left ? 1 : -1); corner(l.mid, l.front, at, long);
+  const crab = sieving(S, long, left ? 1 : -1, cx, seed), dur = crab[0].dur;
   for (const [dx, dy, n] of [[-11, -8, 3], [3, -12, 4], [13, -7, 3]]) smoke(late, cx + dx, LIP + dy, { rise: 26, drift: dx < 0 ? 4 : 7, n, dur: 6.4, cols: ['#E3F0EC', '#CFE4DF'] });
-
-  const moored: Part[] = [], lamps: Part[] = [];
-  if (long > 70) boat(moored, lamps, r, at(left ? HOME + (long > 80 ? 4 : -2) : HOME + (long > 80 ? 55 : 49)), !left);
-  parts.push(...moored, ...lamps);
 
   // ---- who stands where: every act has a stretch of the quay to itself, in a different order each time
   const sides = [{ a: 2, b: left ? S - 2 : cx - HALF - 3, acts: [] as Act[] }, { a: left ? cx + HALF + 4 : S + long + 2, b: w - 2, acts: [] as Act[] }];
   const free = (s: (typeof sides)[number]) => s.b - s.a - s.acts.reduce((n, a) => n + ROOM[a], 0);
   const settle = (what: Act): boolean => { const [side] = sides.filter((s) => free(s) >= ROOM[what]).sort((p, q) => free(q) - free(p)); side?.acts.push(what); return side !== undefined; };
-  [...shuffled(r, SHOWPIECES), ...shuffled(r, OTHERS)].forEach(settle);
+  // the tale first: the god on the roof of the shop and who fools him, or at least the rumour
+  const fooled = settle('ruse'); if (!fooled) settle('rumour');
+  [...shuffled(r, SHOWPIECES.filter((k) => !fooled || k !== 'shop')), ...shuffled(r, OTHERS)].forEach(settle);
   while (shuffled(r, FILL).filter(settle).length > 0); // then whatever fits, round after round
-  const placed: [Act, number][] = [], gaps: { x: number; wide: number; lean: number }[] = [], LOW: (Act | undefined)[] = ['kneading', 'mill', 'supper', 'rabbit', 'pair'];
+  const placed: [Act, number][] = [], gaps: { x: number; wide: number; lean: number }[] = [], LOW: (Act | undefined)[] = ['kneading', 'mill', 'supper', 'rabbit'];
   for (const { a, b, acts } of sides) {
     const twins = (list: Act[]) => list.filter((k, i) => k === list[i + 1] || k === list[i + 2]).length;
     const order = Array.from({ length: 12 }, () => shuffled(r, acts)).sort((p, q) => twins(p) - twins(q))[0], xs = spread(r, order.map((k) => ROOM[k]), a, b, 0.3);
@@ -694,32 +1023,23 @@ function lanternStrip(w: number, seed: number): Strip {
   for (const [what, x] of placed) {
     const look = (seen[what] = (seen[what] ?? -1) + 1);
     if (what === 'shop') shop(l, parts, late, r, x + 5, look);
+    else if (what === 'ruse') ruse(l, parts, late, r, x, dur, r() < 0.5);
+    else if (what === 'rumour') parts.push(rumour(r, x + 3, dur, r() < 0.5));
     else if (what === 'kneading') kneading(l, parts, r, x + 2);
     else if (what === 'mill') mill(l, parts, r, x + 4);
     else if (what === 'supper') supper(l, parts, late, r, x + 2);
     else if (what === 'rabbit') { pulling(parts, r, x + 2); }
     else if (what === 'riddles') riddles(l, parts, r, x + 3);
     else if (what === 'lights') lights(l, parts, late, r, x + 4, look);
-    else if (what === 'plum') plum(l, parts, late, r, x + 23, 0.78);
-    else { // two on their way, a lotus in the child's hands
-      const p = person(wear(r), { head: pick(r, HEAD), body: body(r), face: pick(r, ['smile', 'laugh'] as const), right: 'wave', line }),
-        k = kid(wear(r), { head: pick(r, SMALL), body: 'jacket', face: 'laugh', left: 'hold', right: 'hold', beside: 4, line });
-      const o = new Px(k.w, 15); lay(o, k, 0, 0); lay(o, inked(BUD, GLOW), 2, 8);
-      if (r() < 0.5) {
-        lay(l.near, p, x + 1, top - 16);
-        parts.push({ type: 'hop', px: o, x: x + 16, y: top - 13, dur: T(4 + r() * 3), delay: T(-r() * 4) });
-      } else { lay(l.near, p, x + 18, top - 16); parts.push({ type: 'hop', px: o, x: x + 1, y: top - 13, dur: T(4 + r() * 3), delay: T(-r() * 4) }); }
-    }
+    else plum(l, parts, late, r, x + 23, 0.78);
   }
-  // whoever is on their own and a light on a pole, wherever two acts leave room for them
+  // one light on a pole wherever two acts leave room for it, no two of them alike side by side
+  const kinds = shuffled(r, [HARE, FISH, LOTUS]); let lamps = 0;
   for (const { x, wide, lean } of gaps) {
-    if (wide >= 14) {
-      const p = r() < 0.6
-        ? person(wear(r), { head: pick(r, HEAD), body: body(r), face: 'smile', left: pick(r, ['down', 'hip', 'wave'] as const), line })
-        : kid(wear(r), { head: pick(r, SMALL), body: 'jacket', face: 'laugh', left: 'up', line });
-      parts.push({ type: 'hop', px: p, x: clampI(x - 7, 0, w - p.w), y: top + 2 - p.h, dur: T(4 + r() * 4), delay: T(-r() * 5) });
-    }
-    else if (lean && wide >= 3 && x + lean * 20 > 0 && x + lean * 20 < w && Math.abs(x - cx) > HALF + 6) pole(l, late, r, x, lean, pick(r, [HARE, FISH, MOONLET]));
+    const to = lean || (wide >= 22 ? (r() < 0.5 ? -1 : 1) : 0);
+    const lamp = x + to * 12;
+    if (to && wide >= 3 && x + to * 20 > 0 && x + to * 20 < w && Math.abs(x - cx) > HALF + 6 && Math.abs(lamp - cx) > HALF + 12
+      && (lamp < S - 12 || lamp > S + long + 12)) pole(l, late, r, x, to, kinds[lamps++ % 3]);
   }
 
   // ---- the paving, the edge of it, the canal and the lights on that

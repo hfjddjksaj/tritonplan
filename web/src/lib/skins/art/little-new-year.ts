@@ -1,12 +1,15 @@
-// Little New Year in a Jiangnan water town: a week before the Spring Festival every house is turned inside out and cleaned.
-// Batik quilts on bamboo racks, a tub full of suds, the furniture out on the quay with the cat asleep on it, paper-cuts for
-// the windows, a stall with malt candy. White walls, slate roofs. Clawd has the beam of the porch to dust.
+// Little New Year in a Jiangnan town: a week before the Spring Festival every house is turned inside out and cleaned. White
+// walls, slate roofs, batik quilts, a tub full of suds, the furniture out on the quay with the cat asleep on it.
+// It is also the evening on which the Kitchen God, Zhang Dan, who has watched the family from the stove all year, rides up on
+// the kitchen smoke to report. He gets malt sugar for the road, so that he says only sweet things, or nothing: his teeth are
+// stuck. His two attendants have the good deeds and the bad ones in jars, his wife has packed him something to eat.
+// Clawd has the beam of the porch to dust, right under him.
 import { BACKDROP_H } from '../look';
 import { Px, rng, type Dice } from './px';
 import { T, boxOf, clampI, cut, fillBelow, flipped, hillLine, lay, mist, one, pick, roundTrees, shuffled, soft, spread, type Piece } from './kit';
 import { BANG, CELL, pose, script, type Pose } from './clawd';
 import { act, inOrder } from './stage';
-import { FEET, HAIRS, KID_FEET, KID_WAIST, SKINS, WAIST, kid, person, who, type KidLook, type Look, type Outfit, type Who } from './folk';
+import { FEET, GREY, HAIRS, KID_FEET, KID_WAIST, SKINS, WAIST, kid, person, who, type KidLook, type Look, type Outfit, type Who } from './folk';
 import type { Beat, Critter, Part, ParticleSet, SkinArt, Strip } from './types';
 
 /** Taller than a season's strip: the house with its gables, and a canal in front of it all. */
@@ -15,7 +18,7 @@ const G = YARD_H - 12, top = G - 1; // the first row of the paving, and the row 
 
 const WALL = ['#D3DBE1', '#E4E9EB', '#F3F5F2', '#FFFFFC'];
 const SLATE = ['#4C5B6A', '#637584', '#7D8F9B', '#9BABB5', '#C6D0D6'];
-const COBALT = ['#2F569F', '#3E6CBC', '#5C89CF', '#A6C2EC', '#EAF1FC'];
+const COBALT = ['#365DA6', '#4371C0', '#5C89CF', '#A6C2EC', '#EAF1FC'];
 const BAMBOO = ['#3E6E4C', '#5C9160', '#86B577', '#B6D69A'];
 const POLE = ['#8F9A62', '#BAC287', '#DDE2B4'];
 const WOOD = ['#69574D', '#877162', '#A58C76', '#CBB59B'];
@@ -27,9 +30,13 @@ const GLAZE = ['#6F4E3E', '#92694F', '#B98A67'];
 const AWNING = '#F6F8EC', AWNING_SHADE = '#E3EAD8';
 const WHITE = '#FFFFFF', INK = '#2B2F3A', WEB = '#AEB9C2';
 
+/** Hair and boots, which would get a line as good as black, and the line they get instead. */
+const DARK = new Set([...HAIRS.slice(0, 3), '#4A3A40', '#3B3540', '#3D3438']), DIM = '#4C4E62';
 /** The line around things here: a deeper shade of the thing's own colour, never black. */
 function line(c: string): string {
   if (c.length > 7 || c === WEB) return ''; // dust has no edge, and a thread is a line itself
+  if (DARK.has(c)) return DIM;
+  if (c === DIM || [1, 3, 5].reduce((n, i) => n + parseInt(c.slice(i, i + 2), 16), 0) < 215) return ''; // a line already: one is enough
   if (WALL.includes(c)) return '#8D9AA6';
   if (SLATE.includes(c)) return c === SLATE[4] || c === SLATE[3] ? '#7D8D99' : '#434F5B';
   if (COBALT.includes(c)) return c === COBALT[4] || c === COBALT[3] ? '#5B7FBE' : '#2C4E92';
@@ -37,7 +44,10 @@ function line(c: string): string {
   if (POLE.includes(c)) return '#79834F';
   if (STONE.includes(c)) return '#7B8893';
   if (c === AWNING || c === AWNING_SHADE) return '#8FA67C';
+  if (MALT.includes(c)) return MALT_LINE;
+  if (c === MALT_LINE) return '';
   if (AMBER.includes(c)) return '#A4692A';
+  if (COAT.includes(c) || c === '#FFF6E6') return '#96694A';
   if (c === SKINS[0] || c === SKINS[1] || c === '#F2A08E') return '#B5734C';
   return soft(c);
 }
@@ -73,7 +83,7 @@ function whitewash(px: Px, r: Dice, xa: number, xb: number, y0: number, y1 = top
 
 const HALF = 27; // the house's walls
 /** The house on (cx, top): a wall that climbs in steps, tiles on every step, a round window with the finest paper-cut of the street. */
-function house(px: Px, r: Dice, cx: number): void {
+function house(px: Px, r: Dice, cx: number, dir: number): void {
   const steps: [half: number, y: number][] = [[HALF, top - 45], [19, top - 59], [11, top - 72]];
   for (const [half, y] of steps) whitewash(px, r, cx - half, cx + half, y);
   steps.forEach(([half, y], i) => { // painted lines under the tiles, then the tiles
@@ -107,7 +117,7 @@ function house(px: Px, r: Dice, cx: number): void {
   coping(px, cx - 11, cx + 11, top - 29);
   px.hline(cx - 9, top - 25, 19, SLATE[0]);
   px.hline(cx - 9, top - 1, 19, STONE[3]).hline(cx - 11, top, 23, STONE[2]);
-  for (const s of [-1, 1]) pot(px, cx + s * 16);
+  pot(px, cx + dir * 16); // on the other side is the sugar
   for (let x = -HALF; x <= HALF; x++) if (Math.abs(x) > 11 && !px.get(cx + x, top + 1)) px.set(cx + x, top, (x + 60) % 7 === 0 ? STONE[0] : STONE[1]);
 }
 /** An orchid in a glazed pot. */
@@ -119,7 +129,7 @@ function pot(px: Px, x: number): void {
 const PORCH = 44;
 const COBWEB = ['wwwwwwwww', 'ww..w..w.', 'w.w.w.w..', 'w..ww....', 'wwwww....', 'w..w.....', 'w.w......', 'ww.......', 'w........'];
 /** An open porch leaning on the house, `dir` of it; its beam has not been dusted since last year. Returns the room Clawd has. */
-function porch(px: Px, r: Dice, x0: number, dir: number): Spot {
+function porch(px: Px, r: Dice, x0: number, dir: number, flue: number): Spot {
   const x1 = x0 + PORCH - 1, out = dir > 0 ? x1 : x0, by = top - 37;
   px.rect(x0, by, PORCH, top - by + 1, '#EEF1F0');
   for (let y = by + 6; y < top - 5; y += 4) for (let x = x0 + ((y >> 2) % 2) * 5 + 2; x < x1 - 4; x += 10) if (r() < 0.45) px.hline(x, y, 5, '#DDE4E7');
@@ -135,6 +145,13 @@ function porch(px: Px, r: Dice, x0: number, dir: number): Spot {
   px.hline(a, by - 14, n, SLATE[0]).hline(a, by - 15, n, SLATE[1]);
   for (let i = 3; i < n - 2; i += 6) px.rect(a + i, by - 16, 3, 1, SLATE[2]);
   { const e = dir > 0 ? a + n : a - 1; px.set(e, by - 15, SLATE[0]).set(e + dir, by - 16, SLATE[0]).set(e + dir, by - 17, SLATE[0]); }
+  // the kitchen chimney, on the side of the house
+  {
+    const c = flue - 4;
+    px.rect(c, by - 22, 8, 9, WALL[2])
+      .rect(c + 6, by - 22, 2, 9, WALL[1]).hline(c, by - 21, 8, SLATE[4]).rect(c - 1, by - 24, 10, 2, SLATE[1]).hline(c - 1, by - 25, 10, SLATE[0])
+      .rect(c + 2, by - 26, 4, 1, SLATE[0]);
+  }
   // rafters, the beam, the post on its stone
   for (let i = 2; i < PORCH - 2; i += 5) px.rect(x0 + i, by - 2, 2, 2, WOOD[2]);
   px.rect(x0, by, PORCH, 5, WOOD[1]).hline(x0, by, PORCH, WOOD[2]).hline(x0, by + 4, PORCH, WOOD[0]);
@@ -184,12 +201,12 @@ function pole(px: Px, x: number, y: number, len: number, across = false): void {
 
 /* ------------------------------------------------------------- the people */
 const CLOTHES: Outfit[] = [
-  ['#5F7FB8', '#46649C', '#EAF1FC', '#4B5566', '#3A4352'], ['#7F9B74', '#64805B', '#F1EBD2', '#565F6B', '#444C57'], ['#8C8FA8', '#70738D', '#F4F1E6', '#4B4F63', '#3B3F51'],
+  ['#6786BE', '#4F6DA6', '#EAF1FC', '#556072', '#444E5F'], ['#7F9B74', '#64805B', '#F1EBD2', '#565F6B', '#444C57'], ['#8C8FA8', '#70738D', '#F4F1E6', '#4B4F63', '#3B3F51'],
   ['#E8DFCB', '#CDC1A8', '#5C89CF', '#5B6C7B', '#435160'], ['#B98F86', '#9B726A', '#F6EBDD', '#5A5461', '#48424E'], ['#6A8E97', '#517480', '#F1EBD2', '#4E565F', '#3D454E'],
 ];
 const dressed = (r: Dice, more: Partial<Who> = {}): Who => {
   const w = who(r, pick(r, CLOTHES), { h: pick(r, [COBALT[1], '#8C8FA8', '#7F9B74', '#E8DFCB']), H: COBALT[0], n: '#F2F0E8', ...more });
-  return w.e === HAIRS[1] || w.e.startsWith('#3B') ? { ...w, e: '#45404D' } : w; // black hair in this light: a step paler, for the words above it
+  return w.e === HAIRS[1] || w.e.startsWith('#3B') ? { ...w, e: '#655D6C' } : w; // black hair in this light: a step paler, for the words above it
 };
 const STRAW: Partial<Who> = { h: AMBER[2], H: AMBER[1], t: COBALT[1] };
 const HEADS: Look['head'][] = ['bun', 'bare', 'scarf', 'scarf', 'knit', 'bare', 'bun', 'cap'];
@@ -349,36 +366,8 @@ function windowDressing(mid: Px, front: Px, parts: Part[], r: Dice, x0: number):
   stand(front, grown(r, { right: 'wave', left: 'hip', face: 'up' }), x0 + 53);
 }
 
-/** Paper, scissors, and what is done hung up to look at. 44 wide. */
-function paperCuts(mid: Px, front: Px, parts: Part[], r: Dice, x0: number): void {
-  for (const x of [x0 + 3, x0 + 38]) pole(mid, x, top - 41, 42);
-  for (let i = 0; i <= 33; i++) mid.set(x0 + 5 + i, top - 38 + Math.round(2.4 * Math.sin((i / 33) * Math.PI)), WEB);
-  [[8, 0], [18, 1], [28, 0]].forEach(([dx, k], i) => {
-    const p = new Px(9, 11);
-    p.rect(0, 0, 9, 10, '#FFFDF6').hline(0, 10, 9, '#DDD8CB');
-    p.sprite(k
-      ? ['r.rrr.r', '.rr.rr.', 'rr.r.rr', 'r.rrr.r', 'rr.r.rr', '.rr.rr.', 'r.rrr.r']
-      : ['...r...', '.rrrrr.', '.r.r.r.', 'rrr.rrr', '.r.r.r.', '.rrrrr.', '...r...'], { r: VERM[1] }, 1, 1);
-    parts.push({ type: 'sway', px: cut(p, 0, 0, () => '#A9B2B8')!.px, x: x0 + dx - 1, y: top - 37 + (i === 1 ? 1 : 0), amp: 1, dur: T(2.6 + r()), delay: T(-r() * 3) });
-  });
-  [0, 1, 2].forEach((of) => parts.push({ type: 'frame', px: SNIP[of], x: x0 + 27, y: top - 16, of, n: 3, dur: 0.9 }));
-  stand(mid, grown(r, { head: 'bun', body: 'jacket', left: 'hold', right: 'fore' }), x0 + 21, top - 5);
-  front.rect(x0 + 6, top - 9, 30, 2, WOOD[2]).hline(x0 + 6, top - 9, 30, WOOD[3]); // the table
-  for (let x = 0; x < 28; x++) front.vline(x0 + 7 + x, top - 7, x % 7 === 6 ? 5 : 6, x % 7 === 6 ? COBALT[0] : COBALT[1]);
-  for (let x = 2; x < 27; x += 5) front.set(x0 + 7 + x, top - 5, COBALT[4]).set(x0 + 6 + x, top - 4, COBALT[4]).set(x0 + 8 + x, top - 4, COBALT[4]).set(x0 + 7 + x, top - 3, COBALT[4]);
-  front.vline(x0 + 8, top - 1, 2, WOOD[0]).vline(x0 + 33, top - 1, 2, WOOD[0]);
-  front.rect(x0 + 9, top - 11, 6, 2, VERM[1]).hline(x0 + 9, top - 10, 6, VERM[0]).set(x0 + 29, top - 10, VERM[1]).set(x0 + 31, top - 10, VERM[1]).set(x0 + 26, top - 10, VERM[0]);
-  parts.push({
-    type: 'hop', px: child(r, { right: 'high', face: 'laugh', over: (p) => p.sprite(['r.r', '.r.', 'r.r'], { r: VERM[1] }, KID_WAIST + 3, 3) }),
-    x: x0 + 41 - KID_WAIST, y: top - KID_FEET, dur: T(2.4 + r()), delay: T(-r() * 2),
-  });
-}
-const SNIP = [['s...s', '.s.s.', '..s..', '.b.b.'], ['..s.s', '..ss.', '..s..', '.b.b.'], ['...s.', '..ss.', '..s..', '.bb..']].map((rows) => one(rows, { s: SLATE[2], b: COBALT[0] }));
-
-const MELON = ['.aAb.', 'aWAab', 'aAAab', '.aab.'], MELON_PALE = ['.wWv.', 'wWWwv', 'wWwwv', '.vvv.'];
-/** Malt candy under a green awning: little melons, amber and white, in flat baskets. 50 wide. */
+/** Malt sugar under a green awning, a year's worth of it: ribbed white melons as big as heads. 50 wide. */
 function candy(mid: Px, front: Px, parts: Part[], r: Dice, x0: number): void {
-  const pal = { a: AMBER[1], A: AMBER[2], W: AMBER[3], b: AMBER[0], w: '#FBF1DC', v: '#E2CFA8' };
   for (const x of [x0 + 3, x0 + 34]) pole(mid, x, top - 38, 39);
   for (let x = -1; x <= 39; x++) {
     const seg = Math.floor((x + 1) / 5) % 2, long = [5, 6, 7, 6, 5][(x + 1) % 5];
@@ -386,19 +375,15 @@ function candy(mid: Px, front: Px, parts: Part[], r: Dice, x0: number): void {
       ? (y > 8 ? AWNING_SHADE : AWNING)
       : y < 2 ? BAMBOO[2] : y > 8 ? BAMBOO[0] : BAMBOO[1]);
   }
-  stand(mid, grown(r, { head: 'cap', body: 'apron', left: 'hold', right: 'wave' }), x0 + 19, top - 9);
-  front.rect(x0 + 2, top - 11, 35, 2, WOOD[2]).hline(x0 + 2, top - 11, 35, WOOD[3]);
-  for (let x = 0; x < 33; x++) front.vline(x0 + 3 + x, top - 9, 9, x % 8 === 7 ? WOOD[0] : x % 8 === 0 ? WOOD[2] : WOOD[1]);
-  front.hline(x0 + 3, top - 5, 33, WOOD[2]);
-  for (const [i, x] of [x0 + 3, x0 + 25].entries()) { // baskets heaped with it
-    front.rect(x, top - 14, 11, 2, POLE[1]).hline(x, top - 14, 11, POLE[2]).hline(x + 1, top - 12, 9, POLE[0]);
-    for (const [dx, dy] of [[0, -17], [6, -17], [3, -20]]) front.sprite((dx + i) % 2 ? MELON_PALE : MELON, pal, x + dx, top + dy);
-  }
-  for (const [dx, k] of [[15, 0], [20, 1]]) front.sprite(k ? MELON_PALE : MELON, pal, x0 + dx, top - 15);
+  stand(mid, grown(r, { head: 'cap', body: 'apron', left: 'hold', right: 'wave' }), x0 + 19, top - 16);
+  front.rect(x0 + 2, top - 9, 35, 2, WOOD[2]).hline(x0 + 2, top - 9, 35, WOOD[3]);
+  for (let x = 0; x < 33; x++) front.vline(x0 + 3 + x, top - 7, 7, x % 8 === 7 ? WOOD[0] : x % 8 === 0 ? WOOD[2] : WOOD[1]);
+  for (const x of [8, 31]) melonOn(front, x0 + x, top - 14, 6.4, 4.6);
+  melonOn(front, x0 + 19, top - 13, 5.4, 3.8);
   standKid(front, child(r, { left: 'up', face: 'up' }), x0 + 44);
   if (r() < 0.6) parts.push({
-    type: 'hop', px: child(r, { right: 'up', face: 'laugh', over: (p) => p.sprite(['.aA.', 'aWAb', '.ab.'], pal, KID_WAIST + 2, 0) }),
-    x: x0 - 3 - KID_WAIST + 1, y: top - KID_FEET, dur: T(1.8 + r()), delay: T(-r() * 2),
+    type: 'hop', px: child(r, { right: 'up', face: 'laugh', over: (p) => sugar(p, KID_WAIST + 3, 3, 2.6, 2.4) }), x: x0 - 3 - KID_WAIST + 1,
+    y: top - KID_FEET, dur: T(1.8 + r()), delay: T(-r() * 2),
   });
 }
 
@@ -455,29 +440,233 @@ function bamboo(back: Px, mid: Px, parts: Part[], r: Dice, x0: number, jar: bool
   }
 }
 
-/** Two of them with the wardrobe between them. 46 wide. */
-function carriers(parts: Part[], r: Dice, x0: number): void {
-  const p = new Px(46, 34);
-  lay(p, grown(r, { body: 'jacket', right: 'fore', left: 'down' }), 0, 15); lay(p, grown(r, { body: 'jacket', left: 'fore', right: 'down' }), 31, 15);
-  const c = new Px(22, 28); c.rect(1, 1, 20, 24, WOOD[2])
-    .rect(0, 1, 22, 2, WOOD[3]).rect(2, 4, 8, 13, WOOD[1]).rect(12, 4, 8, 13, WOOD[1]).rect(3, 5, 6, 11, '#EADFC8').rect(13, 5, 6, 11, '#EADFC8');
-  for (const X of [3, 13]) c.vline(X + 2, 5, 11, WOOD[3]).hline(X, 9, 6, WOOD[3]).hline(X, 13, 6, WOOD[3]);
-  c.set(9, 11, AMBER[1]).set(12, 11, AMBER[1]).rect(2, 18, 18, 5, WOOD[1]).rect(3, 19, 16, 3, WOOD[2]).rect(10, 20, 2, 1, AMBER[1]).rect(2, 25, 2, 2, WOOD[0]).rect(18, 25, 2, 2, WOOD[0]);
-  lay(p, cut(c, 0, 0, line)!.px, 11, 1);
-  parts.push({ type: 'pace', px: p, x: x0, y: top - 31, dur: T(3.2 + r()), delay: T(-r() * 3) });
+/* ----------------------------------------------------- the evening's visitors */
+const DEED = { b: '#7A748C', B: '#5F5A72', w: WHITE, k: INK };
+/** The Kitchen God's two attendants: the good deeds of the year weigh nothing and lift the one who has them off his feet, the
+ *  other cannot get the lid on the bad ones. A child sweeps one that got out under the mat, where there are some. 58 wide. */
+function jars(mid: Px, front: Px, parts: Part[], late: Part[], r: Dice, x0: number): void {
+  const A = dressed(r, { j: '#8DB38A', J: '#6E956D', t: AMBER[2], p: '#5F7F66', P: '#4F6C57', h: HAT[1], H: HAT[0] }),
+    B = dressed(r, { j: '#A9A6C2', J: '#8C89A8', t: AMBER[2], p: '#6A6782', P: '#575470', h: HAT[1], H: HAT[0] });
+  const good = new Px(18, 27); lay(good, person(A, { head: 'scholar', body: 'robe', face: 'up', right: 'high', left: 'out', line }), 0, 9);
+  lay(good, cut(new Px(9, 9).sprite(['..yyy..', '.wwwww.', 'wwYwwWW', 'wwwwwWW', '.wwwWW.'], { y: AMBER[1], w: WHITE, W: COBALT[3], Y: AMBER[1] }, 1, 1), 0, 0, line)!.px, 9, 4);
+  parts.push({ type: 'bob', px: good, x: x0, y: top - FEET - 9 - 4, dur: 2.4, delay: T(-r() * 2) });
+  for (const [x, y] of [[7, 3], [19, 6], [14, -2]] as Spot[]) late.push({
+    type: 'blink', px: one(['.a.', 'aba', '.a.'], { a: AMBER[2], b: AMBER[1] }), x: x0 + x, y: top - 32 + y, dur: T(1.6 + r()), delay: T(-r() * 2),
+  });
+  const m = x0 + 28; // the bad ones: a jar as big as he is, the lid will not stay on
+  stand(mid, person(B, { head: 'scholar', body: 'robe', left: 'hold', right: 'hold', line }), m, top - 21);
+  front.ellipse(m + 0.5, top - 7, 10.5, 8.4, (x, y) => (y > top ? '' : x < m - 5 ? GLAZE[2] : x > m + 5 ? GLAZE[0] : GLAZE[1]))
+    .rect(m - 7, top - 15, 15, 2, GLAZE[2]).hline(m - 7, top - 13, 15, GLAZE[0]).hline(m - 9, top - 8, 19, GLAZE[0])
+    .hline(m - 9, top - 7, 19, GLAZE[2]);
+  [0, 1].forEach((of) => {
+    const p = new Px(21, 10);
+    if (of) p.sprite(['.BbbbbbbB.', '.bwkbbwkb.', '.bwkbbwkb.'], DEED, 5, 5);
+    p.rect(2, of ? 2 : 5, 17, 2, GLAZE[2]).hline(2, of ? 4 : 7, 17, GLAZE[0]).rect(8, of ? 0 : 3, 5, 2, GLAZE[1]);
+    parts.push({ type: 'frame', px: p.outline(line), x: m - 10, y: top - 23, of, n: 2, dur: 1.8 });
+  });
+  const X = x0 + 46; // the mat, with something under it, and one that will be
+  front.sprite(['.....pppp.......', '...ppqqqqpp.....', 'ppqqppppppqqpppp', 'qPqPqPqPqPqPqPqP'], { p: POLE[1], q: POLE[2], P: POLE[0] }, X - 3, top - 3);
+  const wearing = dressed(r); [0, 1].forEach((of) => {
+    const p = new Px(24, 17); lay(p, kid(wearing, { head: 'tuft', body: 'jacket', left: 'hold', right: 'hold', line }), of, 0);
+    p.line(5 + of, 7, 12 + of * 3, 11, POLE[0]).sprite(['.ss', 'ssS', 'sSs'], { s: AMBER[2], S: AMBER[1] }, 12 + of * 3, 11);
+    parts.push({ type: 'frame', px: p, x: X - 7, y: top - KID_FEET - 5, of, n: 2, dur: 1.2 });
+  });
+  parts.push({ type: 'pace', px: cut(new Px(7, 6).sprite(['.bbb.', 'bwbwb', 'bbbbB', 'b.b.B'], DEED, 1, 1), 0, 0, line)!.px, x: X + 6, y: top - 9, dur: 1.2, delay: 0 });
+}
+/** The Kitchen God's wife is after him on a small cloud, with his supper in a cloth: he went without it. 36 wide. */
+function wife(parts: Part[], r: Dice, x0: number, dir: number): void {
+  const p = new Px(36, 36), pal = who(r, ['#5C89CF', COBALT[1], AMBER[2], '#EAF1FC', '#C6D6EE'], { e: GREY, a: VERM[1], H: AMBER[1], s: SKINS[0], c: '#F2A08E' });
+  const smoke = new Px(36, 36); for (const [x, y, rad] of [[8, 29, 3], [13, 28, 3.6], [19, 29, 3.4], [24, 28.5, 2.6]]) smoke.disc(x, y, rad, (_, Y) => (Y > y + 0.5 ? SMOKE[1] : Y < y - 1 ? SMOKE[3] : SMOKE[2])); lay(p, smoke.outline(SMOKE[0]), 0, 0);
+  lay(p, person(pal, { head: 'flower', body: 'skirt', face: 'laugh', right: 'reach', left: 'hip', line }), 8, 10);
+  const box = new Px(13, 15).sprite([
+    '..bb...bb..', '...bb.bb...', '....bbb....', 'aaaabbbaaaa', 'AAAAbBbAAAA', 'aaaabBbaaaa', 'AAAAbBbAAAA', 'aaaabBbaaaa', 'AAAAbBbAAAA',
+  ], { a: AMBER[2], A: AMBER[1], b: COBALT[1], B: COBALT[0] }, 1, 1)
+    .outline(line);
+  lay(p, box, 18, 5); p.rect(22, 16, 3, 2, SKINS[0]).set(21, 18, COBALT[1]).set(22, 18, COBALT[1]);
+  parts.push({ type: 'bob', px: dir > 0 ? p : flipped(p), x: x0, y: top - 58, dur: 2.8, delay: T(-r() * 2) });
 }
 
-/** Somebody with a broom. 26 wide. */
-function sweeper(parts: Part[], late: Part[], r: Dice, x0: number): void {
-  const wearing = dressed(r), head = pick(r, ['scarf', 'bare', 'knit'] as const);
-  [0, 1, 2].forEach((of) => {
-    const p = new Px(30, 26); lay(p, person(wearing, { head, body: 'jacket', left: 'hold', right: 'hold', line }), 2, 8);
-    const foot: Spot = [[23, 23], [19, 24], [15, 24]][of] as Spot;
-    p.line(8 + of, 12, foot[0], foot[1] - 5, POLE[0]).line(9 + of, 12, foot[0] + 1, foot[1] - 5, POLE[1]);
-    p.sprite(['.bb.', '.ss.', 'ssSs', 'sSsS', 'sSsS'], { b: COBALT[1], s: AMBER[2], S: AMBER[1] }, foot[0] - 2 + (1 - of), foot[1] - 4);
-    parts.push({ type: 'frame', px: p, x: x0, y: top - 24, of, n: 3, dur: 1.5 });
+/* ------------------------------------------------------ the one from the stove */
+// Zhang Dan, the Kitchen God, has watched the family from the stove all year. On this evening he rides up to heaven to say
+// what he saw, and they give him malt sugar first: then he says only sweet things, or his teeth stick and he says nothing.
+const HAT = ['#5A5565', '#7D778A'], ROBE = ['#C9503F', '#E46F58'], COAT = ['#C99A66', '#E6C08D', '#F6E0BC'], MANE = '#A97658';
+const SMOKE = ['#A9B9CA', '#CBD7E3', '#E9EFF5', '#FBFCFE'], MALT = ['#CF9C55', '#EBCF9D', '#F8E9CB', '#FFFCF3'], PINK = '#EF8C78', MALT_LINE = '#BE8C50';
+const KITCHEN = { w: 55, h: 58, x: 27, y: 46 }; // the middle of the horse, and the row its hooves stand on
+const HORSE = [
+  '.........................h..h.....',
+  '........................mhHmhH....',
+  '.......................mmhhhhhh...',
+  '......................mmmhhhhhhh..',
+  '.....................mmmhhhhhhhhh.',
+  '.....................mmhhhhkhhrhh.',
+  '.....................mmhhhhkhhrwww',
+  'mm..................mmmhhhhhhrwwww',
+  'mmm.................mmhhhpphhrwwkw',
+  '.mmm.....hhhhhhhhh.mmmhhhpphhrwwww',
+  '.mmmm..lllllhhhhhhhmmhhhhhhhH.www.',
+  '..mmmmlllllhhhhhhhhhhhhhhhHH......',
+  '...mmhllllhhhhhhhhhhhhhhhHH.......',
+  '...m.hhhhhhhhhhhhhhhhhhhhHH.......',
+  '.....hhhhhhhhhhhhhhhhhhhhH........',
+  '.....HhhhhhhhhhhhhhhhhhhHH........',
+  '......HHhhhhhhhhhhhhhhhHH.........',
+];
+const LEGS = [
+  ['.....hhHHHHHHHHHHHHHHHHhhh........', '....hhh..hhh........HHH.hhhh......', '..bhhh...HHH.........HH...hhhb....', '..bb......bbb.........bb....bb....'],
+  ['......hHHHHHHHHHHHHHHHhhh.........', '.......hhhhHH......HHhhh..........', '........hhbHHb....bHHhhb..........', '.........bb.bb....bb.bb...........'],
+  ['....hhhHHHHHHHHHHHHHHHHhhhh.......', '..hhhhHHH............HHHhhhhh.....', 'bbhhHHH..................HHhhhbb..', '..................................'], // down flat
+];
+interface Ride { legs?: 0 | 1 | 2; eyes?: 'open' | 'down' | 'shut' | 'wide'; mouth?: 'left' | 'right' | 'stuck' | 'gape'; does?: 'chew' | 'pull' | 'tug' | 'hush' | 'read' | 'shake' | 'wave' | 'high' | 'hold'; hat?: number }
+/** A drop of malt sugar between two points: it sags. */
+function strand(p: Px, x0: number, y0: number, x1: number, y1: number, sag: number): void {
+  const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
+  for (let i = 0; i <= n; i++) { const t = i / n, x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t + 4 * sag * t * (1 - t); p.set(x, y, MALT[1]).set(x, y + 1, AMBER[1]); }
+}
+function kitchenGod({ legs = 0, eyes = 'open', mouth = 'left', does = 'chew', hat = 0 }: Ride): Px {
+  const p = new Px(KITCHEN.w, KITCHEN.h), hx = KITCHEN.x - 14, foot = KITCHEN.y, hy = foot - 20, squash = legs === 2 ? 2 : 0;
+  // the smoke he rides on
+  const smoke = new Px(KITCHEN.w, KITCHEN.h);
+  if (legs === 2) smoke.ellipse(KITCHEN.x, foot + 2, 20, 3, SMOKE[2]);
+  else for (const [x, y, rad] of [
+    [-14, 3, 3], [-8, 2, 3.6], [-1, 3, 3.6], [6, 2, 3.6], [12, 3, 3], [16, 1, 2.4],
+  ]) smoke.disc(KITCHEN.x + x, foot + y + (legs ? 0.5 : 0), rad, (_, Y) => (Y > foot + y + 1 ? SMOKE[1] : Y < foot + y - 1 ? SMOKE[3] : SMOKE[2]));
+  lay(p, smoke.outline(SMOKE[0]), 0, 0);
+  // the horse, saddled
+  const pal = { h: COAT[1], H: COAT[0], l: COAT[2], m: MANE, k: INK, w: '#FFF6E6', p: PINK, r: ROBE[0], b: MANE };
+  const horse = new Px(KITCHEN.w, KITCHEN.h).sprite(HORSE, pal, hx, hy + squash).sprite(LEGS[legs], pal, hx, hy + 17 + (squash >> 1));
+  if (eyes === 'shut' || legs === 2) for (const y of [5, 6]) horse.set(hx + 27, hy + squash + y, y === 5 ? COAT[1] : INK);
+  if (legs === 2) horse.set(hx + 26, hy + squash + 6, INK).set(hx + 28, hy + squash + 6, INK);
+  lay(p, horse.outline(line), 0, 0);
+  // he
+  const g = new Px(KITCHEN.w, KITCHEN.h), mx = KITCHEN.x - 3, y0 = hy - 13 + squash; // the middle of his face, the row the hat begins on
+  const robe = { r: ROBE[1], R: ROBE[0], y: AMBER[1], Y: AMBER[2], b: HAT[0], w: '#FFFDF6' };
+  g.sprite([
+    '...rrrrrrrrrrR...', '..rrrrrrrrrrrRR..', '.rrrrrrrrrrrrrRR.', '.rrrrrrrrrrrrrRR.', '.rrrrrrrrrrrrRRR.', '..yYyyYyyYyyYyy..', '..rrrrrrrrrrrRR..',
+    '.rrrrrrrrrrrrRRR.', '.rrrrrrrRrrrrRRR.', '.yyrrrryRrrrryyy.', '...yyyy..yyyy....', '..bbb............',
+  ], robe, mx - 8, y0 + 14);
+  const face = { s: SKINS[0], S: SKINS[1], c: PINK, e: HAT[0], E: HAT[1], k: INK, w: WHITE, a: MALT[1], A: AMBER[1], d: '#A8503F' };
+  g.sprite([
+    '.....sssssssss.....', '....sssssssssss....', '....seesssssees....', '....sssssssssss....', '....sssssssssss....', '...sssssssssssss...',
+    '..ssccsssssssccss..', '..scccseeeeescccs..', '..sscceeeeeeeccss..', '...sseeeeeeeeess...', '....eeeeeeeeeee....', '.....eeeeEeeee.....',
+    '.....eeEeeeEee.....', '......eeeeEee......', '......eeEeeee......', '.......eeeEe.......', '.......eeeee.......', '........eEe........',
+    '........eee........', '.........e.........',
+  ], face, mx - 9, y0 + 6);
+  const cheek = (side: number) => g.rect(side < 0 ? mx - 8 : mx + 6, y0 + 12, 3, 3, PINK)
+    .set(side < 0 ? mx - 9 : mx + 9, y0 + 12, SKINS[0]).set(side < 0 ? mx - 9 : mx + 9, y0 + 13, SKINS[0])
+    .set(side < 0 ? mx - 9 : mx + 9, y0 + 14, SKINS[0]); // full of it
+  if (mouth === 'left' || mouth === 'stuck') cheek(-1); if (mouth === 'right' || mouth === 'stuck') cheek(1);
+  for (const x of [mx - 3, mx + 3]) eyes === 'shut'
+    ? g.hline(x - 1, y0 + 11, 3, INK)
+    : eyes === 'wide' ? g.rect(x - 1, y0 + 9, 3, 3, WHITE).rect(x, y0 + 10, 1, 1, INK) : g.vline(x, y0 + (eyes === 'down' ? 11 : 10), 2, INK);
+  if (mouth === 'gape') g.sprite(['.wwwww.', 'daddadd', 'daddadd', 'daddadd', '.wwwww.'], face, mx - 3, y0 + 13); // two rows of teeth and what is between them
+  else if (mouth === 'stuck') g.sprite(['wwwww', 'aAaAa', 'wwwww'], face, mx - 2, y0 + 14);
+  else g.sprite(['wwwAw'], face, mx - 2, y0 + 15);
+  // his hat: a high crown, a pin, two wings on wires
+  const hy0 = y0 - hat;
+  g.sprite([
+    '...........KKKKK...........', '..........KqKKKKK..........', '.KKK......KqKKKKK......KKK.', 'KqKKK.....KqKKKKK.....KKKqK',
+    'KqKKKKK..KKKKYKKKK..KKKKKqK', '.KKK..KKKKKKYyYKKKKKK..KKK.', '........KKKKKYKKKKK........', '........yyyyyyyyyyy........',
+  ], { K: HAT[0], q: HAT[1], y: AMBER[1], Y: AMBER[2] }, mx - 13, hy0);
+  // what the arms do: the near one is on the left, the other has the reins
+  const arm = (pts: Spot[], hand: Spot) => {
+    pts.forEach(([x, y]) => g.rect(mx + x, y0 + y, 3, 3, ROBE[1]).set(mx + x + 2, y0 + y + 2, ROBE[0]));
+    g.rect(mx + hand[0], y0 + hand[1], 3, 2, SKINS[0]);
+  };
+  const melon = (x: number, y: number) => sugar(g, mx + x, y0 + y, 4, 3.4);
+  const reins = () => { arm([[6, 17], [8, 18]], [11, 18]); };
+  if (does === 'chew') { reins(); arm([[-10, 17], [-12, 17]], [-13, 15]); melon(-13, 12); strand(g, mx - 9, y0 + 12, mx - 3, y0 + 15, 1); }
+  if (does === 'pull' || does === 'tug') {
+    const far = does === 'tug' ? 3 : 0;
+    reins();
+    arm([[-10, 17], [-12, 17], [-13 - (far >> 1), 16]], [-15 - far, 15]);
+    melon(-16 - far, 12);
+    strand(g, mx - 12 - far, y0 + 13, mx - 2, y0 + 15, 3 - (far >> 1));
+  }
+  if (does === 'hush') { arm([[6, 17], [5, 17]], [2, 15]); arm([[-10, 17], [-8, 17]], [-5, 15]); }
+  if (does === 'hold') { arm([[6, 17], [5, 18]], [3, 18]); arm([[-10, 17], [-8, 18]], [-6, 18]); }
+  if (does === 'wave' || does === 'high') {
+    reins();
+    arm([[-10, 16], [-12, 15], ...((does === 'high' ? [[-14, 12], [-16, 9]] : [[-14, 14], [-16, 13]]) as Spot[])], does === 'high' ? [-17, 6] : [-19, 11]);
+  }
+  g.outline(line);
+  if (does === 'read' || does === 'shake' || does === 'hold') { // the report: a roll as long as he is, and little marks on it that nobody will hear
+    const s = new Px(KITCHEN.w, KITCHEN.h), long = does === 'hold' ? 3 : 20, dx = does === 'shake' ? 1 : 0;
+    s.rect(mx - 6, y0 + 21, 13, long, '#FFFDF4').vline(mx + 6, y0 + 21, long, '#EADFC3');
+    for (let y = 2; y < long - 2; y += 3) for (let x = 1; x < 10; x += 4) s.rect(mx - 6 + x + (y % 2), y0 + 21 + y, 2, 1, (x + y) % 5 === 0 ? ROBE[1] : COBALT[2]);
+    for (const y of [y0 + 20, y0 + 21 + long]) s.rect(mx - 7 + (y > y0 + 20 ? dx : 0), y, 15, 2, COBALT[1]).hline(mx - 7 + (y > y0 + 20 ? dx : 0), y, 15, COBALT[2]);
+    lay(g, s.outline(line), 0, 0);
+    for (const x of [-9, 7]) g.rect(mx + x + (x < 0 ? -2 : 2), y0 + 18, 3, 4, ROBE[1]).rect(mx + x, y0 + 20, 3, 3, SKINS[0]);
+  }
+  lay(p, g, 0, 0);
+  return p;
+}
+/** A sugar melon with the middle at (x, y): white, ribbed, a twist on top, as they come from the malt. */
+function sugar(px: Px, x: number, y: number, rx: number, ry: number): void {
+  const ribs = rx > 7 ? [-0.78, -0.42, 0, 0.42, 0.78] : [-0.6, 0, 0.6];
+  px.ellipse(x + 0.5, y + 0.5, rx, ry, (X, Y) => {
+    const v = (Y + 0.5 - y - 0.5) / ry, u = (X + 0.5 - x - 0.5) / (rx * Math.sqrt(Math.max(0.04, 1 - v * v))), half = 0.5 / rx;
+    if (ribs.some((k) => Math.abs(u - k) <= half + 0.02) && v > -0.8) return rx > 7 && v > 0.35 ? MALT[0] : MALT[1];
+    const k = ribs.findIndex((e) => u < e), from = k < 0 ? ribs.at(-1)! : (ribs[k - 1] ?? -1);
+    return v > 0.7 || u > 0.84 ? (rx > 5 ? MALT[1] : MALT[2]) : u - from < 0.24 && v < 0.2 ? MALT[3] : rx > 5 ? MALT[2] : MALT[3];
   });
-  puffs(late, x0 + 24, top - 4, { n: 3, rise: 5, drift: -7, dur: 2.2 });
+  px.rect(x - (rx > 7 ? 1 : 0), Math.round(y - ry) - 1, rx > 7 ? 3 : 1, 2, MALT[1]);
+}
+
+/** One of them with its line, over whatever is behind it. */
+function melonOn(on: Px, x: number, y: number, rx: number, ry: number): void {
+  const p = new Px(30, 26); sugar(p, 14, 13, rx, ry); lay(on, p.outline(line), x - 14, y - 13);
+}
+/** What the evening is about, by the door in every scene: a sugar melon as big as a child, on a blue-and-white plate. If there is
+ *  room, somebody has touched it. `out` is the side of it that is away from the door. */
+function treat(front: Px, parts: Part[], r: Dice, x: number, out: number, room: boolean): void {
+  const p = new Px(24, 11).rect(4, 6, 16, 4, WOOD[1])
+    .hline(3, 5, 18, WOOD[3]).hline(3, 6, 18, WOOD[2]).rect(8, 8, 8, 2, WOOD[0]).rect(2, 2, 20, 2, COBALT[4]).rect(4, 4, 16, 1, COBALT[1]); for (let i = 3; i < 21; i += 3) p.set(i, 3, COBALT[1]);
+  lay(front, p, x - 11, top - 9); sugar(front, x, top - 14, 9.5, 7.4);
+  if (!room) return;
+  const k = new Px(27, 15); strand(k, 11, 9, 25, 6, 2); lay(k, child(r, { right: 'fore', left: 'out', face: 'laugh' }), 0, 0);
+  parts.push({ type: 'pace', px: out < 0 ? k : flipped(k), x: out < 0 ? x - 31 : x + 5, y: top - KID_FEET, dur: 2.2, delay: T(-r()) });
+}
+
+/** Up on the smoke, down with a thud when it gives out, up again, a report nobody will hear: his evening goes by Clawd's clock.
+ *  `fall`: the soot comes down; `choo`: it sneezes; `hi`: it waves. The house is on the side -dir of the porch at x0. */
+function heavenward(x0: number, dir: number, { fall, choo, hi }: { fall: number; choo: number; hi: number }, dur: number): Part {
+  const drawn = {
+    ride0: {}, ride1: { legs: 1, mouth: 'right' }, pull: { does: 'pull', eyes: 'shut' }, tug: { does: 'tug', legs: 1, mouth: 'stuck', eyes: 'wide' },
+    sink0: { does: 'hush', eyes: 'down', mouth: 'stuck' }, sink1: { does: 'hush', eyes: 'wide', mouth: 'stuck', legs: 1 }, prim: { does: 'hush', eyes: 'shut', mouth: 'stuck' }, thud: {
+      legs: 2, eyes: 'shut', mouth: 'stuck', does: 'hold', hat: 3,
+    }, sat: { legs: 2, eyes: 'shut', mouth: 'stuck', does: 'hold' },
+    blown: {
+      does: 'tug', legs: 1, eyes: 'wide', mouth: 'stuck', hat: 3,
+    }, hold: { does: 'hold', mouth: 'stuck' }, read: { does: 'read', mouth: 'gape' }, shake: { does: 'shake', mouth: 'gape', legs: 1, eyes: 'shut' }, wave: { does: 'wave', mouth: 'stuck' }, high: { does: 'high', legs: 1, mouth: 'stuck' },
+  } satisfies Record<string, Ride>;
+  type Name = keyof typeof drawn;
+  const names = Object.keys(drawn) as Name[], sheet = Object.values(drawn).map((d: Ride) => (dir > 0 ? kitchenGod(d) : flipped(kitchenGod(d))));
+  const beats: Beat[] = [], X = dir > 0 ? x0 - 1 : x0 + PORCH - KITCHEN.w + 1, ridge = top - 53, UP = 12;
+  let t = 0;
+  const put = (n: Name, ms: number, lift: number) => { beats.push([t, X, ridge - lift - KITCHEN.y, names.indexOf(n)]); t += ms; };
+  /** At a trot on nothing, chewing, until `end`. */
+  const trot = (end: number, lift = UP) => { for (let i = 0; t < end; i++) put(i % 2 ? 'ride1' : 'ride0', Math.min(340, end - t), lift + ((i >> 1) % 2)); };
+  const bite = () => { put('pull', 420, UP); put('tug', 620, UP + 1); put('pull', 160, UP); };
+  trot(2600); bite(); trot(6200); bite(); trot(fall - 4200);
+  for (let i = 0, lift = UP; lift > 0; i++, lift--) put(i % 2 || lift < 4 ? 'sink1' : 'sink0', (fall - t) / lift, lift); // the smoke gives out
+  t = fall; put('thud', 420, 0); put('sat', 700, 0);
+  while (t < choo + 80) { put('sink0', Math.min(1500, choo + 80 - t), 0); if (t < choo + 80) put('prim', Math.min(260, choo + 80 - t), 0); } // it was not me
+  for (const lift of [3, 7, 11, 14, 15, 14]) put('blown', 80, lift);
+  put('tug', 500, UP + 1); trot(t + 2700);
+  for (let k = 0; k < 2; k++) {
+    put('hold', 700, UP);
+    put('read', 1100, UP);
+    for (let i = 0; i < 4; i++) { put('shake', 210, UP); put('read', 210, UP + 1); }
+    put('read', 500, UP);
+    put('hold', 700, UP);
+    trot(t + 2700);
+    if (t > hi - 6500) break;
+  }
+  if (t < hi - 1600) { bite(); trot(hi + 300); }
+  t = Math.min(t, hi + 300); while (beats.at(-1)![0] >= t) beats.pop();
+  for (let i = 0; t < dur * 1000 - 240; i++) put(i % 2 ? 'wave' : 'high', 230, UP + ((i >> 1) % 2)); // hello down there
+  put('ride1', 0, UP);
+  return act(sheet, inOrder(beats.filter(([at]) => at < dur * 1000)), dur);
 }
 
 /* ------------------------------------------------------------------- Clawd */
@@ -486,11 +675,12 @@ const SOOT = ['#5D6873', '#7B8791', '#9BA6AF', '#C0C9CF'];
 function sooty(p: Px): Px { p.d = p.d.map((c) => (c === '#D77757' ? '#8B959E' : c === '#9C4A32' ? '#5D6873' : c)); return p; }
 /**
  * Clawd dusts the beam with a feather duster on a pole three times its own height. A stroke, another, and a year of
- * soot comes down on it: grey from head to foot, it blinks, it cannot help it, and one sneeze later it is itself again, a
- * good way back. Then the owner of the web comes down to see who was there. They both get a fright. The corner stays as it is.
- * Crab, pole, soot and spider keep time with each other. It needs 38 px from `a` on.
+ * soot (somebody landed on the roof) comes down on it: grey from head to foot, it blinks, it cannot help it, and one
+ * sneeze later it is itself again, a good way back. Then the owner of the web comes down to see who was there. They both
+ * get a fright. The corner stays as it is. Crab, pole, soot and spider keep time with each other. It needs 38 px from
+ * `a` on.
  */
-function dusting(a: number): Part[] {
+function dusting(a: number): { acts: Part[]; dur: number; fall: number; choo: number; hi: number } {
   const foot = top + 1, beam = top - 32; // the first row under the beam
   const looks = {
     still: {}, blink: { shut: true }, left: { look: -1 }, right: { look: 1 },
@@ -636,19 +826,23 @@ function dusting(a: number): Part[] {
   for (let i = 0; X < left - 6; i++) { X++; at(`w${((i >> 1) % 2) as 0 | 1}`, 170); }
   at('right', 260); take(0); at('holdRight', 420); at('holdShut', 130);
   walk(a + 9, 120); take(0); at('hold', 260);
-  for (let i = 0; i < 3; i++) { at('hiUp', 180); at('hiOut', 180); } // hello from down here
-  at('hold', 300);
+  const hi = s.now();
+  for (let i = 0; i < 5; i++) { at('hiUp', 200); at('hiOut', 200); } // hello from down here
+  at('hold', 700);
 
   const crab = s.part(), dur = crab.dur;
-  return [act(wands, inOrder(wand), dur), act(spiders, inOrder([[0, sx - 8, beam, 0], ...spider]), dur), act(clouds, inOrder([[0, X - mid, beam, 0], ...soot]), dur), crab];
+  return {
+    acts: [act(wands, inOrder(wand), dur), act(spiders, inOrder([[0, sx - 8, beam, 0], ...spider]), dur), act(clouds, inOrder([[0, X - mid, beam, 0], ...soot]), dur), crab],
+    dur, fall, choo, hi,
+  };
 }
 
 /* ----------------------------------------------------------------- the quay */
-type Act = 'lengths' | 'quilts' | 'window' | 'paper' | 'tub' | 'candy' | 'furniture' | 'bridge' | 'bamboo' | 'jar' | 'carriers' | 'sweeper';
+type Act = 'lengths' | 'quilts' | 'window' | 'tub' | 'candy' | 'furniture' | 'bridge' | 'bamboo' | 'jar' | 'jars' | 'wife';
 /** How much of the quay each takes. */
-const ROOM: Record<Act, number> = { lengths: 58, quilts: 80, window: 64, paper: 50, tub: 60, candy: 58, furniture: 56, bridge: 70, bamboo: 32, jar: 32, carriers: 50, sweeper: 30 };
-/** What fills a wide quay, again and again. */
-const FILL: Act[] = ['bamboo', 'sweeper', 'lengths', 'carriers', 'furniture', 'window', 'quilts', 'tub', 'jar', 'paper', 'bridge', 'candy'];
+const ROOM: Record<Act, number> = { lengths: 58, quilts: 80, window: 64, tub: 60, candy: 58, furniture: 56, bridge: 70, bamboo: 32, jar: 32, jars: 60, wife: 38 };
+/** What fills a wide quay, again and again; those who are somebody come once. */
+const FILL: Act[] = ['bamboo', 'lengths', 'furniture', 'window', 'quilts', 'tub', 'jar', 'bridge', 'candy'];
 
 /** A garden wall along the back, with openwork windows in it. */
 function gardenWall(px: Px, r: Dice, x0: number, x1: number): void {
@@ -690,14 +884,17 @@ function littleNewYearStrip(w: number, seed: number): Strip {
   const parts: Part[] = [], late: Part[] = [];
   // ---- the house, and beside it the porch where Clawd works: both whole on the narrowest strip
   const need = 78;
-  let cx = clampI(w * (0.28 + r() * 0.44), 30, w - 31);
+  let cx = clampI(w * (0.24 + r() * 0.52), 30, w - 31);
   if (w < 270) cx = r() < 0.5 ? Math.min(w - need, 30 + Math.floor(r() * 3)) : Math.max(need, w - 31 - Math.floor(r() * 3)); // all the room there is on one side
   const dir = w - cx >= need && (cx < need || w - cx >= cx) ? 1 : -1, P = dir > 0 ? cx + HALF + 1 : cx - HALF - PORCH;
-  const [a] = porch(mid, r, P, dir);
-  house(mid, r, cx);
+  const flue = dir > 0 ? P + 5 + Math.floor(r() * 4) : P + PORCH - 6 - Math.floor(r() * 4); // where the chimney is
+  const [a] = porch(mid, r, P, dir, flue);
+  house(mid, r, cx, dir);
+  const room = (dir > 0 ? cx : w - 1 - cx) > 48; // for a child beside the sugar
+  treat(front, parts, r, cx - dir * 19, -dir, room);
 
   // ---- who stands where: every act has a stretch of the quay to itself, in a different order each time
-  const x0 = Math.min(cx - HALF - 4, P - 5), x1 = Math.max(cx + HALF + 4, P + PORCH + 5);
+  const own = HALF + (room ? 20 : 4), x0 = dir > 0 ? cx - own : P - 5, x1 = dir > 0 ? P + PORCH + 5 : cx + own;
   const sides = [{ a: 1, b: x0, acts: [] as Act[] }, { a: x1, b: w - 1, acts: [] as Act[] }];
   const free = (s: (typeof sides)[number]) => s.b - s.a - s.acts.reduce((n, k) => n + ROOM[k], 0);
   /** Gives an act a place on the emptier side. False when it fits on neither. */
@@ -706,10 +903,10 @@ function littleNewYearStrip(w: number, seed: number): Strip {
     side?.acts.push(what);
     return side !== undefined;
   };
-  const cloth = shuffled(r, ['lengths', 'quilts'] as Act[]), cuts = shuffled(r, ['window', 'paper'] as Act[]);
+  const cloth = shuffled(r, ['lengths', 'quilts'] as Act[]);
   [
-    ...shuffled(r, [cloth[0], 'candy', cuts[0]] as Act[]), ...shuffled(r, ['tub', cloth[1], 'furniture', 'bridge'] as Act[]), 'jar', cuts[1],
-    'sweeper', 'bamboo', 'carriers',
+    ...shuffled(r, [cloth[0], 'jars'] as Act[]), 'wife', ...shuffled(r, ['candy', 'tub', 'window'] as Act[]),
+    ...shuffled(r, [cloth[1], 'furniture', 'bridge'] as Act[]), 'jar', 'bamboo',
   ].forEach((k) => settle(k as Act));
   while (shuffled(r, FILL).filter(settle).length > 0); // then whatever fits, round after round
   const placed: [Act, number][] = [], alone: number[] = [];
@@ -720,7 +917,7 @@ function littleNewYearStrip(w: number, seed: number): Strip {
     order.forEach((k, i) => placed.push([k, xs[i]]));
     const taken = order.map((k, i): [number, number] => [xs[i], xs[i] + ROOM[k]]); // whoever is on their own, wherever two acts leave room
     [[from, from] as [number, number], ...taken].forEach(([, at], i) => {
-      const end = taken[i]?.[0] ?? to, n = Math.floor((end - at) / 17);
+      const end = taken[i]?.[0] ?? to, n = Math.floor((end - at) / 24);
       for (let k = 0; k < n; k++) alone.push(Math.round(at + ((k + 0.5) / n) * (end - at) + (r() - 0.5) * 3));
     });
   }
@@ -737,18 +934,14 @@ function littleNewYearStrip(w: number, seed: number): Strip {
     if (what === 'lengths') lengths(back, front, parts, r, x + 2);
     else if (what === 'quilts') quilts(back, parts, late, r, x + 1);
     else if (what === 'window') windowDressing(mid, front, parts, r, x + 1);
-    else if (what === 'paper') paperCuts(mid, front, parts, r, x + 1);
+    else if (what === 'jars') jars(mid, front, parts, late, r, x + 1);
+    else if (what === 'wife') wife(parts, r, x + 1, x < cx ? 1 : -1);
     else if (what === 'tub') tub(mid, parts, late, r, x + 1);
     else if (what === 'candy') candy(mid, front, parts, r, x + 8);
     else if (what === 'furniture') furniture(mid, parts, r, x + 2);
     else if (what === 'bridge') bridge(mid, parts, r, x + 2);
-    else if (what === 'carriers') carriers(parts, r, x + 2);
-    else if (what === 'sweeper') sweeper(parts, late, r, x + 1);
     else bamboo(back, mid, parts, r, x + 2, what === 'jar');
   }
-  for (let i = 0, x = P + 4 + Math.floor(r() * 12); i < 3 && x < P + PORCH - 6; i++, x += 6 + Math.floor(r() * 12)) if (r() < 0.75) parts.push({
-    type: 'hop', px: r() < 0.5 ? SPARROW : flipped(SPARROW), x, y: top - 57, dur: T(2.6 + r() * 3), delay: T(-r() * 4),
-  }); // on the porch, out of the way
   alone.forEach((x) => helper(front, parts, r, clampI(x, 8, w - 9)));
 
   // ---- paving, its edge, the canal
@@ -767,12 +960,22 @@ function littleNewYearStrip(w: number, seed: number): Strip {
     for (let i = 0; i < n && X < x + 70; i++, X++) if (c && !wall.get(X, y)) wall.set(X, y, c);
   }
 
+  // ---- the kitchen smoke, and who rides on it
+  for (let i = 0; i < 4; i++) {
+    const rad = 1.8 + (i % 2) * 0.8, n = Math.ceil(rad * 2) + 1;
+    parts.push({
+      type: 'puff', px: new Px(n, n).disc(n / 2, n / 2, rad, SMOKE[i % 2]), x: flue - (n >> 1), y: top - 66, rise: 15, drift: -dir * 7, dur: 3.2,
+      delay: T(-i * 0.8), at: (i + 0.4) / 4,
+    });
+  }
+  const { acts, ...clock } = dusting(a);
+  parts.push(heavenward(P, dir, clock, clock.dur));
+
   const px = boat(r), dur = T(38 + r() * 14 + w / 60);
   const passing: Part[] = [{ type: 'cross', px, x: -px.w, y: YARD_H - px.h, from: 0, to: w + px.w, rise: 0, dur, delay: T(-dur * (0.72 + r() * 0.2)) }];
-  return { px: wall, landmark: cx, box: boxOf(w, YARD_H, cx - 30, top - 80, cx + 30, top + 1), parts: [...parts, ...late, ...passing, ...dusting(a)] };
+  return { px: wall, landmark: cx, box: boxOf(w, YARD_H, cx - 30, top - 80, cx + 30, top + 1), parts: [...parts, ...late, ...passing, ...acts] };
 }
 
-const SPARROW = one(['.....bb.', '....bkbn', 't..bwwb.', 'ttBBbw..', '..BBBb..', '...l.l..'], { b: '#A98767', B: '#7E6250', w: '#F1E7D8', k: INK, n: '#C99A4E', t: '#6B5445', l: '#8A6A50' });
 /** One of the street with something in the hands. */
 function helper(front: Px, parts: Part[], r: Dice, x: number): void {
   const kind = Math.floor(r() * 5);

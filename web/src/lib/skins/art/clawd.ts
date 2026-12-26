@@ -155,12 +155,12 @@ function crowdOf(px: Px, parts: Part[], gy: HeightFn): (x: number) => number {
 }
 
 /**
- * Clawd at large on a strip whose still picture is `px`: a stretch of the ground right of `from` is its own, another one
+ * Clawd at large on a strip whose still picture is `px`: a stretch of the ground from `from` to `to` is its own, another one
  * for every seed. It passes in front of whatever is there, and stops where the least of it would be behind its hand.
  */
-export function clawd(px: Px, parts: Part[], seed: number, { gy, item, from = 0 }: { gy: HeightFn; item: Item; from?: number }): void {
+export function clawd(px: Px, parts: Part[], seed: number, { gy, item, from = 0, to = px.w }: { gy: HeightFn; item: Item; from?: number; to?: number }): void {
   const r = rng(seed * 13 + 101); // dice of its own: nothing else in the scene moves for it
-  const a = from + HALF + 5, b = px.w - HALF - 8, reach = Math.min(b - a, Math.round(between(r, 90, 150)));
+  const a = from + HALF + 5, b = to - HALF - 8, reach = Math.min(b - a, Math.round(between(r, 90, 150)));
   const crowd = crowdOf(px, parts, gy);
   /** Of every 24 px of a stretch, the places with the least behind them. */
   const stops = (x0: number) => Array.from({ length: Math.ceil(reach / 24) }, (_, i) => {
