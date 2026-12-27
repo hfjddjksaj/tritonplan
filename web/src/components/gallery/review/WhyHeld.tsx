@@ -17,7 +17,7 @@ export function WhyHeld({ owned: { file, held, unlisted, explicit, seen, locked,
   const isHeld = file.state === 'held';
   if (!isHeld && !explicit) return null;
   // Without the list only its reason is known.
-  const { lead, long } = whyHeld(held ?? { ...file, reason: file.reason ?? null, fromSame: 0, like: null }, seen);
+  const { lead, long } = whyHeld(held ?? { reason: file.reason ?? null, fromSame: 0, like: null }, seen);
   return (
     <div className="callout gal-why">
       {/* A hidden one keeps its reason. */}

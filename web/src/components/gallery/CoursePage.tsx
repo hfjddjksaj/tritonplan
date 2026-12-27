@@ -70,13 +70,13 @@ function Person({ name, syllabi, slides }: InstructorFiles) {
 function Pile({ kind, files }: { kind: 'syllabus' | 'slides'; files: ListedFile[] }) {
   const [first] = files;
   if (!first) return null;
-  const [name, more] = kind === 'syllabus' ? ['Syllabus', `the newest of ${files.length}`] : ['Slides', `${files.length} decks`];
+  const [name, more] = kind === 'syllabus' ? ['Syllabus', ` ${first.number}, one of ${files.length}`] : ['Slides', `, ${files.length} decks`];
   const several = files.length > 1;
   return (
     <GalleryLink to={{ page: 'file', id: first.id }} className={`gal-pile gal-pile--${kind}`} data-pile={several || undefined}>
       {kind === 'syllabus' ? <Page size={22} strokeWidth={1.7} /> : <Slide size={24} strokeWidth={1.7} />}
       {/* How many there are is seen, not read, where it can be seen. */}
-      <span>{name}{several && <span className="sr-only">, {more}</span>}</span>
+      <span>{name}{several && <span className="sr-only">{more}</span>}</span>
     </GalleryLink>
   );
 }

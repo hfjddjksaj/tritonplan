@@ -138,7 +138,7 @@ function contradiction({ course, quarter, instructor }: Question): string {
 }
 
 /** `short`: in the list. `lead` and `long`: over its pages, the one in bold. `seen`: the pages are on screen. */
-export function whyHeld(file: HeldFile, seen = false): { short: string; lead: string; long: string } {
+export function whyHeld(file: Pick<HeldFile, 'reason' | 'question' | 'like' | 'fromSame'>, seen = false): { short: string; lead: string; long: string } {
   const { reason, question, like, fromSame } = file;
   const alike = reason?.startsWith('like_') ? reason.slice(5) : null;
   // What was hidden then may be taken down by now.

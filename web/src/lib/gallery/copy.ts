@@ -3,7 +3,7 @@ import { quarterLabel, type UploadStatus } from '@triton/shared';
 import { failureText, inMinutes, SOMETHING_WRONG } from '../../components/auth/copy';
 import { pluralize } from '../format';
 import type { Failed } from './answers';
-import type { ListedFile, Place } from './listing';
+import type { Place } from './listing';
 import type { OwnUpload } from './own-uploads';
 import type { GalleryRoute } from './routes';
 
@@ -26,16 +26,15 @@ const NAMED = 3;
 export const firstOf = (lines: string[]): string[] =>
   lines.length > NAMED + 1 ? [...lines.slice(0, NAMED), `And ${lines.length - NAMED} more files.`] : lines;
 
-/** What a file is called. Slides always have a title. */
-export const fileName = ({ kind, title }: Pick<Place, 'kind' | 'title'>): string => title ?? (kind === 'slides' ? 'Slides' : 'Syllabus');
+/** What a file is called, 'Syllabus 2' if its instructor has several in that quarter. Slides always have a title. */
+export const fileName = ({ kind, title, number }: Pick<Place, 'kind' | 'title' | 'number'>): string =>
+  `${title ?? (kind === 'slides' ? 'Slides' : 'Syllabus')}${number ? ` ${number}` : ''}`;
 /** Under its name: 'MATH 20D, Winter 2027, Dana Whitfield'. */
 export const fileFrom = ({ course, quarter, instructors }: Place): string => [course, quarterLabel(quarter), ...instructors].join(', ');
 /** In the tab, where there is room for little. */
-export const fileTitle = ({ course, title }: Place): string => (title ? `${title}, ${course}` : `${course} syllabus`);
+export const fileTitle = (place: Place): string => (place.title || place.number ? `${fileName(place)}, ${place.course}` : `${place.course} syllabus`);
 /** 'January 14', of a date like '2027-01-14'. */
 export const monthDay = (date: string): string => new Date(date).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
-/** One of several syllabi of the same instructor and quarter: 'Syllabus, added January 14'. */
-export const datedName = ({ title, addedOn }: ListedFile): string => `${title ?? 'Syllabus'}, added ${monthDay(addedOn)}`;
 
 /** Of a course nobody has added anything for. */
 export const noFilesYet = (course: string) => `Nothing for ${course} yet`;

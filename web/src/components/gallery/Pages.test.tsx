@@ -9,7 +9,7 @@ import { Pages } from './Pages';
 
 const FILE: FileView = {
   id: 'f1', course: 'MATH 20D', quarter: 'WI27', kind: 'slides', title: 'Lecture 1', instructors: ['Dana Whitfield'], pages: 12,
-  sizes: [], addedOn: '2027-01-14',
+  sizes: [],
 };
 let asked: string[];
 let container: HTMLDivElement;

@@ -3,8 +3,9 @@ import { useEffect, useRef } from 'react';
 import { courseSlug, type GalleryKind } from '@triton/shared';
 import { retry, useAnswer } from './answers';
 
-export interface ListedFile { id: string; title: string | null; pages: number; addedOn: string }
-/** `syllabi`: the newest first. `slides`: by title. */
+/** `number`: only of a syllabus whose instructor has several in that quarter. It says nothing of which came first. */
+export interface ListedFile { id: string; title: string | null; pages: number; number?: number }
+/** `syllabi`: by number. `slides`: by title. */
 export interface InstructorFiles { name: string; syllabi: ListedFile[]; slides: ListedFile[] }
 /** `quarters`: the newest first. A file of two instructors is with both of them. */
 export interface CourseListing { course: string; quarters: { quarter: string; instructors: InstructorFiles[] }[] }
@@ -30,7 +31,7 @@ export function useListing(course: string, quarter: string | null) {
 }
 
 /** Where a file belongs, and what it is called. */
-export interface Place { course: string; quarter: string; kind: GalleryKind; title: string | null; instructors: string[] }
+export interface Place { course: string; quarter: string; kind: GalleryKind; title: string | null; number?: number; instructors: string[] }
 
 /** That of a file of the course, or null when it is not among them. */
 export function placeOf({ course, quarters }: CourseListing, id: string): Place | null {
@@ -39,7 +40,7 @@ export function placeOf({ course, quarters }: CourseListing, id: string): Place 
       const files = (i: InstructorFiles) => (kind === 'slides' ? i.slides : i.syllabi);
       const theirs = instructors.filter((i) => files(i).some((f) => f.id === id));
       const file = theirs[0] && files(theirs[0]).find((f) => f.id === id);
-      if (file) return { course, quarter, kind, title: file.title, instructors: theirs.map((i) => i.name) };
+      if (file) return { course, quarter, kind, title: file.title, number: file.number, instructors: theirs.map((i) => i.name) };
     }
   }
   return null;

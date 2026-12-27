@@ -33,18 +33,17 @@ const LISTING: CourseListing = {
     quarter: 'FA26',
     instructors: [{
       name: 'Dana Whitfield',
-      syllabi: [{ id: SYLLABUS, title: null, pages: 4, addedOn: '2026-12-01' }],
-      slides: [{ id: SLIDES, title: 'Lecture 1', pages: 20, addedOn: '2026-12-01' }],
+      syllabi: [{ id: SYLLABUS, title: null, pages: 4 }],
+      slides: [{ id: SLIDES, title: 'Lecture 1', pages: 20 }],
     }, {
       name: 'Marcus Oyelaran',
       syllabi: [],
-      slides: [{ id: SLIDES, title: 'Lecture 1', pages: 20, addedOn: '2026-12-01' }],
+      slides: [{ id: SLIDES, title: 'Lecture 1', pages: 20 }],
     }],
   }],
 };
 const FILE: FileView = {
   id: SYLLABUS, course: 'MATH 20D', quarter: 'FA26', kind: 'syllabus', title: null, instructors: ['Dana Whitfield'], pages: 4, sizes: [],
-  addedOn: '2026-12-01',
 };
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 

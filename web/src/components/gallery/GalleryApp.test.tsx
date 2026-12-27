@@ -56,7 +56,7 @@ const SAM: Me = { email: 'sam@ucsd.edu', hasPassword: true, hasGoogle: false };
 const ANA: Me = { email: 'ana@ucsd.edu', hasPassword: true, hasGoogle: true };
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 const FILE: FileView = {
-  id: ID, course: 'MATH 20D', quarter: 'WI27', kind: 'syllabus', title: null, instructors: ['Dana Whitfield'], pages: 2, sizes: [], addedOn: '2027-01-14',
+  id: ID, course: 'MATH 20D', quarter: 'WI27', kind: 'syllabus', title: null, instructors: ['Dana Whitfield'], pages: 2, sizes: [],
 };
 const summary = (course: string): CourseSummary => ({ course, syllabi: 1, slides: 0, quarters: ['FA26'] });
 

@@ -3,7 +3,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { courseSlug, quarterLabel, type GalleryKind } from '@triton/shared';
 import { pluralize } from '../../lib/format';
 import { useAnswer } from '../../lib/gallery/answers';
-import { datedName, fileName } from '../../lib/gallery/copy';
+import { fileName } from '../../lib/gallery/copy';
 import type { CourseListing, InstructorFiles, ListedFile } from '../../lib/gallery/listing';
 import { GalleryLink } from '../../lib/gallery/nav';
 import { Fold } from './Fold';
@@ -91,11 +91,11 @@ function Person({ name, syllabi, slides, id, whole, onWhole }: InstructorFiles &
     if (pressed.current && whole) list.current!.querySelectorAll('a')[syllabi.length + DECKS]?.focus();
     pressed.current = false;
   }, [whole, syllabi.length]);
-  const row = (kind: GalleryKind, file: ListedFile, called = fileName({ kind, title: file.title })) => (
+  const row = (kind: GalleryKind, file: ListedFile) => (
     <li key={file.id}>
       <GalleryLink to={{ page: 'file', id: file.id }} className={`gal-file gal-file--${kind}`} aria-current={file.id === id ? 'page' : undefined}>
         <span className="gal-file__icon">{kind === 'syllabus' ? <Page size={16} /> : <Slide size={17} />}</span>
-        <span className="gal-file__name">{called}</span>
+        <span className="gal-file__name">{fileName({ kind, ...file })}</span>
         <span className="gal-file__pages">{file.pages} {pluralize(file.pages, 'page')}</span>
       </GalleryLink>
     </li>
@@ -104,7 +104,7 @@ function Person({ name, syllabi, slides, id, whole, onWhole }: InstructorFiles &
     <section className="gal-outline">
       <h3 className="gal-outline__who">{name}</h3>
       <ul ref={list} className="gal-list">
-        {syllabi.map((f) => row('syllabus', f, syllabi.length > 1 ? datedName(f) : undefined))}
+        {syllabi.map((f) => row('syllabus', f))}
         {decks.map((f) => row('slides', f))}
       </ul>
       {decks.length < slides.length && (

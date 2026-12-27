@@ -23,9 +23,9 @@ const json = (status: number, body: unknown) => new Response(JSON.stringify(body
 const view = (of: Partial<FileView> & { id: string }): FileView => ({
   course: 'MATH 20D', quarter: 'WI27', kind: 'syllabus', title: null, instructors: ['Dana Whitfield'], pages: 6,
   sizes: Array.from({ length: of.pages ?? 6 }, (): [number, number] => (of.kind === 'slides' ? [2000, 1125] : [1545, 2000])),
-  addedOn: '2027-01-14', ...of,
+  ...of,
 });
-const listed = ({ id, title, pages, addedOn }: FileView): ListedFile => ({ id, title, pages, addedOn });
+const listed = ({ id, title, pages, number }: FileView): ListedFile => ({ id, title, pages, number });
 
 /** The box that scrolls, as large as on a screen of 1440 by 900: the bar over it takes no room here. */
 let paper: { width: number; view: number };
@@ -236,6 +236,25 @@ describe('an open file', () => {
     expect(dialogs()).toEqual(['Report this file']);
     expect(el('[role="dialog"] .mappop__meta')!.textContent).toBe('MATH 20D syllabus, Winter 2027, Dana Whitfield');
     expect(container.querySelector('a[download]')).toBeNull();
+  });
+
+  it('one of several syllabi has the same name everywhere, also before it has been answered', async () => {
+    const first = view({ id: OLD, number: 1 });
+    srv.files[0]!.number = 2;
+    srv.files.push(first);
+    srv.listing.quarters[0]!.instructors[0]!.syllabi = [listed(first), listed(srv.files[0]!)];
+    await openFile(OLD);
+    let answered!: () => void;
+    srv.instead[`/files/${SYLLABUS}`] = () => new Promise((r) => { answered = () => r(json(200, srv.files[0])); });
+    const names = () => [heading(), el('.gal-file[aria-current] .gal-file__name')!.textContent, document.title];
+    expect(names()).toEqual(['Syllabus 1', 'Syllabus 1', 'Syllabus 1, MATH 20D · Syllabus Gallery']);
+    await openAnother(SYLLABUS);
+    expect(names()).toEqual(['Syllabus 2', 'Syllabus 2', 'Syllabus 2, MATH 20D · Syllabus Gallery']);
+    await act(async () => answered());
+    await settle();
+    expect(names()).toEqual(['Syllabus 2', 'Syllabus 2', 'Syllabus 2, MATH 20D · Syllabus Gallery']);
+    await click('Report this file');
+    expect(el('[role="dialog"] .mappop__meta')!.textContent).toBe('MATH 20D syllabus, Winter 2027, Dana Whitfield, Syllabus 2');
   });
 
   it('a deck goes by its title, with everybody who taught it', async () => {

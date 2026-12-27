@@ -13,7 +13,7 @@ import { SceneryContext } from './Scene';
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 /** 'a1' as a file's id. */
 const id = (short: string) => `0b0e1a52-7c1f-4d7e-9a55-${short.padStart(12, '0')}`;
-const file = (short: string, title: string | null = null) => ({ id: id(short), title, pages: 5, addedOn: '2026-10-01' });
+const file = (short: string, title: string | null = null, number?: number) => ({ id: id(short), title, pages: 5, ...(number && { number }) });
 const DANA: InstructorFiles = {
   name: 'Dana Whitfield',
   syllabi: [file('a1')],
@@ -401,19 +401,19 @@ describe('the album', () => {
 });
 
 describe('the instructors', () => {
-  it('have a card each, with their newest syllabus and the first of their decks, and no link for what they have not', async () => {
+  it('have a card each, with the first of their syllabi and of their decks, and no link for what they have not', async () => {
     const shared = file('c1', 'Lecture 1: Sets');
     answers['/courses/MATH-20D'] = () => json(200, listing('MATH 20D', ['FA26'], [
       DANA,
       { name: 'Joon Haneul', syllabi: [], slides: [shared] },
-      { name: 'Priyanka Venkataraman', syllabi: [file('d2'), file('d1')], slides: [shared] },
+      { name: 'Priyanka Venkataraman', syllabi: [file('d2', null, 1), file('d1', null, 2)], slides: [shared] },
       { name: 'Zoë Åkesson-Núñez', syllabi: [file('e1')], slides: [] },
     ]));
     await mount('/gallery/MATH-20D/FA26');
     expect(cards().map((c) => [c.querySelector('h2')!.textContent, ...[...c.querySelectorAll('a')].map((a) => `${a.textContent} ${a.getAttribute('href')}`)])).toEqual([
       ['Dana Whitfield', `Syllabus /gallery/f/${id('a1')}`, `Slides, 3 decks /gallery/f/${id('b1')}`],
       ['Joon Haneul', `Slides /gallery/f/${id('c1')}`],
-      ['Priyanka Venkataraman', `Syllabus, the newest of 2 /gallery/f/${id('d2')}`, `Slides /gallery/f/${id('c1')}`],
+      ['Priyanka Venkataraman', `Syllabus 1, one of 2 /gallery/f/${id('d2')}`, `Slides /gallery/f/${id('c1')}`],
       ['Zoë Åkesson-Núñez', `Syllabus /gallery/f/${id('e1')}`],
     ]);
     expect([...container.querySelectorAll('[data-pile]')].map((a) => a.getAttribute('href'))).toEqual([id('b1'), id('d2')].map((i) => `/gallery/f/${i}`));

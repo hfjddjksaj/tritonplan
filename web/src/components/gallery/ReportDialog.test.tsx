@@ -43,6 +43,11 @@ const type = (el: HTMLInputElement | HTMLTextAreaElement, value: string) => act(
 const press = () => act(async () => send().click());
 
 describe('ReportDialog', () => {
+  it('calls one of several syllabi what it is called beside its pages', () => {
+    show({ ...FILE, number: 2 });
+    expect(dialog().querySelector('.mappop__meta')!.textContent).toBe('MATH 20D syllabus, Winter 2027, Dana Whitfield, Syllabus 2');
+  });
+
   it('asks for a reason, none of them chosen, a message, and an address if one likes', () => {
     show();
     expect(dialog().getAttribute('aria-label')).toBe('Report this file');

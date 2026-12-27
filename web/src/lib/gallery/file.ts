@@ -14,12 +14,14 @@ export interface FileView {
   quarter: string;
   kind: GalleryKind;
   title: string | null;
+  /** As in the listing. */
+  number?: number;
   instructors: string[];
   pages: number;
   /** Width and height of each page's image. Empty for a file from before they were kept. */
   sizes: [number, number][];
-  addedOn: string;
-  /** This and `reason` are for the gallery's owner alone. */
+  /** From here on: for the gallery's owner alone. */
+  addedOn?: string;
   state?: FileState;
   reason?: string | null;
 }

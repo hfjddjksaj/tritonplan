@@ -62,7 +62,7 @@ export function startReview(held: HeldFile[], reportsTotal = 2) {
   };
   const queue = (): OwnerQueue => ({ held: srv.held, heldTotal: srv.held.length + srv.beyond, reports: srv.reports, reportsTotal: srv.reportsTotal });
   const rowOf = ({ id, course, quarter, kind, title, instructors, pages, reason, addedOn }: FileView): StateFile => ({
-    id, course, quarter, kind, title, instructors, pages, reason: reason ?? null, addedOn, changedOn: '2027-01-11',
+    id, course, quarter, kind, title, instructors, pages, reason: reason ?? null, addedOn: addedOn!, changedOn: '2027-01-11',
   });
   function list(state: string) {
     const of = (s: string) =>

@@ -7,7 +7,7 @@ import { FileRail } from './FileRail';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const file = (id: string, title: string | null = null, pages = 5, addedOn = '2027-01-14'): ListedFile => ({ id, title, pages, addedOn });
+const file = (id: string, title: string | null = null, pages = 5, number?: number): ListedFile => ({ id, title, pages, number });
 const decks = (of: string, n: number) => Array.from({ length: n }, (_, i) => file(`${of}${i + 1}`, `Lecture ${i + 1}`, 30));
 const person = (name: string, syllabi: ListedFile[], slides: ListedFile[] = []): InstructorFiles => ({ name, syllabi, slides });
 const quarters = (...codes: string[]) => codes.map((quarter) => ({
@@ -139,13 +139,13 @@ describe('the slides of one instructor', () => {
   });
 });
 
-it('several syllabi of one instructor in one quarter say when they were added', async () => {
+it('several syllabi of one instructor in one quarter have numbers, one with a title of its own after it', async () => {
   listing.quarters = [{ quarter: 'WI27', instructors: [
-    person('Ada Brandt', [file('n', null, 5, '2027-01-14'), file('o', null, 5, '2026-12-02')]),
+    person('Ada Brandt', [file('n', null, 5, 1), file('o', 'Outline', 5, 2)]),
     person('Marcus Oyelaran', [file('m')]),
   ] }];
   await show('n', 'WI27');
-  expect(rows()).toEqual(['Syllabus, added January 14 | 5 pages', 'Syllabus, added December 2 | 5 pages', 'Syllabus | 5 pages']);
+  expect(rows()).toEqual(['Syllabus 1 | 5 pages', 'Outline 2 | 5 pages', 'Syllabus | 5 pages']);
 });
 
 describe('its list', () => {
