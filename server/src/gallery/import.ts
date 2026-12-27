@@ -200,7 +200,7 @@ async function take(deps: Deps, id: string, from: string, stop?: AbortSignal): P
     if (!file) return;
     const subjects = new Set([...known].map((course) => course.split(' ')[0]!));
     const labels = { ...file, instructors: file.instructors.map((i) => i.name) };
-    const question = file.confirmed ? null : findMismatch(text, labels, subjects);
+    const question = file.confirmed ? null : findMismatch(text, labels, subjects, deps.now());
     tx(db, () => {
       const set = { pages: result.pages, sizes: JSON.stringify(sizes), doc_modified_at: result.modifiedAt, question: question && JSON.stringify(question) };
       if (!setState(db, id, ['converting'], 'checking', set, deps.now())) return;

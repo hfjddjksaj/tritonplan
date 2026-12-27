@@ -4,7 +4,8 @@ import { findMismatch } from './mismatch';
 
 const subjects = new Set(['MATH', 'CSE']);
 const claimed: GalleryPlacement = { course: 'MATH 20D', quarter: 'WI26', kind: 'slides', instructors: [], title: null };
-const ask = (text: string, p: Partial<GalleryPlacement> = {}) => findMismatch(text, { ...claimed, ...p }, subjects);
+const now = new Date('2026-01-15T12:00:00Z');
+const ask = (text: string, p: Partial<GalleryPlacement> = {}) => findMismatch(text, { ...claimed, ...p }, subjects, now);
 const filler = (count: number) => 'word '.repeat(count);
 
 test.each([
@@ -53,6 +54,16 @@ test('names the quarter mentioned most often, the first on a tie', () => {
   expect(ask('Fall 2024, Spring 2025, SP25')).toEqual({ quarter: { said: 'SP25' } });
   expect(ask('FA24 then Spring 2025')).toEqual({ quarter: { said: 'FA24' } });
   expect(ask('Spring 2025 then FA24')).toEqual({ quarter: { said: 'SP25' } });
+});
+
+test('a quarter nobody can enter is not asked about, as on an old picture in the slides', () => {
+  expect(ask('SPRING 2001')).toBeNull();
+  expect(ask('Fall 2014')).toBeNull();
+  expect(ask('Winter 2028')).toBeNull();
+  expect(ask('Winter 2015')).toEqual({ quarter: { said: 'WI15' } });
+  expect(ask('Winter 2027')).toEqual({ quarter: { said: 'WI27' } });
+  // And it does not outnumber one that could be meant.
+  expect(ask('Spring 2001, Spring 2001, Fall 2025')).toEqual({ quarter: { said: 'FA25' } });
 });
 
 test.each([

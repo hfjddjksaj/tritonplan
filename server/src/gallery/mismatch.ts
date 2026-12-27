@@ -1,7 +1,7 @@
 // Notices when a document's text names another quarter, course or instructor than its uploader
 // entered, so the uploader can be asked. The text is a stranger's: every expression stays linear.
 
-import { instructorKey, normalizeCourse, parseQuarter, type GalleryPlacement } from '@triton/shared';
+import { instructorKey, isUploadQuarter, normalizeCourse, type GalleryPlacement } from '@triton/shared';
 import { wordsOf } from './prints';
 
 export interface Question {
@@ -51,12 +51,13 @@ function quarterMentions(text: string): string[][] {
   return found.sort((a, b) => a.at - b.at).map((f) => f.codes);
 }
 
-function otherQuarter(text: string, claimed: string): string | null {
+/** Only one that could have been entered: "SPRING 2001" on an old picture is not when the course was taught. */
+function otherQuarter(text: string, claimed: string, now: Date): string | null {
   const times = new Map<string, number>();
   for (const codes of quarterMentions(text)) {
     if (codes.includes(claimed)) return null;
     const code = codes[0]!;
-    if (parseQuarter(code)) times.set(code, (times.get(code) ?? 0) + 1);
+    if (isUploadQuarter(code, now)) times.set(code, (times.get(code) ?? 0) + 1);
   }
   let said: string | null = null;
   // A map keeps the order of first mention, which decides a tie.
@@ -134,9 +135,9 @@ function missingInstructor(text: string, instructors: string[]): string | null {
 }
 
 /** `subjects` are those of the known courses, so that "ROOM 101" is not taken for one. */
-export function findMismatch(text: string, p: GalleryPlacement, subjects: ReadonlySet<string>): Question | null {
+export function findMismatch(text: string, p: GalleryPlacement, subjects: ReadonlySet<string>, now: Date): Question | null {
   const question: Question = {};
-  const quarter = otherQuarter(text, p.quarter);
+  const quarter = otherQuarter(text, p.quarter, now);
   if (quarter) question.quarter = { said: quarter };
   const course = otherCourse(text, p.course, subjects);
   if (course) question.course = { said: course };
