@@ -18,7 +18,23 @@ const account = (db: Db, userId: string) =>
  * enrollment appointment or a booked section: the browser sends those, so anyone can make them up.
  */
 export function hasUcsdAccess(db: Db, userId: string): boolean {
-  return db.prepare('SELECT 1 FROM ucsd_open WHERE user_id = ?').get(userId) !== undefined;
+  if (openCodes(db, userId).length) return true;
+  // Its own address is enough while the person has it in no other account, such as once that one has been deleted.
+  const own = ownCode(db, userId);
+  if (own === null) return false;
+  if (db.prepare(`SELECT 1 FROM ucsd_open WHERE who_sha256 = ?2 OR user_id IN (${SAME_PERSON})`).get(userId, own)) return false;
+  openGallery(db, userId, [own]);
+  return true;
+}
+
+/** By whom the gallery is open in this account. */
+const openCodes = (db: Db, userId: string): string[] =>
+  (db.prepare('SELECT who_sha256 FROM ucsd_open WHERE user_id = ?').all(userId) as { who_sha256: string }[]).map((row) => row.who_sha256);
+
+/** Who a confirmed UCSD address says that this is. */
+function ownCode(db: Db, userId: string): string | null {
+  const user = account(db, userId);
+  return user?.email_verified && isUcsdDomain(user.email) ? whoByEmail(user.email) : null;
 }
 
 /**
@@ -30,7 +46,6 @@ export function openGallery(db: Db, userId: string, who: string[]): void {
   for (const code of who) know.run(userId, code);
   const holder = db.prepare('SELECT user_id FROM ucsd_open WHERE who_sha256 = ?');
   const holders = who.map((code) => (holder.get(code) as { user_id: string } | undefined)?.user_id);
-  // Nothing new. What else is known of them stays with it, such as their Google account at a sign-in with the password.
   if (holders.every((id) => id === userId)) return;
   const close = db.prepare('DELETE FROM ucsd_open WHERE user_id = ?');
   for (const id of [userId, ...holders]) if (id !== undefined) close.run(id);
@@ -38,10 +53,13 @@ export function openGallery(db: Db, userId: string, who: string[]): void {
   for (const code of who) open.run(code, userId);
 }
 
-/** The same by the account's own address, for whoever has just got in by a mail sent there or by the password. */
+/**
+ * The same by the account's own address, for whoever has just got in by a mail sent there or by the password. By whom it is
+ * open in this account already stays: their Google account may have another address by now.
+ */
 export function openGalleryByAddress(db: Db, userId: string): void {
-  const user = account(db, userId);
-  if (user?.email_verified && isUcsdDomain(user.email)) openGallery(db, userId, [whoByEmail(user.email)]);
+  const own = ownCode(db, userId);
+  if (own !== null) openGallery(db, userId, [...new Set([own, ...openCodes(db, userId)])]);
 }
 
 /** For an account whose address has passed to somebody else: who the one before was is not who they are. */

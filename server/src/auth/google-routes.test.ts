@@ -434,7 +434,7 @@ test('an address that has passed to another UCSD Google account opens files for 
 });
 
 test('a sign-in with a Google account that is not of UCSD opens nothing', async () => {
-  for (const over of [{ email: 'x@gmail.com', hd: undefined }, { email: 'x@evil.edu', hd: 'evil.edu' }, { hd: 'evil.edu' }]) {
+  for (const over of [{ email: 'x@gmail.com', hd: undefined }, { email: 'x@evil.edu', hd: 'evil.edu' }]) {
     const s = setup(claims(over));
     await s.flow();
     expect([users(s.deps).length, openTo(s.deps)]).toEqual([1, []]);

@@ -532,13 +532,13 @@ describe('sending the file', () => {
   });
 
   test('needs what announcing it needed: UCSD access, then no ban, before the body is read', async () => {
-    const { deps, created, put, onDisk, row, me } = setup();
+    const { deps, created, put, onDisk, row, signIn, me } = setup();
     const id = await created();
     const pulled = vi.fn();
     const untouched = () => new ReadableStream({ pull: pulled }, { highWaterMark: 0 });
     ban(deps.db, 'email:me@ucsd.edu');
     // Their UCSD account has confirmed another account since.
-    deps.db.prepare('DELETE FROM ucsd_open WHERE user_id = ?').run(me.id);
+    openGallery(deps.db, signIn('me@gmail.com').id, [whoByEmail(me.email)]);
     expect(await answer(put(id, untouched()))).toEqual([403, { error: 'ucsd_only' }]);
     openGalleryByAddress(deps.db, me.id);
     expect(await answer(put(id, untouched()))).toEqual([403, { error: 'uploads_off' }]);
@@ -1267,7 +1267,7 @@ describe('answering the question', () => {
     const before = s.row(s.id);
     expect(await answer(s.reply({}, null))).toEqual([401, { error: 'unauthorized' }]);
     // The uploader's own account, which has lost its access since.
-    s.deps.db.prepare('DELETE FROM ucsd_open WHERE user_id = ?').run(s.me.id);
+    openGallery(s.deps.db, s.signIn('me@gmail.com').id, [whoByEmail(s.me.email)]);
     expect(await answer(s.reply())).toEqual([403, { error: 'ucsd_only' }]);
     openGalleryByAddress(s.deps.db, s.me.id);
     expect(await answer(s.reply({}, s.signIn('other@ucsd.edu')))).toEqual([404, { error: 'not_found' }]);

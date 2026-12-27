@@ -20,6 +20,13 @@ test.each([
   ['UCSD.edu', true],
   ['d@notucsd.edu', false],
   ['e@ucsd.edu.evil.com', false],
+  ["o'neil_x-1+tag.2@health.ucsd.edu", true],
+  // One address to us could be two to a mail server.
+  ['x@evil.com,y.ucsd.edu', false],
+  ['x@evil.com#.ucsd.edu', false],
+  ['a,me@ucsd.edu', false],
+  ['a<me@ucsd.edu', false],
+  ['', false],
 ])('%s is of UCSD: %s', (value, expected) => {
   expect(isUcsdDomain(value)).toBe(expected);
 });
@@ -42,7 +49,6 @@ describe('hasUcsdAccess', () => {
     ['me@notucsd.edu', true, false],
   ])('%s, confirmed: %s, has it by its address: %s', (email, verified, expected) => {
     const { db, id } = account(email, verified);
-    expect(hasUcsdAccess(db, id)).toBe(false);
     openGalleryByAddress(db, id);
     expect(hasUcsdAccess(db, id)).toBe(expected);
     openGallery(db, id, [whoByGoogle('x')]);
@@ -72,13 +78,39 @@ describe('hasUcsdAccess', () => {
     }
   });
 
-  test('somebody else who confirms an account takes only that one along when they move on', () => {
+  test('somebody else who has confirmed an account takes it along once, and not again after its own sign-in', () => {
     const { db, id } = account('me@ucsd.edu');
     const theirs = createUser(db, { email: 'you@ucsd.edu', verified: true }, now).id;
     openGallery(db, id, [whoByGoogle('yours'), whoByEmail('you@ucsd.edu')]);
     openGalleryByAddress(db, id);
+    const open = () => [id, theirs].map((who) => hasUcsdAccess(db, who));
     openGalleryByAddress(db, theirs);
-    expect([id, theirs].map((who) => hasUcsdAccess(db, who))).toEqual([true, true]);
+    expect(open()).toEqual([false, true]);
+    openGalleryByAddress(db, id);
+    expect(open()).toEqual([true, true]);
+    openGallery(db, theirs, [whoByGoogle('yours'), whoByEmail('you@ucsd.edu')]);
+    expect(open()).toEqual([true, true]);
+  });
+
+  test('once the account that has it is deleted, one with their address has it without a new sign-in, and only one', () => {
+    const { db, id: first } = account('me@ucsd.edu');
+    const [plus, gmail] = ['me+1@ucsd.edu', 'me@gmail.com'].map((email) => createUser(db, { email, verified: true }, now).id) as [string, string];
+    openGallery(db, gmail, [whoByGoogle('mine'), whoByEmail('me@ucsd.edu')]);
+    const open = () => [first, plus].map((id) => hasUcsdAccess(db, id));
+    expect(open()).toEqual([false, false]);
+    db.prepare('DELETE FROM users WHERE id = ?').run(gmail);
+    expect(open()).toEqual([true, false]);
+    expect(open().reverse()).toEqual([false, true]);
+  });
+
+  test('a Google account whose address has changed is still the same person after a sign-in with the password', () => {
+    const { db, id } = account('me@ucsd.edu');
+    const gmail = createUser(db, { email: 'me@gmail.com', verified: true }, now).id;
+    const google = [whoByGoogle('mine'), whoByEmail('married@ucsd.edu')];
+    openGallery(db, id, google);
+    openGalleryByAddress(db, id);
+    openGallery(db, gmail, google);
+    expect([id, gmail].map((who) => hasUcsdAccess(db, who))).toEqual([false, true]);
   });
 
   test('what the browser stores in the account is no evidence, whatever it says', () => {

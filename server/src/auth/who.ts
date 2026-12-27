@@ -1,10 +1,10 @@
 import { sha256Hex } from './tokens';
 
-/** Whether an address, or a bare domain, is UCSD's. */
-export function isUcsdDomain(value: string): boolean {
-  const domain = value.slice(value.lastIndexOf('@') + 1).toLowerCase();
-  return domain === 'ucsd.edu' || domain.endsWith('.ucsd.edu');
-}
+/**
+ * Whether an address, or a bare domain, is UCSD's. Only what is plainly one address: a mail server could read
+ * `x@evil.com,y.ucsd.edu` or `a,me@ucsd.edu` as two, and the mail that is to show who somebody is would reach another.
+ */
+export const isUcsdDomain = (value: string): boolean => /^(?:[\w.+'-]+@)?(?:[a-z0-9-]+\.)*ucsd\.edu$/i.test(value);
 
 /*
  * Who somebody is, apart from which account they use: one-way codes, the same wherever the gallery needs to know a person.
