@@ -139,6 +139,11 @@ turn the download off.
 
 ## Rollback
 
+To a release without the gallery's pages, switch the gallery off first: set
+`TP_GALLERY=off` in `/etc/tritonplan/env`. Files would go on being published
+otherwise, with no page to see them on or to answer a question, and the links in
+your mails would open the planner.
+
 ```sh
 ssh "$TP_SSH"
 ls /srv/tritonplan/releases                      # find the previous release
@@ -146,7 +151,7 @@ R=/srv/tritonplan/releases/<previous>
 ln -sfn $R/web /srv/tritonplan/web
 ln -sfn $R/app /srv/tritonplan/app
 systemctl restart tritonplan
-curl -fsS http://127.0.0.1:8787/api/health
+curl -fsS --retry 10 --retry-delay 1 --retry-connrefused http://127.0.0.1:8787/api/health
 systemctl try-restart tritonplan-convert
 ```
 
@@ -205,9 +210,10 @@ rm -f tritonplan.db-shm
 cp /srv/tritonplan/backups/tritonplan-<date>.db tritonplan.db
 chown tritonplan:tritonplan tritonplan.db
 chmod 640 tritonplan.db
+grep '^TP_GALLERY=' /etc/tritonplan/env      # on or off: step 3 asks for it
 sed -i 's/^TP_GALLERY=.*/TP_GALLERY=off/' /etc/tritonplan/env
 systemctl start tritonplan
-curl -fsS http://127.0.0.1:8787/api/health
+curl -fsS --retry 10 --retry-delay 1 --retry-connrefused http://127.0.0.1:8787/api/health
 ```
 
 No `-wal` or `-shm` file of the old database may stay beside the restored one:
@@ -239,11 +245,12 @@ It prints the number of files in each state. After an error nothing has
 changed. Try once more, as the planner may have been writing at that moment.
 Only if it fails again, go on with "When the old database cannot be read" below.
 
-Step 3. Turn the gallery on, look at the site, and delete the old database. It
-holds everybody's accounts, and no copy of them may be kept for over 14 days.
+Step 3. Turn the gallery on, only if it was on before (`grep` said so in step 1),
+look at the site, and delete the old database. It holds everybody's accounts, and
+no copy of them may be kept for over 14 days.
 
 ```sh
-sed -i 's/^TP_GALLERY=.*/TP_GALLERY=on/' /etc/tritonplan/env
+sed -i 's/^TP_GALLERY=.*/TP_GALLERY=on/' /etc/tritonplan/env   # only if it was on before
 systemctl restart tritonplan
 journalctl -u tritonplan -n 20
 rm -f /srv/tritonplan/data/old-tritonplan.db*
