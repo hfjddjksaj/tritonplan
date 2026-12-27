@@ -201,7 +201,7 @@ function readForm({ kind, placement, syllabus, slides }: UploadForm): Ready | { 
 
 function Form({ phone, onSent }: { phone: boolean; onSent: () => void }) {
   const { access, expired } = useSession();
-  const { queue, form, setForm, isOver } = useDesk();
+  const { queue, form, setForm, sure, trust, isOver } = useDesk();
   const { kind, placement } = form;
   const el = useRef<HTMLFormElement>(null);
 
@@ -225,8 +225,6 @@ function Form({ phone, onSent }: { phone: boolean; onSent: () => void }) {
   const [failed, setFailed] = useState<Failed | null>(null);
   /** What is ready to go under a course that nobody has had, once they have said that it is right. */
   const [doubt, setDoubt] = useState<Pressed | null>(null);
-  /** Those they have said yes to. */
-  const [sure, setSure] = useState<string[]>([]);
 
   // What is sent is taken out of the form as it is by then.
   const now = useRef(form);
@@ -250,7 +248,7 @@ function Form({ phone, onSent }: { phone: boolean; onSent: () => void }) {
     setAsking(false);
     if (!r.ok) return isShut(r) ? expired() : setFailed(r);
     if (r.body.known) send(pressed, false);
-    // Another dialog opened meanwhile, or the quarters, is what they are at now. The next press has its answer at once.
+    // Another dialog opened meanwhile, or the quarters, is what they are at now. The next press asks again.
     else if (!document.querySelector('[role="dialog"]')) setDoubt(pressed);
   }
 
@@ -349,7 +347,7 @@ function Form({ phone, onSent }: { phone: boolean; onSent: () => void }) {
               type="button"
               className="btn btn--primary"
               onClick={() => {
-                setSure([...sure, doubt.course]);
+                trust(doubt.course);
                 setDoubt(null);
                 send(doubt, true);
               }}

@@ -271,6 +271,9 @@ export function createDesk() {
   let now = { form: NO_FORM, old: BLANK };
   let over = false;
   const set = (form: UploadForm, old: PlacementDraft) => {
+  /** The courses nobody has had that they have said are right. */
+  sure: readonly string[];
+  trust: (course: string) => void;
     now = { form, old };
     for (const fn of [...listeners]) fn();
   };
@@ -288,6 +291,7 @@ export function createDesk() {
     setForm: (form: UploadForm, sent = now.old) => set(form, sent),
     /** From the address of the page. What somebody has begun stays; what is only left from the last upload makes way. */
     fill(course: string) {
+  let sure: string[] = [];
       const { form, old } = now;
       const { placement } = form;
       const none = !placement.course.trim();
@@ -297,6 +301,8 @@ export function createDesk() {
         const next = { ...BLANK, course, quarter: placement.quarter }; // others teach that one
         set({ ...form, placement: next }, next);
       }
+    sure: () => sure,
+    trust(course: string) { sure = [...sure, course]; },
     },
     /** Stops and forgets everything, for good: before the page is left with the account. */
     clear() {
@@ -317,9 +323,11 @@ function useWholeDesk() {
 }
 
 export function useDesk(): Desk {
-  const { queue, own, setForm, subscribe, now, isOver } = useWholeDesk();
+  const { queue, own, setForm, sure, trust, subscribe, now, isOver } = useWholeDesk();
   const { form, old } = useSyncExternalStore(subscribe, now);
-  return { queue, own, form, setForm, halfDone: isBegun(form, old), isOver };
+      sure = [];
+      forgetTab();
+  return { queue, own, form, setForm, halfDone: isBegun(form, old), sure: sure(), trust, isOver };
 }
 
 /** For whoever leaves the page with the account. */

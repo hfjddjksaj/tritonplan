@@ -22,11 +22,11 @@ async function askAbout(course: string): Promise<Answer<AboutCourse>> {
   return r;
 }
 
-/** Asked once for each course while the page is open; again only if there was no answer. */
+/** Asked once for each course while the page is open; again if there was no answer, or if nobody had had it: that changes. */
 export function aboutCourse(course: string): Promise<Answer<AboutCourse>> {
   const asked = courses.get(course) ?? askAbout(course);
   courses.set(course, asked);
-  void asked.then((r) => { if (!r.ok) courses.delete(course); });
+  void asked.then((r) => { if (!(r.ok && r.body.known) && courses.get(course) === asked) courses.delete(course); });
   return asked;
 }
 

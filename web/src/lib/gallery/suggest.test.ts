@@ -30,6 +30,15 @@ it('a course is asked about once', async () => {
   expect(asked).toEqual(['/api/gallery/suggest?course=MATH-20D']);
 });
 
+it('one that nobody has had is asked about again: by then somebody may have', async () => {
+  says = { known: false, instructors: [] };
+  await aboutCourse('MATH 20D');
+  says = { known: true, instructors: [] };
+  expect(await aboutCourse('MATH 20D')).toEqual({ ok: true, body: says });
+  await aboutCourse('MATH 20D');
+  expect(asked).toHaveLength(2);
+});
+
 it('without a word for 10 s there is no answer, and the next one asks again', async () => {
   says = null;
   let answer: unknown;

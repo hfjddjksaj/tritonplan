@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { resetAnswersForTests } from '../../lib/gallery/answers';
 import { resetSuggestionsForTests } from '../../lib/gallery/suggest';
 import { resetTabForTests } from '../../lib/gallery/tab';
+import { go as goTo } from '../../lib/gallery/nav';
 import { nav } from '../../lib/nav';
 import {
   ANA, chosen, click, drag, field, file, json, named, onAPhone, openGallery, Put, said, SAM, settle, startServer, type, upload,
@@ -375,6 +376,16 @@ describe('sending', () => {
       expect(dialog()).toBeNull();
       expect(srv.sent).toMatchObject([{ newCourse: true }, { course: 'CSE 999', newCourse: true }]);
     });
+
+    it('nor when one has been elsewhere since, as on a phone after every upload', async () => {
+      await click('Yes, upload');
+      await act(async () => goTo({ page: 'home' }));
+      await act(async () => goTo({ page: 'upload', course: null }));
+      await chosen(file('syllabus.pdf'));
+      await send();
+      expect(dialog()).toBeNull();
+      expect(srv.sent).toMatchObject([{ newCourse: true }, { course: 'CSE 999', newCourse: true }]);
+    });
   });
 
   it('whether a course was ever seen is asked first where that is not known yet; without an answer nothing is sent', async () => {
@@ -543,6 +554,7 @@ describe('sending', () => {
       expect(srv.sent).toEqual([]);
       expect(picked()).toHaveLength(1);
       await send();
+      await answer(false); // asked anew: somebody may have had it by now
       expect(dialog()!.getAttribute('aria-label')).toBe('Is CSE 12 right?');
     });
 
