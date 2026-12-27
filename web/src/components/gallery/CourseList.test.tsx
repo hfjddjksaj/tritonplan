@@ -46,6 +46,8 @@ const heads = () => [...container.querySelectorAll<HTMLButtonElement>('button[ar
 const subjects = () => heads().map((h) => h.textContent);
 const open = () => heads().filter((h) => h.getAttribute('aria-expanded') === 'true').map((h) => h.textContent);
 const rows = () => [...container.querySelectorAll('.gal-row')].map((a) => a.textContent);
+/** All that the list says. */
+const listed = () => container.querySelector('.rail__scroll')!.textContent;
 const press = (subject: string) => act(() => heads().find((h) => h.textContent === subject)!.click());
 const field = () => container.querySelector<HTMLInputElement>('input[type="search"]')!;
 const type = (value: string) => act(() => {
@@ -74,12 +76,17 @@ describe('subjects', () => {
 
   it('say their name and nothing else: how much there is, is nowhere', () => {
     show(FEW, 'CSE 12');
-    const thanks = container.querySelector('.rail__scroll > :last-child')!;
-    expect(thanks.textContent).toBe('Thanks to AZ for the idea behind this gallery');
-    thanks.remove();
-    expect(container.textContent).toBe('CHEMCHEM 6ACSECSE 8ACSE 12CSE 120MATHMATH 20CMATH 20D');
+    expect(listed()).toBe('CHEMCHEM 6ACSECSE 8ACSE 12CSE 120MATHMATH 20CMATH 20D');
     const said = [...container.querySelectorAll('*')].flatMap((e) => [...e.attributes]).filter((a) => /^(aria-|title|data-)/.test(a.name));
     expect(said.map((a) => a.value).filter((v) => /\d/.test(v))).toEqual([]);
+  });
+
+  it('under the list, and not in it, stand the thanks for the idea, unless there is no list', () => {
+    const under = () => container.querySelector('.rail__scroll')!.nextElementSibling;
+    show(FEW);
+    expect(under()!.textContent).toBe('Thanks to AZ for the idea behind this gallery');
+    show([]);
+    expect(under()).toBeNull();
   });
 
   it('a course is a link to its newest quarter, and the one on screen says so', () => {
@@ -176,7 +183,7 @@ describe('the search', () => {
     show(FEW);
     type('cse130');
     expect(subjects()).toEqual([]);
-    expect(container.textContent).toBe("Nothing for CSE 130 yetIf you've taken it, its syllabus would help the next person. Upload for CSE 130");
+    expect(listed()).toBe("Nothing for CSE 130 yetIf you've taken it, its syllabus would help the next person. Upload for CSE 130");
     expect(container.querySelector('a.btn')!.getAttribute('href')).toBe('/gallery/upload?course=CSE-130');
   });
 
@@ -196,7 +203,7 @@ describe('the search', () => {
   it('words that are no course: says how to search, and shows them as text', () => {
     show(FEW);
     type(' whitfield ');
-    expect(container.textContent).toBe('No course matches "whitfield". Search by course code, like MATH 20D.');
+    expect(listed()).toBe('No course matches "whitfield". Search by course code, like MATH 20D.');
     expect(container.querySelector('a')).toBeNull();
     type('<b>x</b>');
     expect(container.querySelector('b')).toBeNull();

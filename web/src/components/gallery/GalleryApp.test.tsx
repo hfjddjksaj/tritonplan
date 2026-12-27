@@ -1144,7 +1144,7 @@ describe('the list of courses', () => {
     srv.instead['GET /api/gallery/courses'] = () => { throw new TypeError('Failed to fetch'); };
     await pageIs('visible');
     expect(asked('/api/gallery/courses')).toBe(2);
-    expect(rail().textContent).toBe('MATHMATH 20CMATH 20D');
+    expect(rail().querySelector('.rail__scroll')!.textContent).toBe('MATHMATH 20CMATH 20D');
   });
 
   it('on its way: nothing is said that may turn out otherwise', async () => {

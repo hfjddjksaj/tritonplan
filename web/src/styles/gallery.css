@@ -104,6 +104,11 @@
 .gal-rail .rail__scroll {
   overflow-anchor: none;
 }
+/* At the bottom of the column, however long the list over it is. */
+.gal-rail > .rail__foot {
+  margin: auto 16px 0;
+  padding-block: 10px 12px;
+}
 .gal-fold {
   scroll-margin-top: var(--gal-fold-top);
 }
@@ -1525,6 +1530,13 @@
   /* So that the first hit can come up to the search, however few there are. */
   .gal-rail .rail__scroll[data-searching] {
     min-height: calc(100% - var(--gal-fold-top));
+  }
+  .gal-rail .rail__scroll[data-searching] + .rail__foot {
+    display: none;
+  }
+  .gal-rail > .rail__foot {
+    padding-bottom: calc(14px + env(safe-area-inset-bottom));
+    font-size: 12px;
   }
   /* Under 16px, iOS zooms the page when a field takes focus. */
   .gal-rail .search__input {
