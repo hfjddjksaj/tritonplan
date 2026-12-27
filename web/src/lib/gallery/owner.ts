@@ -150,6 +150,8 @@ export function whyHeld(file: Pick<HeldFile, 'reason' | 'question' | 'like' | 'f
 
   const long = [
     question && `${only ? '' : `${upper(contradiction(question))} `}Change it, or approve it as it is.`,
+    // Claude answers the same for an insult in place of a title, and the pages look all right then.
+    reason === 'unrelated' && "Or something is wrong with the title or an instructor's name.",
     which && (alike ? which : `${likeWhat}: ${which}`),
     reason === 'explicit'
       ? !seen && 'The pages stay blurred until you choose to see them.'

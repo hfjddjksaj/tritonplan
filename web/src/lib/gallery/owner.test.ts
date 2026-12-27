@@ -50,7 +50,7 @@ describe('why a file was held', () => {
 
   it.each<[string, HeldFile, string, string, string]>([
     ['exam', held('exam'), 'Looks like an exam or homework', 'Held: looks like an exam or homework.', USUAL],
-    ['unrelated', held('unrelated'), "Doesn't look like a syllabus or slides", "Held: doesn't look like a syllabus or slides.", USUAL],
+    ['unrelated', held('unrelated'), "Doesn't look like a syllabus or slides", "Held: doesn't look like a syllabus or slides.", `Or something is wrong with the title or an instructor's name. ${USUAL}`],
     ['personal', held('personal'), "May show students' personal information", "Held: may show students' personal information.", USUAL],
     ['unsure', held('unsure'), "Claude wasn't sure", "Held: Claude wasn't sure.", USUAL],
     ['unavailable', held('unavailable'), "Claude couldn't check it", "Held: Claude couldn't check it.", USUAL],
