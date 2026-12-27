@@ -180,8 +180,10 @@ describe('opening a file', () => {
     const { deps, add, get, ucsd, uploader } = setup();
     const ids = Array.from({ length: 6 }, () => add());
     ids.slice(3).forEach((id) => deps.db.prepare("UPDATE gallery_files SET kind = 'slides' WHERE id = ?").run(id));
+    // Two of them are the same to a sort that goes by letters without their marks.
+    const names = ['Ann Søre', 'Ann Sore', 'Ann D', 'Ann A', 'Ann C', 'Ann F'];
     ids.forEach((id, i) => {
-      deps.db.prepare('UPDATE gallery_instructors SET name = ?, key = ? WHERE file_id = ?').run(`Ann ${'EBDACF'[i]}`, `ann ${'ebdacf'[i]}`, id);
+      deps.db.prepare('UPDATE gallery_instructors SET name = ?, key = ? WHERE file_id = ?').run(names[i]!, names[i]!.toLowerCase(), id);
       insertFile(deps.db, { course: 'CSE 12', quarter: 'WI26', kind: 'syllabus', instructors: ['Jane Doe'], title: null, ext: 'pdf', bytes: 1, uploaderId: uploader.id }, now);
     });
     deps.db.exec("UPDATE gallery_files SET state = 'shown', pages = 1 WHERE course = 'CSE 12'");

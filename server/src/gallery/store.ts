@@ -52,7 +52,8 @@ export interface CourseListing {
 
 // Titles and course numbers count: 'Lecture 2' before 'Lecture 10'.
 const natural = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
-export const byName = natural.compare;
+/** 0 only for the very same text: what `natural` holds for equal, like Søren and Soren, would be left in the order of the rows, by age. */
+export const byName = (a: string, b: string): number => natural.compare(a, b) || Number(a > b) - Number(a < b);
 const newestQuarterFirst = (a: string, b: string) => quarterOrder(b) - quarterOrder(a);
 
 function writeInstructors(db: Db, id: string, names: string[]): void {
