@@ -8,7 +8,7 @@ import { go } from '../../../lib/gallery/nav';
 import { resetTabForTests } from '../../../lib/gallery/tab';
 import { resetLocalAppearanceForTests } from '../../../lib/skins/local';
 import { fileId, heldFile, layOut, pass, startReview, type Review } from '../../../test/gallery-review';
-import { click, controls, field, json, named, onAPhone, openGallery, SAM, settle, type } from '../../../test/gallery-uploads';
+import { ANA, click, controls, field, json, named, onAPhone, openGallery, SAM, settle, type } from '../../../test/gallery-uploads';
 import './ReviewPage'; // it is loaded when somebody comes to it, which takes a while the first time
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -1082,6 +1082,21 @@ describe('the ones Claude could not check', () => {
 });
 
 describe('moving it', () => {
+  it('makes way for the sign-in when the session has ended, one dialog at a time, and is there again after it', async () => {
+    await visit('/gallery/review');
+    await more('Change course');
+    srv.who = null;
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await pass(1000);
+    const open = () => [...document.body.querySelectorAll('[role="dialog"]')].map((d) => d.getAttribute('aria-label') ?? d.querySelector('h1, h2')!.textContent);
+    expect(open()).toEqual(['Sign in to TritonPlan']);
+    expect(dialog()!.contains(document.activeElement)).toBe(true);
+    srv.who = ANA;
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await pass(1000);
+    expect(open()).toEqual(['Change where it belongs']);
+  });
+
   it('has the fields of an upload, filled in, and saves them; the file stays open', async () => {
     srv = startReview([heldFile(1, { reason: 'unsure', question: { quarter: { said: 'WI27' } } }), heldFile(2)]);
     await visit('/gallery/review');

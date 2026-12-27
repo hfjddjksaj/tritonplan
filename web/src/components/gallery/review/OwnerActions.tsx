@@ -66,7 +66,7 @@ interface Props {
 export const OwnerActions = (props: Props): JSX.Element => <Actions key={props.owned.file.id} {...props} />;
 
 function Actions({ owned: { file, held, unlisted, explicit, seen, locked }, whatToDo, onDone }: Props) {
-  const { say, refresh, expired } = useSession();
+  const { owner, say, refresh, expired } = useSession();
   const phone = useIsMobile();
   const { main, more } = buttonsFor(file, phone);
   const can = (action: OwnerAction) => main.includes(action) || more.includes(action);
@@ -264,7 +264,7 @@ function Actions({ owned: { file, held, unlisted, explicit, seen, locked }, what
     <>
       <div ref={box} className="gal-acts">{!phone && buttons}{menu}</div>
       {phone && buttons.length > 0 && <div className="gal-foot" data-buttons={buttons.length}>{buttons}</div>}
-      {dialog()}
+      {owner && dialog() /* or the sign-in would come over it */}
     </>
   );
 }
