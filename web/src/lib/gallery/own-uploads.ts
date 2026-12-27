@@ -49,6 +49,7 @@ export function createOwnUploads(): OwnUploads {
   let rows: readonly OwnUpload[] | null = null;
   let failed: Failed | null = null;
   /** The id of the file that is thanked for. */
+  let asked = 0;
   let thanked: string | null = null;
   let closed = false;
   let quickUntil = 0;
@@ -101,11 +102,13 @@ export function createOwnUploads(): OwnUploads {
     missing = false;
     const r = await ask<{ uploads?: OwnUpload[] } | null>('/uploads', ctl.signal);
     clearTimeout(limit);
+    const mine = turn();
     if (closed) return;
     quietUntil = 0;
     if (r.ok) {
       take(Array.isArray(r.body?.uploads) ? r.body.uploads : []);
     } else {
+      asked = mine;
       missing ||= awaited;
       if (r.status === 429) quietUntil = Date.now() + (r.retryAfter ?? 0) * 1000;
       if (failed?.status !== r.status || failed.error !== r.error) failed = r;
@@ -131,6 +134,7 @@ export function createOwnUploads(): OwnUploads {
     rows: () => rows,
     failed: () => failed,
     thanks() {
+    asked: () => asked,
       const upload = rows?.find((r) => r.id === thanked);
       return upload?.status === 'done' ? thanksLine(upload) : null;
     },

@@ -338,6 +338,25 @@ describe('the top bar', () => {
     expect(named('Upload')!.querySelector('.tab__badge')).toBeNull();
   });
 
+  it('that is the newer of the two counts there are: of the list of uploads, or of what the account says', async () => {
+    const question = { course: 'MATH 20D', quarter: 'FA26', kind: 'syllabus', title: null, instructors: ['Dana Whitfield'], format: 'pdf', status: 'question' };
+    const listed = (n: number) => { srv.instead['GET /api/gallery/uploads'] = () => json(200, { uploads: Array.from({ length: n }, (_, i) => ({ ...question, id: `q${i}` })) }); };
+    srv.access.questions = 1;
+    listed(2);
+    await mountAs(SAM, '/gallery/uploads');
+    expect(badge('Upload, 2 questions for you')).toBe('2');
+    // Answered in another tab. The list cannot be had now.
+    srv.instead['GET /api/gallery/uploads'] = () => json(502, null);
+    await act(() => session.refresh());
+    expect(badge('Upload, 1 question for you')).toBe('1');
+    listed(3);
+    await act(async () => go({ page: 'upload', course: null }));
+    await act(async () => go({ page: 'home' }));
+    await act(async () => go({ page: 'uploads' }));
+    await settle();
+    expect(badge('Upload, 3 questions for you')).toBe('3');
+  });
+
   it('only the owner has Review, with how much waits', async () => {
     srv.access = { access: true, owner: true, questions: 0, waiting: 5 };
     await mountAs(SAM);

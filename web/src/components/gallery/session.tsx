@@ -24,6 +24,8 @@ interface Rights {
   questions: number;
   /** For the owner: held files and open reports. */
   waiting: number;
+  /** When all this was asked for (`turn`). */
+  asked: number;
 }
 
 export interface Session extends Rights {
@@ -60,7 +62,7 @@ export type Visit =
   | { kind: 'away'; failed: Failed }
   | { kind: 'open'; me: Me | null; rights: Rights; look: Look };
 
-const NO_RIGHTS: Rights = { access: false, owner: false, questions: 0, waiting: 0 };
+const NO_RIGHTS: Rights = { access: false, owner: false, questions: 0, waiting: 0, asked: 0 };
 
 /** undefined: they could not be had. */
 type Settings = UserPrefs | undefined;
@@ -75,6 +77,7 @@ const isAnother = (me: Me | null, last: string | null) => me !== null && last !=
  * waited for when this is not `last`, who was signed in here before: that is news enough, whatever this one may do.
  */
 async function whoIsThis(look: boolean, last: string | null): Promise<Found | Failed> {
+  const asked = turn();
   const access = ask<Partial<Rights>>('/access');
   const settings = look ? readSettings() : undefined;
   let account: Account;
@@ -192,6 +195,7 @@ export function useAccount(onClosed: (account: Account) => void, onOver: () => v
 
   const refresh = useCallback(async () => {
     const over = await inTurn(async () => {
+      const asked = turn();
       if (now.current.kind !== 'open' || !now.current.me) return false;
       const r = await ask<Partial<Rights>>('/access');
       const was = now.current;
@@ -333,10 +337,10 @@ export function useDesk(): Desk {
 /** For whoever leaves the page with the account. */
 export const useClearDesk = () => useWholeDesk().clear;
 
-/** How many of one's own files wait for an answer: from the list of them, once that is known. */
+/** How many of one's own files wait for an answer: from the list of them, or from what the account says if that is newer. */
 export function useQuestions(): number {
   const { access, questions } = useSession();
   const { own } = useWholeDesk();
   const rows = useSyncExternalStore(own.subscribe, own.rows);
-  return access && rows ? rows.filter((r) => r.status === 'question').length : questions;
+  return access && rows && own.asked() > asked ? rows.filter((r) => r.status === 'question').length : questions;
 }
