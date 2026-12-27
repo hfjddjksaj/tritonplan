@@ -1020,6 +1020,21 @@ describe('the list of courses', () => {
     expect(asked('/api/gallery/courses')).toBe(1);
   });
 
+  it('is asked for again on going to another page once it is a minute old, and not before', async () => {
+    await mountAs(SAM);
+    await click('MATH 20D');
+    expect(asked('/api/gallery/courses')).toBe(1);
+    aMinuteLater();
+    await settle();
+    expect(asked('/api/gallery/courses')).toBe(1);
+    srv.courses = [...srv.courses, summary('CSE 130')];
+    await click('CSE 12');
+    expect(asked('/api/gallery/courses')).toBe(2);
+    expect(rows()).toContain('CSE 130');
+    await click('CHEM 6A');
+    expect(asked('/api/gallery/courses')).toBe(2);
+  });
+
   it.each(['/gallery/upload', '/gallery/uploads', '/gallery/review'])('is not at %s, nor asked for there', async (path) => {
     srv.access.owner = true;
     await mountAs(SAM, path);

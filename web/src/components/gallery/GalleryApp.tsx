@@ -10,7 +10,7 @@ import { usePrefsSaved } from '../../hooks/usePrefsSaved';
 import { PRODUCT_NAME } from '../../lib/brand';
 import { undeferPlanAdds } from '../../lib/bridge';
 import type { Account } from '../../lib/cloud/api';
-import { useAnswer } from '../../lib/gallery/answers';
+import { renew, useAnswer } from '../../lib/gallery/answers';
 import { failedText } from '../../lib/gallery/copy';
 import { placeOf, type CourseListing } from '../../lib/gallery/listing';
 import { go, OpenRoute, stepNow, takeReturned, useRoute, type Returned } from '../../lib/gallery/nav';
@@ -172,6 +172,8 @@ function Gallery({
   /** `over`: the step of the history it was begun on, with which it goes. A file that is replaced meanwhile takes nothing from it. */
   const [report, setReport] = useState<{ file: Reported; course: string | null; over: string } | null>(null);
   useEffect(() => setReport((r) => (r?.over === stepNow() ? r : null)), [at]);
+  // What stays on screen from page to page, like the list of courses, is not left to grow old there.
+  useEffect(renew, [at]);
 
   const session = useMemo<Session>(() => ({
     me, ...rights, refresh, signedIn, say,

@@ -8,7 +8,7 @@ import type { GalleryKind, UserPrefs } from '@triton/shared';
 import { fetchMe, NO_ANSWER, type Account, type Me } from '../../lib/cloud/api';
 import { fetchPrefs } from '../../lib/cloud/get';
 import { accountLook, guestLook, type Look } from '../../lib/cloud/look';
-import { ask, forgetAccount, renew, type Failed } from '../../lib/gallery/answers';
+import { ask, forgetAccount, renew, turn, type Failed } from '../../lib/gallery/answers';
 import { createOwnUploads, type OwnUploads } from '../../lib/gallery/own-uploads';
 import { BLANK, sameDraft, type PlacementDraft } from '../../lib/gallery/placement';
 import { forgetTab } from '../../lib/gallery/tab';
