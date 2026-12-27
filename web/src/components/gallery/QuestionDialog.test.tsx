@@ -539,8 +539,11 @@ describe('something else is wrong', () => {
     show(SLIDES);
     await open('/gallery/upload');
     await pick('Course', 'CSE 12');
+    show({ ...SLIDES, status: 'working', question: undefined });
     await click('Save');
-    expect([document.activeElement!.tagName, document.activeElement!.textContent]).toEqual(['H1', 'Upload a syllabus or slides']);
+    expect(window.location.pathname).toBe('/gallery/uploads');
+    expect([document.activeElement!.tagName, document.activeElement!.textContent]).toEqual(['H1', 'Your uploads']);
+    expect(container.querySelector('.gal-up__status')!.textContent).toBe("We're getting it ready");
   });
 
   it("Don't add this file deletes it without asking again, and the row is gone", async () => {

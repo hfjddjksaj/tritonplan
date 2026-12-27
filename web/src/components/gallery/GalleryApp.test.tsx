@@ -595,24 +595,6 @@ describe('coming back to the tab', () => {
     expect(uploads).toBe(SAM.email);
   });
 
-  it('a look changed here while the answer is on its way is newer than the answer', async () => {
-    srv.prefs = { skin: 'winter' };
-    await mountAs(SAM);
-    let answer!: () => void;
-    srv.instead['GET /api/prefs'] = () => new Promise((r) => { answer = () => r(json(200, { skin: 'winter' })); });
-    await pageIs('visible');
-    act(() => skin!.setPrefs({ skin: 'spring' }));
-    await pageIs('hidden'); // saved
-    await act(async () => answer());
-    await settle();
-    expect(skin!.skin).toBe('spring');
-  });
-
-  it('so is one whose save was still out when the question was asked', async () => {
-    srv.prefs = { skin: 'winter' };
-    await mountAs(SAM);
-    let saved!: () => void;
-    let answer!: () => void;
   describe('or to its window, which was in sight all the time', () => {
     const windowIs = async (what: 'blur' | 'focus') => {
       await act(async () => { window.dispatchEvent(new Event(what)); });
@@ -652,6 +634,24 @@ describe('coming back to the tab', () => {
     });
   });
 
+  it('a look changed here while the answer is on its way is newer than the answer', async () => {
+    srv.prefs = { skin: 'winter' };
+    await mountAs(SAM);
+    let answer!: () => void;
+    srv.instead['GET /api/prefs'] = () => new Promise((r) => { answer = () => r(json(200, { skin: 'winter' })); });
+    await pageIs('visible');
+    act(() => skin!.setPrefs({ skin: 'spring' }));
+    await pageIs('hidden'); // saved
+    await act(async () => answer());
+    await settle();
+    expect(skin!.skin).toBe('spring');
+  });
+
+  it('so is one whose save was still out when the question was asked', async () => {
+    srv.prefs = { skin: 'winter' };
+    await mountAs(SAM);
+    let saved!: () => void;
+    let answer!: () => void;
     srv.instead['PUT /api/prefs'] = () => new Promise((r) => { saved = () => r(json(200, { ok: true })); });
     srv.instead['GET /api/prefs'] = () => new Promise((r) => { answer = () => r(json(200, { skin: 'winter' })); });
     act(() => skin!.setPrefs({ skin: 'spring' }));
