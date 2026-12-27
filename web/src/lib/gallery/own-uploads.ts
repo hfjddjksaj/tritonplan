@@ -1,6 +1,6 @@
 /** What became of the files one has added in the last 30 days. The list keeps itself up to date while anything in it is under way. */
 import type { GalleryKind, UploadStatus } from '@triton/shared';
-import { ask, forget, type Failed } from './answers';
+import { ask, forget, isShut, turn, type Failed } from './answers';
 import { thanksLine } from './copy';
 
 export interface OwnUpload {
@@ -64,7 +64,7 @@ export function createOwnUploads(): OwnUploads {
   const tell = () => { for (const fn of [...listeners]) fn(); };
 
   /** Whether the list may be out of date. Without a session there is no use in asking: that is the account's matter. */
-  const isOld = () => failed?.status !== 401 && failed?.status !== 403 &&
+  const isOld = () => !isShut(failed) &&
     (failed?.status === 429 || missing || (rows?.some(isWorking) ?? false));
 
   function plan() {

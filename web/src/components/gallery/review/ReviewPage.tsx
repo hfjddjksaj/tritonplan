@@ -4,7 +4,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { quarterLabel } from '@triton/shared';
-import { forget, useAnswer, type Failed } from '../../../lib/gallery/answers';
+import { forget, isShut, useAnswer, type Failed } from '../../../lib/gallery/answers';
 import { failedText, FILE_GONE, fileName, fileTitle, pageTitle } from '../../../lib/gallery/copy';
 import { useFile, type FileView } from '../../../lib/gallery/file';
 import { GalleryLink, go, PageHeading, useTitle } from '../../../lib/gallery/nav';
@@ -66,7 +66,7 @@ export default function ReviewPage({ tab, id, phone }: { tab: ReviewTab; id: str
   const refused = failed?.status;
   useEffect(() => {
     if (refused === 404) void refresh();
-    else if (refused === 401 || refused === 403) void expired();
+    else if (isShut(failed)) void expired();
   }, [refused, refresh, expired]);
 
   // A list from before may begin with one that waits no longer.
@@ -112,7 +112,7 @@ export default function ReviewPage({ tab, id, phone }: { tab: ReviewTab; id: str
             {tab === 'files' && <StatePick state={state} onState={setState} />}
           </div>
           <div ref={list} className="rail__scroll" tabIndex={-1}>
-            {!queue && failed && refused !== 401 && refused !== 403 && <Away failed={failed} again={again} />}
+            {!queue && failed && !isShut(failed) && <Away failed={failed} again={again} />}
             {tab === 'held' && (
               <Unchecked
                 files={held}
@@ -146,7 +146,7 @@ export default function ReviewPage({ tab, id, phone }: { tab: ReviewTab; id: str
           id={id}
           phone={phone}
           queue={queue}
-          queueFailed={refused === 401 || refused === 403 ? null : failed}
+          queueFailed={isShut(failed) ? null : failed}
           askQueue={again}
           onDecided={() => goOn([id])}
         />
@@ -184,7 +184,7 @@ function Unchecked({ files, onSent }: { files: HeldFile[]; onSent: (ids: string[
     setOut(true);
     const r = await ownerPost('/recheck', {});
     setOut(false);
-    if (!r.ok) return r.status === 401 || r.status === 403 ? void expired() : say(failedText(r));
+    if (!r.ok) return isShut(r) ? void expired() : say(failedText(r));
     for (const path of ['/owner/', '/files/']) forget(path);
     void refresh();
     const { count } = r.body as { count: number };

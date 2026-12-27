@@ -5,6 +5,7 @@
 import type { GalleryPlacement } from '@triton/shared';
 import { failureText } from '../../components/auth/copy';
 import { apiDelete, apiPost, NO_ANSWER, type ApiResult } from '../cloud/api';
+import { isShut } from './answers';
 import {
   DAILY_LIMIT, failedText, FILE_TOO_BIG, GALLERY_FULL, NOT_A_DOCUMENT, SIGNED_OUT_UPLOAD, UPLOAD_STOPPED, UPLOADS_OFF,
 } from './copy';
@@ -130,7 +131,7 @@ function why(r: Refusal): Pick<QueueItem, 'problem' | 'again'> {
   if (r.status === 413) return no(FILE_TOO_BIG);
   if (WRONG_LABELS.has(r.error)) return no(failureText(r));
   if (r.error === 'full') return retry(GALLERY_FULL);
-  if (r.status === 401 || r.status === 403) return retry(SIGNED_OUT_UPLOAD);
+  if (isShut(r)) return retry(SIGNED_OUT_UPLOAD);
   if (r.status === 429) return retry(failedText(r));
   if (r.status === 0 || r.status >= 500 || r.error === 'incomplete') return retry(UPLOAD_STOPPED);
   return retry(failureText(r));

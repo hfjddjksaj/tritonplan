@@ -4,6 +4,7 @@
  * the server forbids the browser to keep them. They live in memory, and are let go when the file is left.
  */
 import { getWithTimeout, NO_ANSWER, resultOf, type ApiResult } from '../cloud/api';
+import { isShut } from './answers';
 
 /** What a refusal says that is about more than one page. `gone`: the file, or this page of it, is not there. */
 export type Stopped = { why: 'signed-out' } | { why: 'gone' } | { why: 'too-many'; minutes: number };
@@ -110,7 +111,7 @@ export function createPageLoader({ id, pages }: { id: string; pages: number }): 
 
   function refused(n: number, { status, retryAfter = 60 }: Extract<ApiResult, { ok: false }>): void {
     const why: Stopped | null =
-      status === 401 || status === 403 ? { why: 'signed-out' }
+      isShut({ status }) ? { why: 'signed-out' }
       : status === 404 ? { why: 'gone' }
       : status === 429 ? { why: 'too-many', minutes: Math.max(1, Math.ceil(retryAfter / 60)) }
       : null;

@@ -4,8 +4,7 @@ import { flushSync } from 'react-dom';
 import type { GalleryPlacement } from '@triton/shared';
 import { fileName } from '../../../lib/gallery/copy';
 import type { FileView } from '../../../lib/gallery/file';
-import { readTitle } from '../../../lib/gallery/file-check';
-import { readDraft, type PlacementDraft, type PlacementProblems } from '../../../lib/gallery/placement';
+import { readPlacement, type PlacementDraft } from '../../../lib/gallery/placement';
 import { Dialog } from '../../Dialog';
 import { Field, Message } from '../../Field';
 import { PlacementFields } from '../PlacementFields';
@@ -29,12 +28,7 @@ export function MoveDialog({ file, busy, error, onSave, onClose }: {
   const saving = useRef<HTMLButtonElement>(null);
   const slides = file.kind === 'slides';
 
-  function read(): GalleryPlacement | { problems: PlacementProblems & { title?: string } } {
-    const place = readDraft(draft, new Date());
-    const named = slides ? readTitle(title) : { title: null };
-    if (!('problems' in place || 'problem' in named)) return { ...place, kind: file.kind, title: named.title };
-    return { problems: { ...('problems' in place && place.problems), ...('problem' in named && { title: named.problem }) } };
-  }
+  const read = () => readPlacement(draft, title, file.kind);
   const now = tried ? read() : null;
   const problems = now && 'problems' in now ? now.problems : {};
 

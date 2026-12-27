@@ -4,7 +4,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { useLock } from '../../../hooks/useLock';
-import { ask, forget } from '../../../lib/gallery/answers';
+import { ask, forget, isShut } from '../../../lib/gallery/answers';
 import { failedText, monthDay } from '../../../lib/gallery/copy';
 import { ownerPost, pressable, QUEUE, reportsByFile, type OpenReport, type OwnerQueue } from '../../../lib/gallery/owner';
 import { useSession } from '../session';
@@ -79,7 +79,7 @@ export function ReportNotes({ id, queue, onDone }: {
       say(ids.length === 1 ? 'Report closed.' : `${ids.length} reports closed.`, true);
       const now = await ask<OwnerQueue>(QUEUE);
       left = !now.ok || now.body.reports.some((report) => report.fileId === id);
-    } else if (r.status === 401 || r.status === 403) {
+    } else if (isShut(r)) {
       void expired();
     } else {
       say(failedText(r));

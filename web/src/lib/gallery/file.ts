@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { GalleryKind } from '@triton/shared';
 import { useSession } from '../../components/gallery/session';
-import { forget, useAnswer, type Failed } from './answers';
+import { forget, isShut, useAnswer, type Failed } from './answers';
 import type { Stopped } from './page-loader';
 
 export type FileState = 'checking' | 'held' | 'asking' | 'shown' | 'hidden' | 'blocked' | 'refused' | 'failed';
@@ -82,7 +82,7 @@ export function useFile(id: string): {
 
   const expired = useRef(session.expired);
   expired.current = session.expired;
-  const refused = failed?.status === 401 || failed?.status === 403;
+  const refused = isShut(failed);
   /** A refusal that is none of the account: it may, as far as anybody can tell. */
   const [odd, setOdd] = useState<Failed | null>(null);
   useEffect(() => {

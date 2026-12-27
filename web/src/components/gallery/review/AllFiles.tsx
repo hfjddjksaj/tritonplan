@@ -3,7 +3,7 @@
  * one that has been ended the server says nothing by itself, so what there is of it is its row here.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { useAnswer, type Failed } from '../../../lib/gallery/answers';
+import { isShut, useAnswer, type Failed } from '../../../lib/gallery/answers';
 import { monthDay } from '../../../lib/gallery/copy';
 import type { FileView } from '../../../lib/gallery/file';
 import { filesIn, type FilesByState, type ListedState } from '../../../lib/gallery/owner';
@@ -44,7 +44,7 @@ export function StatePick({ state, onState }: { state: ListedState; onState: (st
 
 export function FileList({ state, open }: { state: ListedState; open: string | null }): JSX.Element | null {
   const { value, failed, again } = useAnswer<FilesByState>(filesIn(state));
-  if (!value) return failed && failed.status !== 401 && failed.status !== 403 ? <Away failed={failed} again={again} /> : null;
+  if (!value) return failed && !isShut(failed) ? <Away failed={failed} again={again} /> : null;
   const { files, totals } = value;
   const { since, none } = LISTS[state];
   if (!files.length) return <p className="gal-none">{none}</p>;

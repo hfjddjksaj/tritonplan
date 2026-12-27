@@ -1,6 +1,6 @@
 /** What several of the gallery's pages say. */
 import { quarterLabel, type UploadStatus } from '@triton/shared';
-import { failureText, inMinutes } from '../../components/auth/copy';
+import { failureText, inMinutes, SOMETHING_WRONG } from '../../components/auth/copy';
 import { pluralize } from '../format';
 import type { Failed } from './answers';
 import type { ListedFile, Place } from './listing';
@@ -122,7 +122,7 @@ const LIGHTER: Partial<Record<OwnUpload['format'], string>> = {
 export function uploadLine({ status, reason = '', format }: Pick<OwnUpload, 'status' | 'reason' | 'format'>): string {
   if (status === 'refused') return `Not added.${REFUSALS.get(reason) ?? ''}`;
   if (status !== 'failed') return LINES.get(status) ?? "We're getting it ready";
-  if (reason !== 'too_heavy' && reason !== 'too_slow') return FAILURES.get(reason) ?? 'Something went wrong. Please try again.';
+  if (reason !== 'too_heavy' && reason !== 'too_slow') return FAILURES.get(reason) ?? SOMETHING_WRONG;
   const lighter = LIGHTER[format];
   return `This file was too big to convert. ${lighter ? `${lighter} and try again` : 'Upload it in parts'}.`;
 }

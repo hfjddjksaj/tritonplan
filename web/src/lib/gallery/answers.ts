@@ -12,6 +12,13 @@ import { nav } from '../nav';
 export type Failed = Extract<ApiResult, { ok: false }>;
 export type Answer<T> = { ok: true; body: T } | Failed;
 
+/** Without a session, or without the right to be here. */
+export const isShut = (failed: { status: number } | null | undefined): boolean => failed?.status === 401 || failed?.status === 403;
+
+let turns = 0;
+/** A number higher than any before, taken as one asks: of two answers that say the same, the one with the higher is newer. */
+export const turn = (): number => ++turns;
+
 /** GET /api/gallery + `path`. Never throws. Past the cache: for what is asked once, like a page of a file. */
 export async function ask<T>(path: string, signal?: AbortSignal): Promise<Answer<T>> {
   const r = await apiGet(`/api/gallery${path}`, signal);

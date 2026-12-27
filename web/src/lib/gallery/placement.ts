@@ -3,6 +3,7 @@ import { cleanInstructor, GALLERY_LIMITS, instructorKey, isUploadQuarter, normal
 import { NO_COURSE, NO_NAME, NO_QUARTER, TOO_MANY_NAMES } from './copy';
 
 export interface PlacementDraft {
+import { readTitle } from './file-check';
   course: string;
   quarter: string | null;
   instructors: string[];
@@ -49,6 +50,18 @@ export function readDraft(
 
 /** Whether nothing has been filled in, or taken out, between the one and the other. */
 export function sameDraft(a: PlacementDraft, b: PlacementDraft): boolean {
+/** All that is said of one file, to be sent, or what is missing in it. A syllabus has no title. */
+export function readPlacement(
+  draft: PlacementDraft,
+  title: string,
+  kind: GalleryKind,
+): GalleryPlacement | { problems: PlacementProblems & { title?: string } } {
+  const place = readDraft(draft, new Date());
+  const named = kind === 'slides' ? readTitle(title) : { title: null };
+  if (!('problems' in place || 'problem' in named)) return { ...place, kind, title: named.title };
+  return { problems: { ...('problems' in place && place.problems), ...('problem' in named && { title: named.problem }) } };
+}
+
   const said = (d: PlacementDraft) => JSON.stringify([d.course.trim(), d.quarter, d.instructors, d.typing.trim()]);
   return said(a) === said(b);
 }

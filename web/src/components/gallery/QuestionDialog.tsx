@@ -6,11 +6,10 @@ import { useMemo, useRef, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { cleanInstructor, instructorKey, quarterLabel, type GalleryPlacement } from '@triton/shared';
 import { apiDelete, apiPost, type ApiResult } from '../../lib/cloud/api';
-import type { Failed } from '../../lib/gallery/answers';
+import { isShut, type Failed } from '../../lib/gallery/answers';
 import { failedText, NEW_COURSE, NO_NAME, REFUSED } from '../../lib/gallery/copy';
-import { readTitle } from '../../lib/gallery/file-check';
 import type { OwnUpload } from '../../lib/gallery/own-uploads';
-import { readDraft, type PlacementDraft, type PlacementProblems } from '../../lib/gallery/placement';
+import { readPlacement, type PlacementDraft } from '../../lib/gallery/placement';
 import { Dialog } from '../Dialog';
 import { Field, Message } from '../Field';
 import { Choices } from './Choices';
@@ -101,15 +100,7 @@ export function QuestionDialog({ upload, onDone, onClose }: {
     setEdits(Object.fromEntries(all.filter(([part, value]) => JSON.stringify(value) !== JSON.stringify(base[part]))));
   }
 
-  /** What is to be sent, or what is missing in it. */
-  function read(): GalleryPlacement | { problems: PlacementProblems & { title?: string } } {
-    const place = readDraft(draft, new Date());
-    const named = slides ? readTitle(title) : { title: null };
-    if ('problems' in place || 'problem' in named) {
-      return { problems: { ...('problems' in place && place.problems), ...('problem' in named && { title: named.problem }) } };
-    }
-    return { ...place, kind: upload.kind, title: named.title };
-  }
+  const read = () => readPlacement(draft, title, upload.kind);
   const now = tried ? read() : null;
   const problems = now && 'problems' in now ? now.problems : {};
 
@@ -133,7 +124,7 @@ export function QuestionDialog({ upload, onDone, onClose }: {
     setOut(null);
     if (r.ok || isOver(r)) return onDone();
     if (r.error === 'unknown_course' && placement) return setDoubt(placement);
-    if (r.status === 401 || (r.status === 403 && r.error !== 'uploads_off')) {
+    if (isShut(r) && r.error !== 'uploads_off') {
       onClose(); // the account finds out, and asks in a dialog of its own
       return void expired();
     }

@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { GalleryKind } from '@triton/shared';
 import { useLock } from '../../../hooks/useLock';
+import { isShut } from '../../../lib/gallery/answers';
 import { fileFrom, fileName, failedText } from '../../../lib/gallery/copy';
 import { CHANGED, ownerPost, pressable, stillElsewhere, whatHappened, type Did, type Elsewhere, type OwnerAction } from '../../../lib/gallery/owner';
 import { Dialog } from '../../Dialog';
@@ -59,7 +60,7 @@ export function AlsoDialog({ action, kind, files, explicit, onChanged, onClose }
     const r = await ownerPost(`/files/${file.id}`, { action });
     busy.current = false;
     setOut(null);
-    if (!r.ok && (r.status === 401 || r.status === 403)) {
+    if (!r.ok && isShut(r)) {
       if (open.current) onClose();
       return void expired();
     }

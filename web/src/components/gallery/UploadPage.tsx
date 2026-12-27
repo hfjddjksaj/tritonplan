@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { normalizeCourse, type GalleryKind, type GalleryPlacement } from '@triton/shared';
-import type { Failed } from '../../lib/gallery/answers';
+import { isShut, type Failed } from '../../lib/gallery/answers';
 import { failedText, NEW_COURSE, NO_FILE, pageTitle } from '../../lib/gallery/copy';
 import { readTitle } from '../../lib/gallery/file-check';
 import { GalleryLink, go, PageHeading, stepNow, useTitle } from '../../lib/gallery/nav';
@@ -20,9 +20,6 @@ import { PlacementFields } from './PlacementFields';
 import { QuestionDialog } from './QuestionDialog';
 import { useDesk, useQuestions, useSession, type UploadForm } from './session';
 
-/** Without a session, or without the right to be here: the account finds out, and the page stands behind what it then asks. */
-const isShut = (failed: Failed | null) => failed?.status === 401 || failed?.status === 403;
-
 export function UploadPage({ at, phone }: { at: 'upload' | 'uploads'; phone: boolean }): JSX.Element {
   const { access, expired } = useSession();
   const { own, halfDone } = useDesk();
@@ -39,7 +36,7 @@ export function UploadPage({ at, phone }: { at: 'upload' | 'uploads'; phone: boo
   }, [access, own, alone]);
   const failed = useSyncExternalStore(own.subscribe, own.failed);
   useEffect(() => {
-    if (isShut(failed)) void expired();
+    if (isShut(failed)) void expired(); // the page stands behind what the account then asks
   }, [failed]);
 
   // The browser opens a file or a link that is dropped anywhere on a page, in the place of the page.

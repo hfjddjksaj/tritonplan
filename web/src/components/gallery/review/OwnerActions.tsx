@@ -11,7 +11,7 @@ import type { GalleryPlacement } from '@triton/shared';
 import { useIsMobile } from '../../../hooks/useIsMobile';
 import { usePopup } from '../../../hooks/usePopup';
 import type { ApiResult } from '../../../lib/cloud/api';
-import { ask, forget, hold } from '../../../lib/gallery/answers';
+import { ask, forget, hold, isShut } from '../../../lib/gallery/answers';
 import { failedText, fileName, REFUSED } from '../../../lib/gallery/copy';
 import type { FileView } from '../../../lib/gallery/file';
 import {
@@ -163,7 +163,7 @@ function Actions({ owned: { file, held, unlisted, explicit, seen, locked }, what
     }
     if (!r.ok) {
       letGo.current();
-      if (r.status === 401 || r.status === 403) {
+      if (isShut(r)) {
         show(null); // the account finds out, and asks in a dialog of its own
         return void expired();
       }
