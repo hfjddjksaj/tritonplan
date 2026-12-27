@@ -154,11 +154,11 @@ export function ownerRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
     const counted = db.prepare('SELECT state, COUNT(*) AS files FROM gallery_files GROUP BY state').all() as { state: GalleryState; files: number }[];
     const totals = Object.fromEntries(listedState.options.map((one) => [one, counted.find((row) => row.state === one)?.files ?? 0]));
     const latest = db
-      .prepare('SELECT id FROM gallery_files WHERE state = ? ORDER BY state_at DESC, rowid DESC LIMIT ?')
+      .prepare('SELECT id FROM gallery_files WHERE state = ? ORDER BY COALESCE(state_at, updated_at) DESC, rowid DESC LIMIT ?')
       .all(state, QUEUE_LENGTH) as { id: string }[];
     const files = latest.map(({ id }) => {
       const file = getFile(db, id)!;
-      return { ...listed(file), changedOn: file.state_at.slice(0, 10) };
+      return { ...listed(file), changedOn: (file.state_at ?? file.updated_at).slice(0, 10) };
     });
     return c.json({ files, totals });
   });

@@ -739,6 +739,21 @@ describe('the queue', () => {
       expect((await filesIn(state)).files).toEqual(those.map((one) => expect.objectContaining({ id: one, ...days })));
     });
 
+    test('one that the release before has added, which wrote no day of its state: the day and the place of its last change of any kind', async () => {
+      const { clock, deps, upload, acted, filesIn } = setup();
+      const on = (day: number) => void (clock.t = new Date(`2026-01-${day}T12:00:00.000Z`));
+      on(10);
+      const ids = [await upload(TEXT), await upload(`Doe ${words(3000, 3400)}`, elsewhere), await upload(`Doe ${words(5000, 5400)}`, { quarter: 'WI25' })];
+      for (const [i, id] of ids.entries()) {
+        on(11 + i);
+        await acted(id, 'hide');
+      }
+      deps.db.prepare('UPDATE gallery_files SET state_at = NULL WHERE id = ?').run(ids[1]!);
+      expect((await filesIn('hidden')).files.map((file) => [file.id, file.changedOn])).toEqual([
+        [ids[2], '2026-01-13'], [ids[1], '2026-01-12'], [ids[0], '2026-01-11'],
+      ]);
+    });
+
     test('new labels are no change of its state: neither the day nor the order moves', async () => {
       const { clock, upload, acted, filesIn } = setup();
       const on = (day: number) => void (clock.t = new Date(`2026-01-${day}T12:00:00.000Z`));

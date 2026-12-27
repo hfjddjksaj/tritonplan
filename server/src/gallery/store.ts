@@ -24,8 +24,8 @@ export interface FileRow {
   sizes: string | null;
   /** When it first got into the gallery; `setState` writes it, once. Not sent to anybody. */
   shown_at: string | null;
-  /** When its state last changed. `updated_at` moves with new labels too. */
-  state_at: string;
+  /** When its state last changed. `updated_at` moves with new labels too. null: a release that did not know this added the file. */
+  state_at: string | null;
   doc_modified_at: string | null;
   uploader_id: string | null;
   created_at: string;
