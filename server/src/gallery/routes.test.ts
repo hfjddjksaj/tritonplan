@@ -176,6 +176,26 @@ describe('opening a file', () => {
     expect(await (await get(`/files/${held}`, owner)).json()).not.toHaveProperty('number');
   });
 
+  test('the names on a file are spelled as its course spells them, for the owner as the file has them', async () => {
+    const { deps, add, get, owner, ucsd } = setup();
+    const [first, second, elsewhere] = [add(), add(), add()];
+    const spell = (id: string, name: string, on: string) => {
+      deps.db.prepare('UPDATE gallery_instructors SET name = ? WHERE file_id = ?').run(name, id);
+      deps.db.prepare('UPDATE gallery_files SET created_at = ? WHERE id = ?').run(on, id);
+    };
+    spell(first, 'Jane Doe', '2026-01-10');
+    spell(second, 'jane q. DOE', '2026-01-12');
+    spell(elsewhere, 'JANE DOE', '2026-01-08');
+    deps.db.prepare("UPDATE gallery_files SET course = 'CSE 12' WHERE id = ?").run(elsewhere);
+    deps.db.prepare("UPDATE gallery_files SET quarter = 'FA25' WHERE id = ?").run(first);
+    deps.db.prepare("INSERT INTO gallery_instructors (file_id, key, name, pos) VALUES (?, 'amy adams', 'Amy Adams', 1)").run(second);
+    const names = async (id: string, who: { cookie: string }) => ((await (await get(`/files/${id}`, who)).json()) as { instructors: string[] }).instructors;
+    expect([await names(first, ucsd), await names(second, ucsd), await names(elsewhere, ucsd)]).toEqual([['Jane Doe'], ['Jane Doe', 'Amy Adams'], ['JANE DOE']]);
+    expect([await names(first, owner), await names(second, owner)]).toEqual([['Jane Doe'], ['jane q. DOE', 'Amy Adams']]);
+    const listing = (await (await get('/courses/math-020d')).json()) as { quarters: { instructors: { name: string }[] }[] };
+    expect(listing.quarters.map((q) => q.instructors.map((i) => i.name))).toEqual([['Amy Adams', 'Jane Doe'], ['Jane Doe']]);
+  });
+
   test('which of the files came first is in no answer: with other days they are all the same', async () => {
     const { deps, add, get, ucsd, uploader } = setup();
     const ids = Array.from({ length: 6 }, () => add());

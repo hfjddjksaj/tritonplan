@@ -224,21 +224,35 @@ export function syllabusNumbers(db: Db, course: string): Map<string, number> {
   return new Map([...numbers].filter(([id]) => shelvesOf.get(id)!.some((shelf) => shelves.get(shelf)!.files > 1)));
 }
 
-export function listCourse(db: Db, course: string): CourseListing {
-  // The oldest first, for the names alone: each keeps the spelling that was there first, so a new file changes none.
+/**
+ * The instructors on a course's shown files, by key, each in the spelling that was there first: a new file changes none.
+ * Whoever is not the owner reads them so everywhere. In their own spelling, a sender could tell their file from a copy.
+ */
+export function courseNames(db: Db, course: string): Map<string, string> {
   const rows = db
     .prepare(
-      `SELECT f.id, f.quarter, f.kind, f.title, f.pages, i.key, i.name
-       FROM gallery_files f JOIN gallery_instructors i ON i.file_id = f.id
+      `SELECT i.key, i.name FROM gallery_files f JOIN gallery_instructors i ON i.file_id = f.id
        WHERE f.course = ? AND f.state = 'shown' ORDER BY f.created_at, f.rowid`,
     )
-    .all(course) as { id: string; quarter: string; kind: GalleryKind; title: string | null; pages: number; key: string; name: string }[];
+    .all(course) as { key: string; name: string }[];
   const names = new Map<string, string>();
+  for (const { key, name } of rows) if (!names.has(key)) names.set(key, name);
+  return names;
+}
+
+export function listCourse(db: Db, course: string): CourseListing {
+  const rows = db
+    .prepare(
+      `SELECT f.id, f.quarter, f.kind, f.title, f.pages, i.key
+       FROM gallery_files f JOIN gallery_instructors i ON i.file_id = f.id
+       WHERE f.course = ? AND f.state = 'shown'`,
+    )
+    .all(course) as { id: string; quarter: string; kind: GalleryKind; title: string | null; pages: number; key: string }[];
+  const names = courseNames(db, course);
   const numbers = syllabusNumbers(db, course);
   const byId = (a: ListedFile, b: ListedFile) => (a.id < b.id ? -1 : 1);
   const quarters = new Map<string, Map<string, { syllabi: ListedFile[]; slides: ListedFile[] }>>();
   for (const row of rows) {
-    if (!names.has(row.key)) names.set(row.key, row.name);
     const instructors = quarters.get(row.quarter) ?? new Map<string, { syllabi: ListedFile[]; slides: ListedFile[] }>();
     quarters.set(row.quarter, instructors);
     const shelf = instructors.get(row.key) ?? { syllabi: [], slides: [] };

@@ -8,7 +8,7 @@ import type { Db } from '../db/db';
 import { requireUser, type AppEnv } from '../http/guard';
 import type { RateLimiter } from '../http/rate-limit';
 import { knownCourses } from './known-courses';
-import { byName } from './store';
+import { byName, courseNames } from './store';
 
 const MAX_SUGGESTIONS = 10;
 const MAX_QUERY = 60;
@@ -101,12 +101,11 @@ function people(names: string[], fits: (person: Person) => boolean = () => true)
 function teaching(db: Db, userId: string, course: string): string[] {
   const shown = db
     .prepare(
-      `SELECT f.quarter, i.key, i.name FROM gallery_files f JOIN gallery_instructors i ON i.file_id = f.id
-       WHERE f.course = ? AND f.state = 'shown' ORDER BY f.created_at, f.rowid`,
+      `SELECT f.quarter, i.key FROM gallery_files f JOIN gallery_instructors i ON i.file_id = f.id
+       WHERE f.course = ? AND f.state = 'shown'`,
     )
-    .all(course) as { quarter: string; key: string; name: string }[];
-  const names = new Map<string, string>();
-  for (const { key, name } of shown) if (!names.has(key)) names.set(key, name);
+    .all(course) as { quarter: string; key: string }[];
+  const names = courseNames(db, course);
   const sorted = shown
     .map(({ quarter, key }) => ({ quarter, name: names.get(key)! }))
     .sort((a, b) => quarterOrder(b.quarter) - quarterOrder(a.quarter) || byName(a.name, b.name));

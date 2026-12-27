@@ -9,7 +9,7 @@ import { hasUcsdAccess, isOwner } from './access';
 import { galleryFiles, isFileId } from './files';
 import { countWaiting } from './owner-mail';
 import { ownerRoutes, reportRoutes } from './owner-routes';
-import { getFile, listCourse, listCourses, standingFile, syllabusNumbers, type FileRow } from './store';
+import { courseNames, getFile, listCourse, listCourses, standingFile, syllabusNumbers, type FileRow } from './store';
 import { suggestRoutes } from './suggest';
 import { countQuestions, uploadRoutes } from './upload-routes';
 
@@ -76,14 +76,17 @@ export function galleryRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
     const file = visibleFile(userId, standingFile(db, asked, () => isOwner(db, userId, config))?.id ?? asked);
     if (!file) return notFound(c);
     const { id, course, quarter, kind, title, pages, state, reason } = file;
+    const owner = isOwner(db, userId, config);
+    // The owner's are the file's own, which "Change where it belongs" starts from.
+    const names = owner ? null : courseNames(db, course);
     return c.json({
       id, course, quarter, kind, title,
-      instructors: file.instructors.map((i) => i.name),
+      instructors: file.instructors.map((i) => names?.get(i.key) ?? i.name),
       pages,
       sizes: file.sizes ? (JSON.parse(file.sizes) as [number, number][]) : [],
       number: syllabusNumbers(db, course).get(id),
       // When it came is not for others, see `ListedFile`.
-      ...(isOwner(db, userId, config) && { state, reason, addedOn: file.created_at.slice(0, 10) }),
+      ...(owner && { state, reason, addedOn: file.created_at.slice(0, 10) }),
     });
   });
 
