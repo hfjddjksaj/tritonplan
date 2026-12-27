@@ -3,7 +3,7 @@ import { sha256Hex } from '../auth/tokens';
 import { createUser } from '../auth/users';
 import type { Db } from '../db/db';
 import { testDeps } from '../test-helpers';
-import { hasUcsdAccess, identityHashes, isBanned, isOwner, isUcsdDomain, openGallery, openGalleryIfFree } from './access';
+import { hasUcsdAccess, identityHashes, isBanned, isOwner, isUcsdDomain, openGallery } from './access';
 
 const now = new Date('2026-01-15T12:00:00.000Z');
 
@@ -44,26 +44,6 @@ describe('hasUcsdAccess', () => {
     expect(open()).toEqual([false, true, true]);
     openGallery(db, first, 'mine');
     expect(open()).toEqual([true, false, true]);
-  });
-
-  test('an ordinary sign-in takes it from no other account, and gets it when that one is gone', () => {
-    const { db, id: first } = account('me@ucsd.edu');
-    const second = createUser(db, { email: 'me@gmail.com', verified: true }, now).id;
-    openGalleryIfFree(db, first, 'mine');
-    expect(hasUcsdAccess(db, first)).toBe(true);
-    openGallery(db, second, 'mine');
-    openGalleryIfFree(db, first, 'mine');
-    expect([first, second].map((id) => hasUcsdAccess(db, id))).toEqual([false, true]);
-    db.prepare('DELETE FROM users WHERE id = ?').run(second);
-    openGalleryIfFree(db, first, 'mine');
-    expect(hasUcsdAccess(db, first)).toBe(true);
-  });
-
-  test('nor does it change with which UCSD Google account an open one was confirmed', () => {
-    const { db, id } = account('me@ucsd.edu');
-    openGallery(db, id, 'one');
-    openGalleryIfFree(db, id, 'two');
-    expect(db.prepare('SELECT ucsd_sub FROM users').get()).toEqual({ ucsd_sub: 'one' });
   });
 
   test('what the browser stores in the account is no evidence, whatever it says', () => {

@@ -33,20 +33,13 @@ const remember = (db: Db, userId: string, ucsdSub: string) =>
   db.prepare('INSERT OR IGNORE INTO ucsd_checks (user_id, sub) VALUES (?, ?)').run(userId, ucsdSub);
 
 /**
- * Makes this the one account that the gallery is open to for a UCSD Google account, and closes it to the one before. For
- * use inside `tx`.
+ * Makes this the one account that the gallery is open to for a UCSD Google account, and closes it to the one before. A
+ * sign-in with that Google account does it as well as a check: it proves the same. For use inside `tx`.
  */
 export function openGallery(db: Db, userId: string, ucsdSub: string): void {
   remember(db, userId, ucsdSub);
   db.prepare('UPDATE users SET ucsd_sub = NULL WHERE ucsd_sub = ?').run(ucsdSub);
   db.prepare('UPDATE users SET ucsd_sub = ? WHERE id = ?').run(ucsdSub, userId);
-}
-
-/** The same for an ordinary sign-in with that Google account, which takes the gallery from no other account. */
-export function openGalleryIfFree(db: Db, userId: string, ucsdSub: string): void {
-  remember(db, userId, ucsdSub);
-  const taken = db.prepare('SELECT 1 FROM users WHERE ucsd_sub = ?').get(ucsdSub);
-  if (!taken && !hasUcsdAccess(db, userId)) openGallery(db, userId, ucsdSub);
 }
 
 /** For an account whose address has passed to somebody else: what the one before confirmed is not theirs. */

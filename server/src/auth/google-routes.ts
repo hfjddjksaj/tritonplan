@@ -3,7 +3,7 @@ import { Hono, type Context } from 'hono';
 import { getCookie } from 'hono/cookie';
 import type { Deps } from '../app';
 import { tx } from '../db/db';
-import { forgetUcsd, isUcsdDomain, openGallery, openGalleryIfFree } from '../gallery/access';
+import { forgetUcsd, isUcsdDomain, openGallery } from '../gallery/access';
 import { clientIp, type AppEnv } from '../http/guard';
 import type { RateLimiter } from '../http/rate-limit';
 import { exchangeGoogleCode, googleAuthUrl, safeReturnTo } from './google';
@@ -121,7 +121,7 @@ export function googleRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
         tx(db, () => openGallery(db, session.userId, g.sub));
         return done(c, withUcsd(returnTo, 'ok'), session.refreshed ? token : undefined);
       }
-      // Nobody is signed in: a sign-in as the UCSD account itself, which gets the gallery then.
+      // Nobody is signed in: a sign-in as the UCSD account itself, which gets the gallery as at any other.
       to = withUcsd(returnTo, null);
     }
     // Google vouches for an address only when it hosts it (gmail.com) or it belongs to a Workspace domain (hd).
@@ -160,7 +160,7 @@ export function googleRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
     };
     const userId = tx(db, () => {
       const id = signedIn();
-      if (fromUcsd) (ucsd ? openGallery : openGalleryIfFree)(db, id, g.sub);
+      if (fromUcsd) openGallery(db, id, g.sub);
       return id;
     });
     return done(c, to, createSession(db, userId, deps.now()));

@@ -396,9 +396,10 @@ test('the account that UCSD Google itself signs in to counts as one of them', as
   const { session } = personal(s.deps);
   expect((await s.check(session)).to).toBe('/gallery/f/x?ucsd=ok');
   expect(openTo(s.deps)).toEqual(['me@gmail.com']);
-  // Signing in for the planner takes nothing back; signing in for a file does.
+  // Whoever has just signed in with UCSD Google is not asked for it again, wherever they did.
   await s.flow();
-  expect(openTo(s.deps)).toEqual(['me@gmail.com']);
+  expect(openTo(s.deps)).toEqual(['g@ucsd.edu']);
+  await s.check(session);
   await s.check(null);
   expect(openTo(s.deps)).toEqual(['g@ucsd.edu']);
 });
