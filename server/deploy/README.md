@@ -110,9 +110,10 @@ df -h /srv/tritonplan/data
 Over about 300 MB the deploy's 10 s for the health check may run out although
 nothing is wrong: ask `/api/health` again before you roll back.
 
-The planner starts without it too. If the journal then has a line that begins
-`Database: it could not be written anew`, it is not tried again by itself. Make
-room, and do it by hand:
+The planner starts without it too, and it is not tried again by itself. If the
+journal then has a line that begins `Database: it could not be written anew`,
+make room and do it by hand. Do it by hand as well when the server was stopped
+or killed during that first start: nothing in the journal says so then.
 
 ```sh
 systemctl stop tritonplan
@@ -511,6 +512,8 @@ exist.
     `alsoBlocked` the other blocked files it is a copy of: while one of them is
     left, the document is still turned away.
   - `move` (**Change course, quarter or instructor**), with `placement`: correct course, quarter, kind or instructors.
+    The course's page shows a name the way the course's oldest file has it, so
+    correct a spelling on that file.
 - `POST /reports/close` (**Close report**) with `{"ids": [...]}`: closes these reports, 200 at most.
   One that came in after you read the queue stays open.
 
