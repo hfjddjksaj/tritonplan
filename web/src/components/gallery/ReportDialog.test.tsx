@@ -45,13 +45,13 @@ const press = () => act(async () => send().click());
 describe('ReportDialog', () => {
   it('calls one of several syllabi what it is called beside its pages', () => {
     show({ ...FILE, number: 2 });
-    expect(dialog().querySelector('.mappop__meta')!.textContent).toBe('MATH 20D syllabus, Winter 2027, Dana Whitfield, Syllabus 2');
+    expect(dialog().querySelector('.mappop__meta')!.textContent).toBe('MATH 20D syllabus, 2027 Winter, Dana Whitfield, Syllabus 2');
   });
 
   it('asks for a reason, none of them chosen, a message, and an address if one likes', () => {
     show();
     expect(dialog().getAttribute('aria-label')).toBe('Report this file');
-    expect(dialog().querySelector('.mappop__meta')!.textContent).toBe('MATH 20D syllabus, Winter 2027, Dana Whitfield');
+    expect(dialog().querySelector('.mappop__meta')!.textContent).toBe('MATH 20D syllabus, 2027 Winter, Dana Whitfield');
     expect(dialog().querySelector('[role="radiogroup"]')!.getAttribute('aria-label')).toBe('Reason');
     expect(reasons().map((r) => [r.value, r.checked, r.labels![0]!.textContent])).toEqual([
       ['instructor', false, 'I teach this course and want it taken down'],
@@ -69,8 +69,8 @@ describe('ReportDialog', () => {
 
   it.each<[Partial<Reported>, string | null]>([
     [{ kind: 'slides', title: 'Lecture 9: Hash tables', course: 'CSE 12', quarter: 'S127', instructors: ['Priyanka Venkataraman', 'Joon Haneul'] },
-      'CSE 12 slides, Summer I 2027, Priyanka Venkataraman, Joon Haneul, Lecture 9: Hash tables'],
-    [{ instructors: undefined }, 'MATH 20D syllabus, Winter 2027'],
+      'CSE 12 slides, 2027 Summer I, Priyanka Venkataraman, Joon Haneul, Lecture 9: Hash tables'],
+    [{ instructors: undefined }, 'MATH 20D syllabus, 2027 Winter'],
     [{ kind: undefined, course: undefined, quarter: undefined, title: undefined, instructors: undefined }, null],
   ])('says what it is about as far as it knows: %o', (part, meta) => {
     show({ ...FILE, ...part });

@@ -51,23 +51,23 @@ describe('the grid of quarters', () => {
       ['SPAN 2025–26', 'BUTTON Fall', 'SPAN Winter', 'BUTTON Spring', 'SPAN '],
       ['SPAN 2023–24', 'SPAN Fall', 'BUTTON Winter', 'SPAN Spring', 'BUTTON Summer I'],
     ]);
-    expect(cells().map((c) => c.getAttribute('aria-label'))).toEqual(['Fall 2026', 'Winter 2027', 'Fall 2025', 'Spring 2026', 'Winter 2024', 'Summer I 2024']);
-    expect(cells().filter((c) => c.getAttribute('aria-current')).map((c) => c.getAttribute('aria-label'))).toEqual(['Winter 2027']);
-    act(() => cell('Spring 2026').click());
+    expect(cells().map((c) => c.getAttribute('aria-label'))).toEqual(['2026 Fall', '2027 Winter', '2025 Fall', '2026 Spring', '2024 Winter', '2024 Summer I']);
+    expect(cells().filter((c) => c.getAttribute('aria-current')).map((c) => c.getAttribute('aria-label'))).toEqual(['2027 Winter']);
+    act(() => cell('2026 Spring').click());
     expect(onPick.mock.calls).toEqual([['SP26']]);
   });
 
   it('begins at the current quarter, the only one Tab stops at; without one, where it is told to, or at the newest', () => {
     render();
-    expect(focused()).toBe('Winter 2027');
-    expect(cells().filter((c) => c.tabIndex === 0).map((c) => c.getAttribute('aria-label'))).toEqual(['Winter 2027']);
+    expect(focused()).toBe('2027 Winter');
+    expect(cells().filter((c) => c.tabIndex === 0).map((c) => c.getAttribute('aria-label'))).toEqual(['2027 Winter']);
     press('ArrowLeft');
-    expect(cells().filter((c) => c.tabIndex === 0).map((c) => c.getAttribute('aria-label'))).toEqual(['Fall 2026']);
+    expect(cells().filter((c) => c.tabIndex === 0).map((c) => c.getAttribute('aria-label'))).toEqual(['2026 Fall']);
     act(() => root.render(null));
     render({ current: null });
-    expect(focused()).toBe('Fall 2026');
+    expect(focused()).toBe('2026 Fall');
     expect(container.querySelector('[aria-current]')).toBeNull();
-    for (const [start, first] of [['SP26', 'Spring 2026'], ['FA99', 'Fall 2026']]) {
+    for (const [start, first] of [['SP26', '2026 Spring'], ['FA99', '2026 Fall']]) {
       act(() => root.render(null));
       render({ current: null, start });
       expect(focused()).toBe(first);
@@ -78,13 +78,13 @@ describe('the grid of quarters', () => {
   it('a quarter that goes while it has the focus gives it to the current one; one that has not changes nothing', () => {
     render();
     press('End');
-    expect(focused()).toBe('Summer I 2024');
+    expect(focused()).toBe('2024 Summer I');
     render({ table: schoolYears(['WI27', 'FA26', 'SP26', 'S124', 'WI24']) });
-    expect(focused()).toBe('Summer I 2024');
+    expect(focused()).toBe('2024 Summer I');
     render({ table: schoolYears(['WI27', 'FA26', 'SP26']) });
-    expect(focused()).toBe('Winter 2027');
+    expect(focused()).toBe('2027 Winter');
     press('ArrowLeft');
-    expect(focused()).toBe('Fall 2026');
+    expect(focused()).toBe('2026 Fall');
     act(() => (document.activeElement as HTMLElement).blur());
     render({ table: schoolYears(['WI27', 'SP26']) });
     expect(document.activeElement).toBe(document.body);
@@ -92,30 +92,30 @@ describe('the grid of quarters', () => {
 
   it('the arrow keys go through it in the order one reads it, past the empty places, and stop at the ends', () => {
     render({ current: 'FA26' });
-    const way = ['Winter 2027', 'Fall 2025', 'Spring 2026', 'Winter 2024', 'Summer I 2024'];
+    const way = ['2027 Winter', '2025 Fall', '2026 Spring', '2024 Winter', '2024 Summer I'];
     expect(way.map(() => { press('ArrowRight'); return focused(); })).toEqual(way);
     press('ArrowRight');
-    expect(focused()).toBe('Summer I 2024');
+    expect(focused()).toBe('2024 Summer I');
     press('ArrowLeft');
-    expect(focused()).toBe('Winter 2024');
+    expect(focused()).toBe('2024 Winter');
     press('Home');
-    expect(focused()).toBe('Fall 2026');
+    expect(focused()).toBe('2026 Fall');
     press('ArrowLeft');
-    expect(focused()).toBe('Fall 2026');
+    expect(focused()).toBe('2026 Fall');
     press('End');
-    expect(focused()).toBe('Summer I 2024');
+    expect(focused()).toBe('2024 Summer I');
   });
 
   it('up and down a year at a time, to what lies nearest there', () => {
     render();
     const go = (key: string) => { press(key); return focused(); };
-    expect(go('ArrowDown')).toBe('Fall 2025'); // Winter 2026 is empty, Fall and Spring lie on either side of it
+    expect(go('ArrowDown')).toBe('2025 Fall'); // 2026 Winter is empty, Fall and Spring lie on either side of it
     press('ArrowRight');
-    expect(go('ArrowDown')).toBe('Winter 2024');
+    expect(go('ArrowDown')).toBe('2024 Winter');
     press('ArrowRight');
-    expect(go('ArrowUp')).toBe('Spring 2026');
-    expect(go('ArrowUp')).toBe('Winter 2027');
-    expect(go('ArrowUp')).toBe('Winter 2027');
+    expect(go('ArrowUp')).toBe('2026 Spring');
+    expect(go('ArrowUp')).toBe('2027 Winter');
+    expect(go('ArrowUp')).toBe('2027 Winter');
   });
 
   it('its keys do not scroll the page; all others are left alone', () => {
@@ -125,7 +125,7 @@ describe('the grid of quarters', () => {
   });
 
   it('scrolls itself, and nothing around it, to a quarter that is not in sight', () => {
-    const at: Record<string, [top: number, bottom: number]> = { 'Winter 2027': [120, 220], 'Fall 2025': [220, 320], 'Winter 2024': [820, 920] };
+    const at: Record<string, [top: number, bottom: number]> = { '2027 Winter': [120, 220], '2025 Fall': [220, 320], '2024 Winter': [820, 920] };
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
       const [top, bottom] = at[this.getAttribute('aria-label') ?? ''] ?? [100, 500]; // the grid's own
       return { top, bottom } as DOMRect;
@@ -137,7 +137,7 @@ describe('the grid of quarters', () => {
     expect(grid().scrollTop).toBe(0);
     act(() => root.render(null));
     render({ current: 'WI24' });
-    expect(focused()).toBe('Winter 2024');
+    expect(focused()).toBe('2024 Winter');
     expect(grid().scrollTop % 570).toBe(0); // from 870 to 300, its middle (StrictMode does it twice, and nothing moves here)
     expect(grid().scrollTop).toBeGreaterThan(0);
     for (const [options] of focus.mock.calls) expect(options).toEqual({ preventScroll: true });
@@ -147,7 +147,7 @@ describe('the grid of quarters', () => {
     render();
     press('ArrowLeft');
     render({ table: schoolYears(['WI27', 'FA26', 'SP26', 'FA25', 'S124', 'WI24']) });
-    expect(focused()).toBe('Fall 2026');
+    expect(focused()).toBe('2026 Fall');
     render({ table: schoolYears(['WI27', 'SP26']) }); // which has lost the one in focus
     expect(cells().filter((c) => c.tabIndex === 0)).toHaveLength(1);
   });
@@ -157,7 +157,7 @@ describe('the grid of quarters', () => {
     const onDocClick = (e: MouseEvent) => { left.push(!e.defaultPrevented); e.preventDefault(); };
     window.addEventListener('click', onDocClick);
     render({ href: (code) => `/gallery/MATH-18/${code}` });
-    const link = cell('Spring 2026');
+    const link = cell('2026 Spring');
     expect([link.tagName, link.getAttribute('href')]).toEqual(['A', '/gallery/MATH-18/SP26']);
     const click = (init: MouseEventInit = {}) => act(() => { link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ...init })); });
     click({ ctrlKey: true });
@@ -175,6 +175,6 @@ describe('the grid of quarters', () => {
     render({ table: uploadYears(new Date('2026-12-25T12:00:00Z')), current: null });
     expect(grid().children).toHaveLength(14);
     expect(cells()).toHaveLength(65);
-    expect(focused()).toBe('Fall 2027');
+    expect(focused()).toBe('2027 Fall');
   });
 });

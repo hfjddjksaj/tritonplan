@@ -157,20 +157,20 @@ describe('for the owner', () => {
       room = 200; // the state and the course with everybody who taught it need more
       await click('Hide');
       await pass(1000);
-      expect(whole()).toEqual(['CSE 12, Fall 2026, Theo Lindqvist']);
+      expect(whole()).toEqual(['CSE 12, 2026 Fall, Theo Lindqvist']);
       expect(el('.gal-whole')!.closest('.gal-slot')).not.toBeNull();
       expect(el('.gal-whole')!.getAttribute('aria-hidden')).toBe('true'); // the bar has said it
       srv.files.set(fileId(1), { ...srv.files.get(fileId(1))!, title: 'A title that is far too long for the bar of a phone' });
       await act(async () => go({ page: 'file', id: fileId(1) }));
       await pass(1000);
-      expect(whole()).toEqual(['A title that is far too long for the bar of a phone', 'CSE 12, Fall 2026, Theo Lindqvist']);
+      expect(whole()).toEqual(['A title that is far too long for the bar of a phone', 'CSE 12, 2026 Fall, Theo Lindqvist']);
     });
 
     it('is the same on the page where the owner decides, with the kind and the pages', async () => {
       room = 200;
       await openGallery(root, `/gallery/review/${fileId(1)}`);
       await pass(2000);
-      expect(whole()).toEqual(['CSE 12 slides, Fall 2026, Theo Lindqvist, 8 pages']);
+      expect(whole()).toEqual(['CSE 12 slides, 2026 Fall, Theo Lindqvist, 8 pages']);
     });
 
     it('is nothing to anybody else, who has the bar alone', async () => {
@@ -282,5 +282,5 @@ it('nor has anybody else on a phone: Report is in the bar, and under the name on
   srv.owner = false;
   await visit(3);
   expect([report(), acts(), el('.gal-bar .pill'), el('.gal-slot'), el('.gal-foot')]).toEqual([true, null, null, null, null]);
-  expect(el('.gal-bar__meta')!.innerHTML).toBe('CSE 12, Fall 2026, Theo Lindqvist');
+  expect(el('.gal-bar__meta')!.innerHTML).toBe('CSE 12, 2026 Fall, Theo Lindqvist');
 });

@@ -34,7 +34,7 @@ describe('pageTitle', () => {
   it.each([
     [{ page: 'home' }, null],
     [{ page: 'course', course: 'MATH 20D', quarter: null }, 'MATH 20D'],
-    [{ page: 'course', course: 'MATH 20D', quarter: 'S126' }, 'MATH 20D Summer I 2026'],
+    [{ page: 'course', course: 'MATH 20D', quarter: 'S126' }, 'MATH 20D 2026 Summer I'],
     [{ page: 'file', id: 'x' }, null],
     [{ page: 'upload', course: 'MATH 20D' }, 'Upload'],
     [{ page: 'uploads' }, 'Your uploads'],
@@ -95,8 +95,8 @@ describe('uploadLine', () => {
 });
 
 it('thanksLine', () => {
-  expect(thanksLine({ course: 'MATH 20D', quarter: 'WI27', kind: 'syllabus' })).toBe('Thanks! The MATH 20D syllabus for Winter 2027 is in the gallery.');
-  expect(thanksLine({ course: 'MATH 20D', quarter: 'WI27', kind: 'slides' })).toBe('Thanks! The MATH 20D slides for Winter 2027 are in the gallery.');
+  expect(thanksLine({ course: 'MATH 20D', quarter: 'WI27', kind: 'syllabus' })).toBe('Thanks! The MATH 20D syllabus for 2027 Winter is in the gallery.');
+  expect(thanksLine({ course: 'MATH 20D', quarter: 'WI27', kind: 'slides' })).toBe('Thanks! The MATH 20D slides for 2027 Winter are in the gallery.');
 });
 
 it.each([

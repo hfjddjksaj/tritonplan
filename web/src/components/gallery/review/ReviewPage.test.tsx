@@ -104,12 +104,12 @@ describe('the held files', () => {
     ]);
     expect(badge()).toBe('4');
     expect(rows().map((r) => [r.getAttribute('href'), [...r.querySelectorAll('p')].map((p) => p.textContent), r.getAttribute('aria-current')])).toEqual([
-      [`/gallery/review/${fileId(1)}`, ['Lecture 9: Hash tables', 'CSE 12, Fall 2026', 'Looks like an exam or homework'], 'true'],
-      [`/gallery/review/${fileId(2)}`, ['Syllabus', 'COGS 108, Winter 2027', "Claude wasn't sure"], null],
+      [`/gallery/review/${fileId(1)}`, ['Lecture 9: Hash tables', 'CSE 12, 2026 Fall', 'Looks like an exam or homework'], 'true'],
+      [`/gallery/review/${fileId(2)}`, ['Syllabus', 'COGS 108, 2027 Winter', "Claude wasn't sure"], null],
     ]);
     expect(at()).toBe(open(1));
     expect(heading()).toBe('Lecture 9: Hash tables');
-    expect(text('.gal-bar__meta')).toBe('CSE 12 slides, Fall 2026, Theo Lindqvist, 8 pages');
+    expect(text('.gal-bar__meta')).toBe('CSE 12 slides, 2026 Fall, Theo Lindqvist, 8 pages');
     expect(why()).toBe(`Held: looks like an exam or homework. ${USUAL}`);
     expect(buttons()).toEqual(['Approve', 'Refuse', 'More']);
     expect(pagesAsked()).toContain(`GET /files/${fileId(1)}/pages/1`);
@@ -118,7 +118,7 @@ describe('the held files', () => {
 
     await act(async () => { rows()[1]!.click(); });
     await settle();
-    expect([at(), heading(), text('.gal-bar__meta')]).toEqual([open(2), 'Syllabus', 'COGS 108 syllabus, Winter 2027, Theo Lindqvist, 8 pages']);
+    expect([at(), heading(), text('.gal-bar__meta')]).toEqual([open(2), 'Syllabus', 'COGS 108 syllabus, 2027 Winter, Theo Lindqvist, 8 pages']);
     expect(rows().map((r) => r.getAttribute('aria-current'))).toEqual([null, 'true']);
     expect(document.activeElement).toBe(el('.gal-bar h1'));
   });
@@ -216,7 +216,7 @@ describe('the held files', () => {
     srv.files.set(fileId(4), { ...srv.files.get(fileId(1))!, id: fileId(4), title: 'Lecture 4' });
     act(() => go({ page: 'review', tab: 'held', id: fileId(4) }));
     await settle();
-    expect([rows().length, why()!.includes('MATH 20D, Fall 2026, Lecture 2'), why()!.includes(UNLISTED)]).toEqual([4, true, false]);
+    expect([rows().length, why()!.includes('MATH 20D, 2026 Fall, Lecture 2'), why()!.includes(UNLISTED)]).toEqual([4, true, false]);
   });
 
   it.each([
@@ -426,9 +426,9 @@ describe('Approve', () => {
 
   const like = (state: 'hidden' | 'blocked') => ({ state, course: 'MATH 20D', quarter: 'FA26', kind: 'slides' as const, title: 'Lecture 2: Direction fields' });
   it.each<[string, Parameters<Review['change']>[1], string]>([
-    ['is like another now', { like: like('blocked') }, 'Like a file you took down: MATH 20D, Fall 2026, Lecture 2: Direction fields.'],
+    ['is like another now', { like: like('blocked') }, 'Like a file you took down: MATH 20D, 2026 Fall, Lecture 2: Direction fields.'],
     ['is held for another reason', { reason: 'personal' }, "Held: may show students' personal information."],
-    ['contradicts what was entered', { question: { quarter: { said: 'WI27' } } }, 'The document says Winter 2027, and'],
+    ['contradicts what was entered', { question: { quarter: { said: 'WI27' } } }, 'The document says 2027 Winter, and'],
     ['belongs elsewhere', { course: 'CSE 15L' }, ''],
   ])('approves nothing when it %s, but shows that', async (_, change, news) => {
     await visit('/gallery/review');
@@ -949,8 +949,8 @@ describe('the same document elsewhere', () => {
     await press('Take down for good');
     expect([text('.mappop__name'), text('.mappop__meta')]).toEqual(['Taken down', 'The same slides are still in the gallery in two other places. Take those down too?']);
     expect(listed()).toEqual([
-      ['Lecture 2: Direction fields', 'MATH 20D, Fall 2026, Dana Whitfield', 'Take down'],
-      ['Lecture 2: Direction fields', 'MATH 20D, Winter 2027, Marcus Oyelaran', 'Take down'],
+      ['Lecture 2: Direction fields', 'MATH 20D, 2026 Fall, Dana Whitfield', 'Take down'],
+      ['Lecture 2: Direction fields', 'MATH 20D, 2027 Winter, Marcus Oyelaran', 'Take down'],
     ]);
     // The file itself has gone, and is still behind the question.
     await pass(61_000);
@@ -962,7 +962,7 @@ describe('the same document elsewhere', () => {
     await act(async () => { first().click(); });
     await settle();
     expect(decisions()).toEqual(['block 1', 'block 21']);
-    expect([listed().map(([, where]) => where), text('.mappop__meta')]).toEqual([['MATH 20D, Winter 2027, Marcus Oyelaran'], 'The same slides are still in the gallery in one other place. Take that one down too?']);
+    expect([listed().map(([, where]) => where), text('.mappop__meta')]).toEqual([['MATH 20D, 2027 Winter, Marcus Oyelaran'], 'The same slides are still in the gallery in one other place. Take that one down too?']);
     // The other one has come to where the button was.
     expect(off(first())).toBe(true);
     await act(async () => { first().click(); });
@@ -1011,13 +1011,13 @@ describe('the same document elsewhere', () => {
     await act(async () => { el('.gal-also button')!.click(); });
     await settle();
     expect([toast(), text('[role="dialog"] [role="alert"]'), listed()]).toEqual([
-      null, CHANGED, [['Lecture 2: Direction fields', 'MATH 20D, Winter 2027, Marcus Oyelaran', 'Hide']],
+      null, CHANGED, [['Lecture 2: Direction fields', 'MATH 20D, 2027 Winter, Marcus Oyelaran', 'Hide']],
     ]);
     await pass(1000);
     srv.also = [{ alsoShown: [elsewhere(23, { course: 'MATH 20E' }), two[0]!] }];
     await act(async () => { el('.gal-also button')!.click(); });
     await settle();
-    expect(listed().map(([, where]) => where)).toEqual(['MATH 20E, Fall 2026, Dana Whitfield']);
+    expect(listed().map(([, where]) => where)).toEqual(['MATH 20E, 2026 Fall, Dana Whitfield']);
   });
 
   it('Allow it again is done at once, and offers to allow the copies that still stand in the way', async () => {
@@ -1100,11 +1100,11 @@ describe('moving it', () => {
   it('has the fields of an upload, filled in, and saves them; the file stays open', async () => {
     srv = startReview([heldFile(1, { reason: 'unsure', question: { quarter: { said: 'WI27' } } }), heldFile(2)]);
     await visit('/gallery/review');
-    expect(why()).toBe("Held: the document says Winter 2027, and whoever sent it can't be asked any more. Change it, or approve it as it is.");
+    expect(why()).toBe("Held: the document says 2027 Winter, and whoever sent it can't be asked any more. Change it, or approve it as it is.");
     await more('Change course');
     expect([text('.mappop__name'), text('.mappop__meta')]).toEqual(['Change where it belongs', 'Lecture 1']);
     expect([field('Course').value, named('Remove Theo Lindqvist') !== undefined, field('Title').value]).toEqual(['CSE 12', true, 'Lecture 1']);
-    expect(dialog()!.textContent).toContain('Fall 2026');
+    expect(dialog()!.textContent).toContain('2026 Fall');
     await type(field('Title'), '  ');
     await click('Save');
     expect([srv.sent, dialog()!.querySelector('.field__error')!.textContent, document.activeElement]).toEqual([[], 'Give each file a title, like Lecture 3.', field('Title')]);
@@ -1115,7 +1115,7 @@ describe('moving it', () => {
     expect(srv.sent).toEqual([{
       id: fileId(1), action: 'move', placement: { course: 'CSE 15L', quarter: 'FA26', kind: 'slides', instructors: ['Theo Lindqvist'], title: 'Week 1' },
     }]);
-    expect([dialog(), toast(), at(), heading(), text('.gal-bar__meta')]).toEqual([null, 'Changed.', open(1), 'Week 1', 'CSE 15L slides, Fall 2026, Theo Lindqvist, 8 pages']);
+    expect([dialog(), toast(), at(), heading(), text('.gal-bar__meta')]).toEqual([null, 'Changed.', open(1), 'Week 1', 'CSE 15L slides, 2026 Fall, Theo Lindqvist, 8 pages']);
     expect(why()).toContain("Claude wasn't sure");
     await pass(1000);
     await click('Approve');

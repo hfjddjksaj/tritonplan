@@ -229,12 +229,12 @@ describe('an open file', () => {
   it('says what it is and whose, how far one is, and lets everybody report it', async () => {
     await openFile();
     expect(heading()).toBe('Syllabus');
-    expect(el('.gal-bar__meta')!.textContent).toBe('MATH 20D, Winter 2027, Dana Whitfield');
+    expect(el('.gal-bar__meta')!.textContent).toBe('MATH 20D, 2027 Winter, Dana Whitfield');
     expect([number().value, number().closest('label')!.textContent]).toEqual(['1', 'Page  of 6']);
     expect(document.title).toBe('MATH 20D syllabus · Syllabus Gallery');
     await click('Report this file');
     expect(dialogs()).toEqual(['Report this file']);
-    expect(el('[role="dialog"] .mappop__meta')!.textContent).toBe('MATH 20D syllabus, Winter 2027, Dana Whitfield');
+    expect(el('[role="dialog"] .mappop__meta')!.textContent).toBe('MATH 20D syllabus, 2027 Winter, Dana Whitfield');
     expect(container.querySelector('a[download]')).toBeNull();
   });
 
@@ -254,13 +254,13 @@ describe('an open file', () => {
     await settle();
     expect(names()).toEqual(['Syllabus 2', 'Syllabus 2', 'Syllabus 2, MATH 20D · Syllabus Gallery']);
     await click('Report this file');
-    expect(el('[role="dialog"] .mappop__meta')!.textContent).toBe('MATH 20D syllabus, Winter 2027, Dana Whitfield, Syllabus 2');
+    expect(el('[role="dialog"] .mappop__meta')!.textContent).toBe('MATH 20D syllabus, 2027 Winter, Dana Whitfield, Syllabus 2');
   });
 
   it('a deck goes by its title, with everybody who taught it', async () => {
     await openFile(DECK);
     expect([heading(), el('.gal-bar__meta')!.textContent, document.title]).toEqual([
-      'Lecture 1: Models', 'MATH 20D, Winter 2027, Dana Whitfield, Joon Haneul', 'Lecture 1: Models, MATH 20D · Syllabus Gallery',
+      'Lecture 1: Models', 'MATH 20D, 2027 Winter, Dana Whitfield, Joon Haneul', 'Lecture 1: Models, MATH 20D · Syllabus Gallery',
     ]);
   });
 
@@ -615,7 +615,7 @@ describe('from a course', () => {
     await open('/gallery/MATH-20D/WI27');
     srv.instead[`/files/${SYLLABUS}`] = () => new Promise(() => {});
     await click('Syllabus');
-    expect([heading(), el('.gal-bar__meta')!.textContent]).toEqual(['Syllabus', 'MATH 20D, Winter 2027, Dana Whitfield']);
+    expect([heading(), el('.gal-bar__meta')!.textContent]).toEqual(['Syllabus', 'MATH 20D, 2027 Winter, Dana Whitfield']);
     expect(container.querySelector('.gal-rail:not(.rail--hidden)')!.textContent).toContain('Lecture 1: Models');
   });
 
@@ -774,7 +774,7 @@ describe('the session ends while one reads', () => {
     const steps = window.history.length;
     await click('Close');
     expect(dialogs()).toEqual([]);
-    expect([address(), heading()]).toEqual(['/gallery/MATH-20D/WI27', 'MATH 20D Winter 2027']);
+    expect([address(), heading()]).toEqual(['/gallery/MATH-20D/WI27', 'MATH 20D 2027 Winter']);
     expect(window.history.length).toBe(steps);
     expect(revoked).toEqual(made);
     expect(document.activeElement).toBe(container.querySelector('h1'));
@@ -857,7 +857,7 @@ describe('the session ends while one reads', () => {
     await scrollTo(topOf(3));
     await click('Report it');
     expect(dialogs()).toEqual(['Report this file']);
-    expect(el('[role="dialog"] .mappop__meta')!.textContent).toBe('MATH 20D syllabus, Winter 2027, Dana Whitfield');
+    expect(el('[role="dialog"] .mappop__meta')!.textContent).toBe('MATH 20D syllabus, 2027 Winter, Dana Whitfield');
     expect(address()).toBe('/gallery/MATH-20D/WI27');
   });
 

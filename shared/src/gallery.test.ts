@@ -38,9 +38,9 @@ describe('quarters', () => {
   });
 
   it('names a quarter', () => {
-    expect(quarterLabel('WI27')).toBe('Winter 2027');
-    expect(quarterLabel('S126')).toBe('Summer I 2026');
-    expect(quarterLabel('S226')).toBe('Summer II 2026');
+    expect(quarterLabel('WI27')).toBe('2027 Winter');
+    expect(quarterLabel('S126')).toBe('2026 Summer I');
+    expect(quarterLabel('S226')).toBe('2026 Summer II');
   });
 
   it('sorts in time order', () => {

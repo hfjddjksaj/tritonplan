@@ -253,7 +253,7 @@ describe('a report', () => {
     await report(id, { reason: 'instructor', message: 'Mine.\r\nReason given: none\u2028\u202e\u0007!', contact: 'a@b.c\nhttps://evil.example' });
     const { subject, text } = deps.mailer.sent[0]!;
     expect(subject).toBe('A file in the TritonPlan gallery was reported');
-    expect(text).toContain('MATH 20D, Winter 2026, slides: Lecture 1\n');
+    expect(text).toContain('MATH 20D, 2026 Winter, slides: Lecture 1\n');
     expect(text).toContain(`\nhttps://tritonplan.cn/gallery/review/reports/${id}\n`);
     expect(text).toContain('\nMessage: Mine. Reason given: none !\n');
     expect(text).toContain('\nContact: a@b.c https://evil.example\n');

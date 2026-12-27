@@ -192,7 +192,7 @@ describe('a click by somebody who may not open files', () => {
     expect(named(BUTTON).getAttribute('href')).toBe(google(`${FALL}?open=${SYLLABUS}`));
     expect(dialog()!.querySelectorAll('.btn')).toHaveLength(1);
     expect(address()).toBe(FALL);
-    expect(heading()).toBe('MATH 20D Fall 2026');
+    expect(heading()).toBe('MATH 20D 2026 Fall');
     expect(document.activeElement).toBe(dialog());
     await escape();
     expect(dialog()).toBeNull();
@@ -392,7 +392,7 @@ describe('coming back from Google', () => {
     expect(dialog()).toBeNull();
     await travel(-1);
     expect(address()).toBe(FALL);
-    expect(heading()).toBe('MATH 20D Fall 2026');
+    expect(heading()).toBe('MATH 20D 2026 Fall');
     expect(dialog()).toBeNull();
     await travel(1);
     expect(address()).toBe(`/gallery/f/${SYLLABUS}`);
@@ -413,7 +413,7 @@ describe('coming back from Google', () => {
     await press();
     await visit(`${FALL}?open=${SYLLABUS}&ucsd=${ucsd}`, SAM);
     expect(address()).toBe(FALL);
-    expect(heading()).toBe('MATH 20D Fall 2026');
+    expect(heading()).toBe('MATH 20D 2026 Fall');
     expect(says().slice(0, 5)).toEqual([GATE, FILES, why, BUTTON, hint]);
     expect(dialog()!.querySelector('[role="alert"]')!.textContent).toBe(why);
     noFileAskedFor();
@@ -654,11 +654,11 @@ describe('a report instead', () => {
     await click('Slides');
     await click('Report it');
     expect(dialog()!.getAttribute('aria-label')).toBe('Report this file');
-    expect(dialog()!.querySelector('.mappop__meta')!.textContent).toBe('MATH 20D slides, Fall 2026, Dana Whitfield, Marcus Oyelaran, Lecture 1');
+    expect(dialog()!.querySelector('.mappop__meta')!.textContent).toBe('MATH 20D slides, 2026 Fall, Dana Whitfield, Marcus Oyelaran, Lecture 1');
     expect(document.activeElement).toBe(dialog());
     await escape();
     expect(dialog()).toBeNull();
-    expect([address(), heading()]).toEqual([FALL, 'MATH 20D Fall 2026']);
+    expect([address(), heading()]).toEqual([FALL, 'MATH 20D 2026 Fall']);
     expect(document.activeElement).toBe(named('Slides'));
     noFileAskedFor();
   });

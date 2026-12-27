@@ -70,13 +70,13 @@ describe('all files', () => {
   it('lists a state, chosen from those there are with how many are in each', async () => {
     await visit('/gallery/review/files');
     expect([picked(), at(), text('main h1')]).toEqual(['Hidden', '/files', 'Choose a file to see it.']);
-    expect(rows()).toEqual(['Lecture 1 | CSE 12, Fall 2026 | Hidden January 11', 'Lecture 2 | CSE 12, Fall 2026 | Hidden January 11']);
+    expect(rows()).toEqual(['Lecture 1 | CSE 12, 2026 Fall | Hidden January 11', 'Lecture 2 | CSE 12, 2026 Fall | Hidden January 11']);
     await act(async () => { el('.gal-states__pick .msel')!.click(); });
     await settle();
     expect(all('[role="option"]').map((o) => o.textContent)).toEqual(['In the gallery1', 'Hidden2', 'Taken down1', 'Refused1']);
     await act(async () => { all('[role="option"]')[2]!.click(); });
     await settle();
-    expect([picked(), rows()]).toEqual(['Taken down', ['Lecture 3 | CSE 12, Fall 2026 | Taken down January 11']]);
+    expect([picked(), rows()]).toEqual(['Taken down', ['Lecture 3 | CSE 12, 2026 Fall | Taken down January 11']]);
   });
 
   it('says when there are more than it lists, and when there are none', async () => {
@@ -125,7 +125,7 @@ describe('all files', () => {
     await pass(1000);
     // The dialog stays over the file it is about.
     expect([text('.mappop__name'), text('.gal-bar h1')]).toEqual(['Still taken down', 'Lecture 3']);
-    await click('Allow: Lecture 3, CSE 12, Winter 2026');
+    await click('Allow: Lecture 3, CSE 12, 2026 Winter');
     await pass(1000);
     expect(srv.sent.map((s) => [s.id, s.action])).toEqual([[fileId(3), 'remove'], [fileId(30), 'remove']]);
     expect([el('[role="dialog"]'), rows(), text('main h1'), named('All files') !== undefined]).toEqual([

@@ -8,7 +8,7 @@ const SEASON: Record<string, SeasonId> = { WI: 'winter', SP: 'spring', FA: 'autu
 export const seasonOfQuarter = (code: string): SeasonId => SEASON[code.slice(0, 2)] ?? 'summer';
 
 /** 'Fall' of FA26, for where the year stands beside it. */
-export const seasonName = (code: string): string => quarterLabel(code).replace(/ \d+$/, '');
+export const seasonName = (code: string): string => quarterLabel(code).replace(/^\d+ /, '');
 
 export type SeasonColumn = 'FA' | 'WI' | 'SP' | 'S1' | 'S2';
 /** The order of a school year, which is the planner's too: Summer always last. */

@@ -53,7 +53,7 @@ test('galleryReportMail says what was reported and which part of it a visitor ty
   expect(galleryReportMail(reported)).toEqual({
     subject: 'A file in the TritonPlan gallery was reported',
     text:
-      'MATH 20D, Winter 2026, syllabus\nReason given: an instructor asks for it to be taken down\n\nhttps://x/gallery/f/1\n\n' +
+      'MATH 20D, 2026 Winter, syllabus\nReason given: an instructor asks for it to be taken down\n\nhttps://x/gallery/f/1\n\n' +
       'A visitor typed what follows. Nobody has checked it.\n\nMessage: These are mine.\nContact: none\n',
   });
 });

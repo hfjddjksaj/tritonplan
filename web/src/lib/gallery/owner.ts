@@ -130,7 +130,7 @@ const upper = (text: string) => text[0]!.toUpperCase() + text.slice(1);
 /** After "Held: ". */
 const lower = (text: string) => (text.startsWith('Claude') ? text : text[0]!.toLowerCase() + text.slice(1));
 
-/** "the document says CSE 12 and Fall 2026 and doesn't name Dana Whitfield, and whoever …" */
+/** "the document says CSE 12 and 2026 Fall and doesn't name Dana Whitfield, and whoever …" */
 function contradiction({ course, quarter, instructor }: Question): string {
   const said = [course?.said, quarter && quarterLabel(quarter.said)].filter(Boolean).join(' and ');
   const parts = [said && `says ${said}`, instructor && `doesn't name ${instructor.missing}`].filter(Boolean);

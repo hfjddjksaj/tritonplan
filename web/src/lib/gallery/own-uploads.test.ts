@@ -259,13 +259,13 @@ describe('a file that comes into the gallery', () => {
     expect(own.thanks()).toBeNull();
     list = [row('2', 'done'), row('1', 'done')];
     await after(15);
-    expect(own.thanks()).toBe('Thanks! The MATH 20D slides for Winter 2027 are in the gallery.');
+    expect(own.thanks()).toBe('Thanks! The MATH 20D slides for 2027 Winter are in the gallery.');
     list = [row('3', 'working', { kind: 'syllabus', title: null }), ...list];
     await own.refresh();
-    expect(own.thanks()).toBe('Thanks! The MATH 20D slides for Winter 2027 are in the gallery.');
+    expect(own.thanks()).toBe('Thanks! The MATH 20D slides for 2027 Winter are in the gallery.');
     list = [row('3', 'done', { kind: 'syllabus', title: null }), row('2', 'done'), row('1', 'done')];
     await after(5);
-    expect(own.thanks()).toBe('Thanks! The MATH 20D syllabus for Winter 2027 is in the gallery.');
+    expect(own.thanks()).toBe('Thanks! The MATH 20D syllabus for 2027 Winter is in the gallery.');
   });
 
   it('three at once are one line', async () => {
@@ -273,7 +273,7 @@ describe('a file that comes into the gallery', () => {
     await own.refresh();
     list = list.map((r) => ({ ...r, status: 'done' }));
     await after(15);
-    expect(own.thanks()).toBe('Thanks! The MATH 20D slides for Winter 2027 are in the gallery.');
+    expect(own.thanks()).toBe('Thanks! The MATH 20D slides for 2027 Winter are in the gallery.');
   });
 
   it('is not thanked for any more once it is gone again', async () => {

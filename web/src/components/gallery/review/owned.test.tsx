@@ -77,7 +77,7 @@ it('nothing allowed for one file, or begun with it, is there with the next, nor 
 it('asks for the list itself: a file that is like another says so, and can be approved', async () => {
   srv = startReview([heldFile(1, { like: { state: 'blocked', course: 'MATH 20D', quarter: 'FA26', kind: 'slides', title: 'Lecture 2' } })]);
   await open(1);
-  expect(container.textContent).toContain('Like a file you took down: MATH 20D, Fall 2026, Lecture 2.');
+  expect(container.textContent).toContain('Like a file you took down: MATH 20D, 2026 Fall, Lecture 2.');
   await click('Approve');
   expect(srv.sent.map((s) => s.action)).toEqual(['approve']);
 });

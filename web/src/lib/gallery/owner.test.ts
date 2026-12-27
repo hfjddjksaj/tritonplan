@@ -45,7 +45,7 @@ describe('why a file was held', () => {
     like: { state, course: 'MATH 20D', quarter: 'FA26', kind: 'slides', title: 'Lecture 2: Direction fields' },
   });
   const USUAL = "Nobody else can see it until you approve it. If you do nothing, it's deleted 30 days after it came in.";
-  const WHICH = 'MATH 20D, Fall 2026, Lecture 2: Direction fields.';
+  const WHICH = 'MATH 20D, 2026 Fall, Lecture 2: Direction fields.';
   const BLURRED = 'The pages stay blurred until you choose to see them.';
 
   it.each<[string, HeldFile, string, string, string]>([
@@ -70,15 +70,15 @@ describe('why a file was held', () => {
 
   it('says that a syllabus is like another by its kind, as it has no title', () => {
     const file = held('like_blocked', { like: { ...like('blocked').like!, kind: 'syllabus', title: null } });
-    expect(whyHeld(file).long).toBe(`MATH 20D, Fall 2026, Syllabus. ${USUAL}`);
+    expect(whyHeld(file).long).toBe(`MATH 20D, 2026 Fall, Syllabus. ${USUAL}`);
   });
 
   it.each<[string, HeldFile['question'], string]>([
-    ['the quarter', { quarter: { said: 'FA26' } }, 'the document says Fall 2026'],
+    ['the quarter', { quarter: { said: 'FA26' } }, 'the document says 2026 Fall'],
     ['the course', { course: { said: 'CSE 15L' } }, 'the document says CSE 15L'],
-    ['both', { quarter: { said: 'S126' }, course: { said: 'CSE 15L' } }, 'the document says CSE 15L and Summer I 2026'],
+    ['both', { quarter: { said: 'S126' }, course: { said: 'CSE 15L' } }, 'the document says CSE 15L and 2026 Summer I'],
     ['the instructor', { instructor: { missing: 'Theo Lindqvist' } }, "the document doesn't name Theo Lindqvist"],
-    ['all', { quarter: { said: 'FA26' }, course: { said: 'CSE 15L' }, instructor: { missing: 'Theo Lindqvist' } }, "the document says CSE 15L and Fall 2026 and doesn't name Theo Lindqvist"],
+    ['all', { quarter: { said: 'FA26' }, course: { said: 'CSE 15L' }, instructor: { missing: 'Theo Lindqvist' } }, "the document says CSE 15L and 2026 Fall and doesn't name Theo Lindqvist"],
   ])('nobody can be asked about %s', (_, question, says) => {
     expect(whyHeld(held('unsure', { question }))).toEqual({
       short: "Doesn't match what was entered",

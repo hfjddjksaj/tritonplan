@@ -108,13 +108,13 @@ describe('the questions', () => {
     await open();
     expect(heading()).toBe('Is this right?');
     expect(meta()).toBe('Your MATH 20C syllabus says something different from what you entered.');
-    expect(rows('Quarter')).toEqual(['Winter 2027you entered this', 'Fall 2026the document says this']);
+    expect(rows('Quarter')).toEqual(['2027 Winteryou entered this', '2026 Fallthe document says this']);
     expect(rows('Instructor')).toEqual(['The name is right', 'Change the name']);
     expect(said(group('Instructor'))).toBe("We couldn't find Jane Doe in the document.");
     expect(dialog()!.querySelector('[aria-label="Course"]')).toBeNull();
     expect(radios().filter((r) => r.checked)).toEqual([]);
     expect(save().disabled).toBe(true);
-    await pick('Quarter', 'Fall 2026');
+    await pick('Quarter', '2026 Fall');
     expect(save().disabled).toBe(true);
     await pick('Instructor', 'The name is right');
     expect(save().disabled).toBe(false);
@@ -147,7 +147,7 @@ describe('the questions', () => {
   it('a name that is changed takes the place of that one', async () => {
     show(SYLLABUS);
     await open();
-    await pick('Quarter', 'Winter 2027');
+    await pick('Quarter', '2027 Winter');
     await pick('Instructor', 'Change the name');
     await click('Save');
     expect(problems()).toEqual(["Enter the instructor's first and last name."]);
@@ -199,7 +199,7 @@ describe('the questions', () => {
       () => new Response('<html>', { status: 502 }),
     );
     await open();
-    await pick('Quarter', 'Fall 2026');
+    await pick('Quarter', '2026 Fall');
     await pick('Instructor', 'Change the name');
     await type(field("Instructor's name"), 'Janet Doe');
     for (const line of [
@@ -222,7 +222,7 @@ describe('the questions', () => {
   it('a quarter from before the gallery takes files is not sent', async () => {
     show({ ...SYLLABUS, question: { quarter: { said: 'FA10' } } });
     await open();
-    await pick('Quarter', 'Fall 2010');
+    await pick('Quarter', '2010 Fall');
     await click('Save');
     expect(problems()).toEqual(['Choose a quarter.']);
     expect(answers).toEqual([]);
@@ -233,7 +233,7 @@ describe('the questions', () => {
     let answer!: (r: Response) => void;
     replies.push(() => new Promise<Response>((r) => { answer = r; }));
     await open();
-    await pick('Quarter', 'Fall 2026');
+    await pick('Quarter', '2026 Fall');
     await pick('Instructor', 'The name is right');
     await act(async () => {
       save().click();
@@ -258,7 +258,7 @@ describe('the questions', () => {
     const out = held();
     replies.push(out.reply);
     await open();
-    await pick('Quarter', 'Fall 2026');
+    await pick('Quarter', '2026 Fall');
     await pick('Instructor', 'Change the name');
     await type(field("Instructor's name"), 'Janet Doe');
     await click('Save');
@@ -326,7 +326,7 @@ describe('the questions', () => {
     show(SYLLABUS);
     replies.push(() => json(409, { error: 'not_asking' }));
     await open();
-    await pick('Quarter', 'Fall 2026');
+    await pick('Quarter', '2026 Fall');
     await pick('Instructor', 'The name is right');
     show({ ...SYLLABUS, status: 'done', question: undefined });
     const before = lists();
@@ -340,7 +340,7 @@ describe('the questions', () => {
     show(SYLLABUS);
     replies.push(() => json(401, { error: 'unauthorized' }));
     await open();
-    await pick('Quarter', 'Fall 2026');
+    await pick('Quarter', '2026 Fall');
     await pick('Instructor', 'The name is right');
     // The account still takes itself to be signed in: the page hides nothing, so only the dialog can close itself.
     await click('Save');
@@ -362,7 +362,7 @@ describe('the questions', () => {
     const errors = vi.spyOn(console, 'error');
     show(SYLLABUS);
     await open();
-    await pick('Quarter', 'Winter 2027');
+    await pick('Quarter', '2027 Winter');
     await pick('Instructor', 'Change the name');
     await type(field("Instructor's name"), 'Dana Whitfield');
     await click('Something else is wrong');
@@ -375,7 +375,7 @@ describe('the questions', () => {
   it('an empty name gets the focus with its sentence', async () => {
     show(SYLLABUS);
     await open();
-    await pick('Quarter', 'Winter 2027');
+    await pick('Quarter', '2027 Winter');
     await pick('Instructor', 'Change the name');
     await click('Save');
     expect(document.activeElement).toBe(own("Instructor's name"));
@@ -398,7 +398,7 @@ describe('something else is wrong', () => {
     await pick('Course', 'CSE 999');
     await click('Something else is wrong');
     expect(own('Course').value).toBe('CSE 999');
-    expect(dialog()!.querySelector('.msel__text')!.textContent).toBe('Winter 2027');
+    expect(dialog()!.querySelector('.msel__text')!.textContent).toBe('2027 Winter');
     expect(chips()).toEqual(['Ada Brandt']);
     expect(own('Title').value).toBe('Lecture 2: Loops');
     await click('Back to the questions');
@@ -409,15 +409,15 @@ describe('something else is wrong', () => {
   });
 
   it.each([
-    ['Fall 2026', 'FA26'],
-    ['Winter 2027', 'WI27'],
+    ['2026 Fall', 'FA26'],
+    ['2027 Winter', 'WI27'],
   ])('a quarter changed there takes the pick with it, and choosing %s again takes the change', async (text, code) => {
     show(SYLLABUS);
     await open();
-    await pick('Quarter', 'Fall 2026');
+    await pick('Quarter', '2026 Fall');
     await pick('Instructor', 'The name is right');
     await click('Something else is wrong');
-    await quarterInForm('Spring 2026');
+    await quarterInForm('2026 Spring');
     await click('Back to the questions');
     expect(chosenRows()).toEqual(['The name is right']);
     expect(save().disabled).toBe(true);
@@ -431,7 +431,7 @@ describe('something else is wrong', () => {
   it('the same holds for the course and for the names, and a change taken back gives the pick back', async () => {
     show({ ...SYLLABUS, question: { ...SYLLABUS.question, course: { said: 'MATH 20D' } } });
     await open();
-    await pick('Quarter', 'Fall 2026');
+    await pick('Quarter', '2026 Fall');
     await pick('Course', 'MATH 20D');
     await pick('Instructor', 'Change the name');
     await type(field("Instructor's name"), 'Janet Doe');
@@ -439,12 +439,12 @@ describe('something else is wrong', () => {
     await type(own('Course'), 'MATH 20E');
     await click('Remove Janet Doe');
     await click('Back to the questions');
-    expect(chosenRows()).toEqual(['Fall 2026the document says this']);
+    expect(chosenRows()).toEqual(['2026 Fallthe document says this']);
     expect(own("Instructor's name")).toBeNull();
     await click('Something else is wrong');
     await type(own('Course'), 'MATH 20D');
     await click('Back to the questions');
-    expect(chosenRows()).toEqual(['Fall 2026the document says this', 'MATH 20Dthe document says this']);
+    expect(chosenRows()).toEqual(['2026 Fallthe document says this', 'MATH 20Dthe document says this']);
     await pick('Instructor', 'Change the name');
     expect(own("Instructor's name").value).toBe('Janet Doe');
     await click('Save');
@@ -463,7 +463,7 @@ describe('something else is wrong', () => {
     await type(dialog()!.querySelector<HTMLInputElement>('[role="combobox"]')!, 'Grace Hopper');
     expect(named('Back to the questions')).toBeUndefined();
     await type(dialog()!.querySelector<HTMLInputElement>('[role="combobox"]')!, '');
-    await quarterInForm('Spring 2026');
+    await quarterInForm('2026 Spring');
     expect(named('Back to the questions')).toBeUndefined();
     await click('Save');
     expect(answers[0]).toMatchObject({ quarter: 'SP26', title: 'Lecture 2: Loops', instructors: ['Ada Brandt'] });
@@ -472,7 +472,7 @@ describe('something else is wrong', () => {
   it('nor once another name than the one asked about is changed, as an answer would undo that without a word', async () => {
     show(SYLLABUS);
     await open();
-    await pick('Quarter', 'Fall 2026');
+    await pick('Quarter', '2026 Fall');
     await click('Something else is wrong');
     const box = () => dialog()!.querySelector<HTMLInputElement>('[role="combobox"]')!;
     const back = () => named('Back to the questions') !== undefined;
@@ -598,7 +598,7 @@ describe('when it opens', () => {
   it('after one is answered the next waits for the next visit', async () => {
     show(SYLLABUS, SLIDES);
     await open('/gallery/upload');
-    await pick('Quarter', 'Fall 2026');
+    await pick('Quarter', '2026 Fall');
     await pick('Instructor', 'The name is right');
     show(SLIDES);
     await click('Save');
@@ -665,7 +665,7 @@ describe('when it opens', () => {
     let answer!: (r: Response) => void;
     replies.push(() => new Promise<Response>((r) => { answer = r; }));
     await open('/gallery/upload');
-    await pick('Quarter', 'Fall 2026');
+    await pick('Quarter', '2026 Fall');
     await pick('Instructor', 'The name is right');
     await click('Save');
     await act(async () => {

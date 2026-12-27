@@ -78,15 +78,15 @@ describe('the list', () => {
     ];
     await open();
     expect(lines()).toEqual([
-      "Lecture 1 | MATH 20D, Winter 2027 | We're getting it ready | ",
-      'Syllabus | MATH 20C, Winter 2027 | We have a question about this one | Answer',
-      'Lecture 3 | MATH 20D, Fall 2026 | In the gallery | View',
-      "Lecture 4 | MATH 20D, Winter 2027 | We're taking a closer look at this one | ",
-      'Lecture 5 | MATH 20D, Winter 2027 | This file needs a password. Upload a copy without one. | ',
-      'Lecture 6 | MATH 20D, Winter 2027 | This file was too big to convert. Save it as PPTX or PDF and try again. | ',
-      "Lecture 7 | MATH 20D, Winter 2027 | Not added. Exams, quizzes, homework and answers can't go in the gallery. | ",
-      'Syllabus | MATH 20D, Winter 2027 | No longer in the gallery | ',
-      "Lecture 9 | MATH 20D, Winter 2027 | We're getting it ready | ",
+      "Lecture 1 | MATH 20D, 2027 Winter | We're getting it ready | ",
+      'Syllabus | MATH 20C, 2027 Winter | We have a question about this one | Answer',
+      'Lecture 3 | MATH 20D, 2026 Fall | In the gallery | View',
+      "Lecture 4 | MATH 20D, 2027 Winter | We're taking a closer look at this one | ",
+      'Lecture 5 | MATH 20D, 2027 Winter | This file needs a password. Upload a copy without one. | ',
+      'Lecture 6 | MATH 20D, 2027 Winter | This file was too big to convert. Save it as PPTX or PDF and try again. | ',
+      "Lecture 7 | MATH 20D, 2027 Winter | Not added. Exams, quizzes, homework and answers can't go in the gallery. | ",
+      'Syllabus | MATH 20D, 2027 Winter | No longer in the gallery | ',
+      "Lecture 9 | MATH 20D, 2027 Winter | We're getting it ready | ",
     ]);
     expect(container.querySelector('.gal-ups')!.textContent).not.toMatch(/already|duplicate|before|somebody|someone/i);
     expect(named('View Lecture 3 in the gallery')!.getAttribute('href')).toBe('/gallery/MATH-20D/FA26');
@@ -128,7 +128,7 @@ describe('the list', () => {
     expect(container.querySelector('.msg--notice')).toBeNull();
     srv.uploads = [upload('1', 'done')];
     await act(() => desk.own.refresh());
-    expect(container.querySelector('.msg--notice')!.textContent).toBe('Thanks! The MATH 20D slides for Winter 2027 are in the gallery.');
+    expect(container.querySelector('.msg--notice')!.textContent).toBe('Thanks! The MATH 20D slides for 2027 Winter are in the gallery.');
   });
 
   it('is asked for when one comes to the page, and by nobody else', async () => {
@@ -147,11 +147,11 @@ describe('what is still on its way', () => {
     await settle();
     await Put.all[0]!.progress(647);
     expect(lines()).toEqual([
-      'A | MATH 20D, Winter 2027 | 64% | Cancel',
-      'B | MATH 20D, Winter 2027 | 0% | Cancel',
-      'C | MATH 20D, Winter 2027 | 0% | Cancel',
-      'D | MATH 20D, Winter 2027 | Waiting to upload | Cancel',
-      'Lecture 9 | MATH 20D, Winter 2027 | In the gallery | View',
+      'A | MATH 20D, 2027 Winter | 64% | Cancel',
+      'B | MATH 20D, 2027 Winter | 0% | Cancel',
+      'C | MATH 20D, 2027 Winter | 0% | Cancel',
+      'D | MATH 20D, 2027 Winter | Waiting to upload | Cancel',
+      'Lecture 9 | MATH 20D, 2027 Winter | In the gallery | View',
     ]);
     const bar = rows()[0]!.querySelector<HTMLElement>('[role="progressbar"]')!;
     expect([bar.getAttribute('aria-label'), bar.getAttribute('aria-valuenow')]).toEqual(['Uploading A', '64']);
@@ -163,11 +163,11 @@ describe('what is still on its way', () => {
     await add('A', 'B');
     await settle();
     await click('Cancel B');
-    expect(lines()).toEqual(['A | MATH 20D, Winter 2027 | 0% | Cancel']);
+    expect(lines()).toEqual(['A | MATH 20D, 2027 Winter | 0% | Cancel']);
     expect(srv.calls).toContain('DELETE /uploads/up-2');
 
     await Put.all[0]!.answer(507, { error: 'full' });
-    expect(lines()).toEqual(["A | MATH 20D, Winter 2027 | The gallery can't take more files right now. Try again later. | Try again, Cancel"]);
+    expect(lines()).toEqual(["A | MATH 20D, 2027 Winter | The gallery can't take more files right now. Try again later. | Try again, Cancel"]);
     await click('Try again to upload A');
     expect(lines()[0]).toContain('Cancel');
     expect(rows()[0]!.textContent).not.toContain('Try again');
@@ -195,7 +195,7 @@ describe('what is still on its way', () => {
     await open();
     await add('A');
     await settle();
-    expect(lines()).toEqual(["A | MATH 20D, Winter 2027 | That's as much as one account can add in a day. Try again tomorrow. | Cancel"]);
+    expect(lines()).toEqual(["A | MATH 20D, 2027 Winter | That's as much as one account can add in a day. Try again tomorrow. | Cancel"]);
   });
 
   it('stays in its place when it has arrived, until the list has it', async () => {
@@ -205,10 +205,10 @@ describe('what is still on its way', () => {
     let answer!: (r: Response) => void;
     srv.instead['GET /uploads'] = () => new Promise((r) => { answer = r; });
     await Put.all[0]!.answer(200);
-    expect(lines()).toEqual(["A | MATH 20D, Winter 2027 | We're getting it ready | "]);
+    expect(lines()).toEqual(["A | MATH 20D, 2027 Winter | We're getting it ready | "]);
     await act(async () => answer(json(200, { uploads: [upload('up-1', 'working', { title: 'A' })] })));
     await settle();
-    expect(lines()).toEqual(["A | MATH 20D, Winter 2027 | We're getting it ready | "]);
+    expect(lines()).toEqual(["A | MATH 20D, 2027 Winter | We're getting it ready | "]);
   });
 });
 
@@ -328,7 +328,7 @@ describe('on a phone', () => {
     await act(async () => container.querySelector<HTMLElement>('.gal-own')!.click());
     await settle();
     expect(asked('/uploads')).toBe(before + 1);
-    expect(container.querySelector('.msg--notice')!.textContent).toBe('Thanks! The MATH 20D slides for Winter 2027 are in the gallery.');
+    expect(container.querySelector('.msg--notice')!.textContent).toBe('Thanks! The MATH 20D slides for 2027 Winter are in the gallery.');
   });
 });
 

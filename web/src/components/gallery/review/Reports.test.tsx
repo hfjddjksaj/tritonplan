@@ -77,8 +77,8 @@ describe('the list of reports', () => {
   it('has one row for each file, and opens the first', async () => {
     await visit('/gallery/review/reports');
     expect(rows()).toEqual([
-      ['Lecture 1', 'CSE 12, Fall 2026', 'An instructor wants it taken down, and 2 more'],
-      ['Lecture 2', 'CSE 12, Fall 2026', 'Wrong or out of date'],
+      ['Lecture 1', 'CSE 12, 2026 Fall', 'An instructor wants it taken down, and 2 more'],
+      ['Lecture 2', 'CSE 12, 2026 Fall', 'Wrong or out of date'],
     ]);
     expect([at(), text('.gal-bar h1'), acts()]).toEqual([open(1), 'Lecture 1', ['Take down for good', 'Hide', 'More']]);
   });
@@ -243,7 +243,7 @@ it('on a phone the state is under the name, before the course', async () => {
   onAPhone();
   await visit(`/gallery/review${open(1)}`);
   expect([text('.gal-bar__meta .pill'), all('.gal-bar .pill').length]).toEqual(['In the gallery', 1]);
-  expect(text('.gal-bar__meta')).toMatch(/^In the galleryCSE 12 slides, Fall 2026/);
+  expect(text('.gal-bar__meta')).toMatch(/^In the galleryCSE 12 slides, 2026 Fall/);
 });
 
 it('two presses before the first is on screen close once', async () => {

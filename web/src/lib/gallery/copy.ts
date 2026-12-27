@@ -29,7 +29,7 @@ export const firstOf = (lines: string[]): string[] =>
 /** What a file is called, 'Syllabus 2' if its instructor has several in that quarter. Slides always have a title. */
 export const fileName = ({ kind, title, number }: Pick<Place, 'kind' | 'title' | 'number'>): string =>
   `${title ?? (kind === 'slides' ? 'Slides' : 'Syllabus')}${number ? ` ${number}` : ''}`;
-/** Under its name: 'MATH 20D, Winter 2027, Dana Whitfield'. */
+/** Under its name: 'MATH 20D, 2027 Winter, Dana Whitfield'. */
 export const fileFrom = ({ course, quarter, instructors }: Place): string => [course, quarterLabel(quarter), ...instructors].join(', ');
 /** In the tab, where there is room for little. */
 export const fileTitle = (place: Place): string => (place.title || place.number ? `${fileName(place)}, ${place.course}` : `${place.course} syllabus`);

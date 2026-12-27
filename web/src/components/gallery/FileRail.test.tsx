@@ -70,33 +70,33 @@ it('before the course is known there is only the way to all of them', async () =
 describe('the quarters', () => {
   it('up to three are all open', async () => {
     await show('FA26-s', 'FA26');
-    expect(folds()).toEqual(['Winter 2027 true', 'Fall 2026 true', 'Spring 2026 true']);
-    fold('Winter 2027');
-    expect(folds()).toEqual(['Winter 2027 false', 'Fall 2026 true', 'Spring 2026 true']);
+    expect(folds()).toEqual(['2027 Winter true', '2026 Fall true', '2026 Spring true']);
+    fold('2027 Winter');
+    expect(folds()).toEqual(['2027 Winter false', '2026 Fall true', '2026 Spring true']);
   });
 
   it("of four or more only this file's is", async () => {
     listing.quarters = quarters('WI27', 'FA26', 'SP26', 'WI26');
     await show('SP26-s', 'SP26');
-    expect(folds()).toEqual(['Winter 2027 false', 'Fall 2026 false', 'Spring 2026 true', 'Winter 2026 false']);
+    expect(folds()).toEqual(['2027 Winter false', '2026 Fall false', '2026 Spring true', '2026 Winter false']);
   });
 
   it('one that is open stays so when a file of another is opened, and that one opens', async () => {
     listing.quarters = quarters('WI27', 'FA26', 'SP26', 'WI26');
     await show('SP26-s', 'SP26');
-    fold('Winter 2027');
+    fold('2027 Winter');
     await show('WI27-s', 'WI27');
-    expect(folds()).toEqual(['Winter 2027 true', 'Fall 2026 false', 'Spring 2026 true', 'Winter 2026 false']);
-    fold('Winter 2027');
-    fold('Spring 2026');
-    expect(folds()).toEqual(['Winter 2027 false', 'Fall 2026 false', 'Spring 2026 false', 'Winter 2026 false']);
+    expect(folds()).toEqual(['2027 Winter true', '2026 Fall false', '2026 Spring true', '2026 Winter false']);
+    fold('2027 Winter');
+    fold('2026 Spring');
+    expect(folds()).toEqual(['2027 Winter false', '2026 Fall false', '2026 Spring false', '2026 Winter false']);
     await show('SP26-s', 'SP26'); // Back
-    expect(folds()).toEqual(['Winter 2027 false', 'Fall 2026 false', 'Spring 2026 true', 'Winter 2026 false']);
+    expect(folds()).toEqual(['2027 Winter false', '2026 Fall false', '2026 Spring true', '2026 Winter false']);
   });
 
   it('that of a file that is not listed is not there, and the others are', async () => {
     await show('held', 'S126');
-    expect(folds()).toEqual(['Winter 2027 true', 'Fall 2026 true', 'Spring 2026 true']);
+    expect(folds()).toEqual(['2027 Winter true', '2026 Fall true', '2026 Spring true']);
     expect(current()).toEqual([]);
   });
 });

@@ -112,15 +112,15 @@ describe('the address of a course', () => {
     await mount(path);
     expect(address()).toBe('/gallery/MATH-18/WI27');
     expect(window.history.length).toBe(entries);
-    expect(heading()!.textContent).toBe('MATH 18 Winter 2027');
-    expect(document.title).toBe('MATH 18 Winter 2027 · Syllabus Gallery');
+    expect(heading()!.textContent).toBe('MATH 18 2027 Winter');
+    expect(document.title).toBe('MATH 18 2027 Winter · Syllabus Gallery');
   });
 
   it('a quarter whose last file goes while one looks at it gives way to the newest', async () => {
     await mount('/gallery/MATH-18/SP26');
     answers['/courses/MATH-18'] = () => json(200, listing('MATH 18', ['FA26', 'FA25']));
     await aMinuteLater();
-    expect([address(), heading()!.textContent]).toEqual(['/gallery/MATH-18/FA26', 'MATH 18 Fall 2026']);
+    expect([address(), heading()!.textContent]).toEqual(['/gallery/MATH-18/FA26', 'MATH 18 2026 Fall']);
   });
 
   describe('with a listing kept from before', () => {
@@ -157,7 +157,7 @@ describe('the address of a course', () => {
         onItsWay();
         await visit('WI27');
         await arrive(json(200, listing('MATH 18', ['WI27', 'FA26', 'FA25'])));
-        expect(seen).toEqual(['/gallery/MATH-18/WI27:  0', '/gallery/MATH-18/WI27: MATH 18 Winter 2027 1']);
+        expect(seen).toEqual(['/gallery/MATH-18/WI27:  0', '/gallery/MATH-18/WI27: MATH 18 2027 Winter 1']);
         expect(asked()).toBe(2);
       },
     );
@@ -168,7 +168,7 @@ describe('the address of a course', () => {
       await visit('WI27');
       expect(address()).toBe('/gallery/MATH-18/WI27');
       await arrive(json(200, listing('MATH 18', ['SP26', 'FA25'])));
-      expect(seen).toEqual(['/gallery/MATH-18/WI27:  0', '/gallery/MATH-18/SP26: MATH 18 Spring 2026 1']);
+      expect(seen).toEqual(['/gallery/MATH-18/WI27:  0', '/gallery/MATH-18/SP26: MATH 18 2026 Spring 1']);
     });
 
     it('a new answer that cannot be had: the address stays, it says why, and Try again asks', async () => {
@@ -182,7 +182,7 @@ describe('the address of a course', () => {
       await settle();
       expect(main().textContent).toBe('');
       await arrive(json(200, listing('MATH 18', ['WI27', 'FA26'])));
-      expect(seen.at(-1)).toBe('/gallery/MATH-18/WI27: MATH 18 Winter 2027 1');
+      expect(seen.at(-1)).toBe('/gallery/MATH-18/WI27: MATH 18 2027 Winter 1');
     });
 
     it('a new answer that cannot be had: the quarters it does have are still there, and one it has not waits anew', async () => {
@@ -198,11 +198,11 @@ describe('the address of a course', () => {
       const watch = new MutationObserver(() => alerts.push(...main().querySelectorAll('[role="alert"]')));
       watch.observe(main(), { childList: true, subtree: true });
       await visit('WI27');
-      expect(seen).toEqual(['/gallery/MATH-18/FA25: MATH 18 Fall 2025 1', '/gallery/MATH-18/WI27:  0']);
+      expect(seen).toEqual(['/gallery/MATH-18/FA25: MATH 18 2025 Fall 1', '/gallery/MATH-18/WI27:  0']);
       await arrive(json(200, listing('MATH 18', ['WI27', 'FA26'])));
       watch.disconnect();
       expect(alerts).toEqual([]);
-      expect(seen.at(-1)).toBe('/gallery/MATH-18/WI27: MATH 18 Winter 2027 1');
+      expect(seen.at(-1)).toBe('/gallery/MATH-18/WI27: MATH 18 2027 Winter 1');
     });
 
     it('the course alone leads to the newest there is now, not to the newest there was', async () => {
@@ -210,12 +210,12 @@ describe('the address of a course', () => {
       onItsWay();
       await visit(null);
       await arrive(json(200, listing('MATH 18', ['WI27', 'FA26', 'FA25'])));
-      expect(seen).toEqual(['/gallery/MATH-18:  0', '/gallery/MATH-18/WI27: MATH 18 Winter 2027 1']);
+      expect(seen).toEqual(['/gallery/MATH-18:  0', '/gallery/MATH-18/WI27: MATH 18 2027 Winter 1']);
     });
 
     it.each([null, 'WI19'])('that is still new, it leads on at once, and nobody is asked: %s', async (quarter) => {
       await visit(quarter);
-      expect(seen).toEqual(['/gallery/MATH-18/FA26: MATH 18 Fall 2026 1']);
+      expect(seen).toEqual(['/gallery/MATH-18/FA26: MATH 18 2026 Fall 1']);
       expect(asked()).toBe(1);
     });
 
@@ -223,7 +223,7 @@ describe('the address of a course', () => {
       pass();
       onItsWay();
       await visit('FA25');
-      expect(seen).toEqual(['/gallery/MATH-18/FA25: MATH 18 Fall 2025 1']);
+      expect(seen).toEqual(['/gallery/MATH-18/FA25: MATH 18 2025 Fall 1']);
       expect(asked()).toBe(2);
     });
 
@@ -232,7 +232,7 @@ describe('the address of a course', () => {
       pass();
       answers['/courses/MATH-18'] = () => json(200, listing('MATH 18', ['WI27', 'FA26']));
       await visit('WI27');
-      expect(seen).toEqual(['/gallery/MATH-18/FA26: MATH 18 Fall 2026 1', '/gallery/MATH-18/WI27:  0', '/gallery/MATH-18/WI27: MATH 18 Winter 2027 1']);
+      expect(seen).toEqual(['/gallery/MATH-18/FA26: MATH 18 2026 Fall 1', '/gallery/MATH-18/WI27:  0', '/gallery/MATH-18/WI27: MATH 18 2027 Winter 1']);
     });
 
     it('a course that had lost its files and has one again never says that there is nothing', async () => {
@@ -246,7 +246,7 @@ describe('the address of a course', () => {
       seen = [];
       answers['/courses/MATH-18'] = lost;
       await visit('FA26');
-      expect(seen.at(-1)).toBe('/gallery/MATH-18/FA26: MATH 18 Fall 2026 1');
+      expect(seen.at(-1)).toBe('/gallery/MATH-18/FA26: MATH 18 2026 Fall 1');
       expect(document.activeElement).toBe(heading());
     });
   });
@@ -255,7 +255,7 @@ describe('the address of a course', () => {
 describe('the heading', () => {
   it('has the quarter in the colour of its season, and opens the album', async () => {
     await mount('/gallery/MATH-18/FA26');
-    expect(heading()!.textContent).toBe('MATH 18 Fall 2026');
+    expect(heading()!.textContent).toBe('MATH 18 2026 Fall');
     expect([opener()!.getAttribute('aria-haspopup'), opener()!.getAttribute('aria-expanded')]).toEqual(['dialog', 'false']);
     expect(heading()!.querySelector('svg')).not.toBeNull();
     const colour = () => heading()!.querySelector<HTMLElement>('[style]')!.style.color;
@@ -271,7 +271,7 @@ describe('the heading', () => {
 
   it('with a single quarter it has the arrow too, and opens the album with that one', async () => {
     await mount('/gallery/MATH-20D/FA26');
-    expect(heading()!.textContent).toBe('MATH 20D Fall 2026');
+    expect(heading()!.textContent).toBe('MATH 20D 2026 Fall');
     expect(heading()!.querySelector('button svg')).not.toBeNull();
     open();
     expect([...album()!.querySelectorAll('a')].map((a) => [a.getAttribute('href'), a.getAttribute('aria-current')])).toEqual([
@@ -287,28 +287,28 @@ describe('the album', () => {
   it('has the focus on the current quarter; what the course has leads to it, what it has not cannot be pressed', async () => {
     await mount('/gallery/MATH-18/SP26');
     open();
-    expect(focused()).toBe('Spring 2026');
-    expect(quarter('Spring 2026').getAttribute('aria-current')).toBe('true');
+    expect(focused()).toBe('2026 Spring');
+    expect(quarter('2026 Spring').getAttribute('aria-current')).toBe('true');
     expect([...album()!.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(
       ['FA26', 'WI27', 'FA25', 'SP26', 'S226'].map((q) => `/gallery/MATH-18/${q}`),
     );
     expect([...album()!.querySelectorAll('.gal-years__none')].map((s) => s.textContent)).toEqual(['Spring', 'Winter']);
     press('ArrowLeft');
-    expect(focused()).toBe('Fall 2025');
+    expect(focused()).toBe('2025 Fall');
   });
 
   it('picking a quarter is one step, closes it and gives the focus back to the heading; Back is the quarter before', async () => {
     await mount('/gallery/MATH-18/SP26');
     const entries = window.history.length;
     open();
-    act(() => quarter('Fall 2025').click());
+    act(() => quarter('2025 Fall').click());
     await settle();
     expect(window.history.length).toBe(entries + 1);
-    expect([address(), heading()!.textContent, album()]).toEqual(['/gallery/MATH-18/FA25', 'MATH 18 Fall 2025', null]);
+    expect([address(), heading()!.textContent, album()]).toEqual(['/gallery/MATH-18/FA25', 'MATH 18 2025 Fall', null]);
     expect(document.activeElement).toBe(opener());
     open();
     await travel(-1);
-    expect([address(), heading()!.textContent, album()]).toEqual(['/gallery/MATH-18/SP26', 'MATH 18 Spring 2026', null]);
+    expect([address(), heading()!.textContent, album()]).toEqual(['/gallery/MATH-18/SP26', 'MATH 18 2026 Spring', null]);
     expect(heading()!.contains(document.activeElement)).toBe(true);
     expect(calls.filter((c) => c === '/courses/MATH-18')).toHaveLength(1);
   });
@@ -317,7 +317,7 @@ describe('the album', () => {
     await mount('/gallery/MATH-18/SP26');
     const entries = window.history.length;
     open();
-    act(() => quarter('Spring 2026').click());
+    act(() => quarter('2026 Spring').click());
     expect([address(), album(), window.history.length]).toEqual(['/gallery/MATH-18/SP26', null, entries]);
     expect(document.activeElement).toBe(opener());
   });
@@ -381,22 +381,22 @@ describe('the album', () => {
 
     it('without the quarter that has the focus: the current one takes it', async () => {
       press('ArrowLeft');
-      expect(focused()).toBe('Fall 2025');
+      expect(focused()).toBe('2025 Fall');
       await now('WI27', 'SP26');
       expect(album()).not.toBeNull();
-      expect(focused()).toBe('Spring 2026');
+      expect(focused()).toBe('2026 Spring');
     });
 
     it('with a single one: it stays open, and has that one', async () => {
       await now('SP26');
       expect([...album()!.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['/gallery/MATH-18/SP26']);
-      expect(focused()).toBe('Spring 2026');
+      expect(focused()).toBe('2026 Spring');
       expect(opener()!.getAttribute('aria-expanded')).toBe('true');
     });
 
     it('without the one on screen: the newest is, it closes, and the heading has the focus', async () => {
       await now('WI27', 'FA26');
-      expect([address(), album(), heading()!.textContent]).toEqual(['/gallery/MATH-18/WI27', null, 'MATH 18 Winter 2027']);
+      expect([address(), album(), heading()!.textContent]).toEqual(['/gallery/MATH-18/WI27', null, 'MATH 18 2027 Winter']);
       expect(document.activeElement).toBe(opener());
     });
 
@@ -444,7 +444,7 @@ describe('until there is an answer, and without one', () => {
     let arrive!: () => void;
     answers['/courses/MATH-18'] = () => new Promise((r) => { arrive = () => r(json(200, listing('MATH 18', MATH18))); });
     await mount('/gallery/MATH-18/FA26');
-    expect([heading()!.textContent, cards().length]).toEqual(['MATH 18 Fall 2026', 0]);
+    expect([heading()!.textContent, cards().length]).toEqual(['MATH 18 2026 Fall', 0]);
     const node = heading();
     open();
     await act(async () => arrive());
@@ -455,13 +455,13 @@ describe('until there is an answer, and without one', () => {
 
   it.each([
     ['there is nothing after all', () => json(404, { error: 'not_found' }), 'Nothing for MATH 18 yet'],
-    ['that quarter is gone', () => json(200, listing('MATH 18', ['WI27', 'SP26'])), 'MATH 18 Winter 2027'],
+    ['that quarter is gone', () => json(200, listing('MATH 18', ['WI27', 'SP26'])), 'MATH 18 2027 Winter'],
   ])('the heading had it from the list, and %s: the focus is on what it says then', async (_, answer, says) => {
     await mount('/gallery/MATH-20D/FA26');
     let arrive!: () => void;
     answers['/courses/MATH-18'] = () => new Promise((r) => { arrive = () => r(answer()); });
     await act(async () => go({ page: 'course', course: 'MATH 18', quarter: 'FA26' }));
-    expect(document.activeElement!.textContent).toBe('MATH 18 Fall 2026');
+    expect(document.activeElement!.textContent).toBe('MATH 18 2026 Fall');
     await act(async () => arrive());
     await settle();
     expect([heading()!.textContent, document.activeElement]).toEqual([says, heading()]);
@@ -500,12 +500,12 @@ describe('until there is an answer, and without one', () => {
   it('says why there is none, under the heading, and Try again asks again', async () => {
     answers['/courses/MATH-18'] = () => json(429, { error: 'rate_limited', retryAfter: 100 });
     await mount('/gallery/MATH-18/FA26');
-    expect(main().textContent).toBe('MATH 18 Fall 2026Too many requests from this network. Try again in 2 minutes.Try again');
+    expect(main().textContent).toBe('MATH 18 2026 FallToo many requests from this network. Try again in 2 minutes.Try again');
     expect(main().querySelector('[role="alert"]')).not.toBeNull();
     answers['/courses/MATH-18'] = () => json(200, listing('MATH 18', MATH18));
     act(() => [...main().querySelectorAll('button')].find((b) => b.textContent === 'Try again')!.click());
     await settle();
-    expect([heading()!.textContent, cards().length]).toEqual(['MATH 18 Fall 2026', 1]);
+    expect([heading()!.textContent, cards().length]).toEqual(['MATH 18 2026 Fall', 1]);
     expect(main().querySelector('[role="alert"]')).toBeNull();
   });
 

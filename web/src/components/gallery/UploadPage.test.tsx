@@ -75,7 +75,7 @@ async function fill(course = 'MATH 20D') {
   await type(field('Course'), course);
   await type(field('Instructor'), 'Whitfield, Dana');
   await act(async () => container.querySelector<HTMLButtonElement>('.msel')!.click());
-  await click('Winter 2027');
+  await click('2027 Winter');
 }
 const PLACE = { course: 'MATH 20D', quarter: 'WI27', instructors: ['Dana Whitfield'] };
 const DECKS = [file('lec05.pptx'), file('lec06.pptx', 4_800_000), file('lec07-final.pdf', 2_100_000)];

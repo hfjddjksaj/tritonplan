@@ -64,7 +64,7 @@ describe('the field for a quarter', () => {
     expect(panel()).toBeNull();
     render({ value: 'WI27' });
     act(() => root.render(<Harness key="2" value="WI27" />));
-    expect(says(button())).toBe('Quarter Winter 2027');
+    expect(says(button())).toBe('Quarter 2027 Winter');
   });
 
   it('opens every quarter one can add to, a row for each school year, and begins at the one it is now', () => {
@@ -75,8 +75,8 @@ describe('the field for a quarter', () => {
     const rows = [...panel()!.querySelectorAll('[role="group"]')];
     expect(rows.slice(0, 2).map((r) => r.textContent)).toEqual(['2027–28FallWinterSpring', '2026–27FallWinterSpringSummer ISummer II']);
     expect(rows).toHaveLength(14);
-    expect(cells()[0]!.getAttribute('aria-label')).toBe('Fall 2027');
-    expect(focused()).toBe('Fall 2026');
+    expect(cells()[0]!.getAttribute('aria-label')).toBe('2027 Fall');
+    expect(focused()).toBe('2026 Fall');
     expect(panel()!.querySelector('[aria-current]')).toBeNull();
   });
 
@@ -88,9 +88,9 @@ describe('the field for a quarter', () => {
     expect(onChange.mock.calls).toEqual([['WI27']]);
     expect(panel()).toBeNull();
     expect(document.activeElement).toBe(button());
-    expect(says(button())).toBe('Quarter Winter 2027');
+    expect(says(button())).toBe('Quarter 2027 Winter');
     act(() => button().click());
-    expect(focused()).toBe('Winter 2027');
+    expect(focused()).toBe('2027 Winter');
     expect(document.activeElement!.getAttribute('aria-current')).toBe('true');
   });
 
@@ -98,7 +98,7 @@ describe('the field for a quarter', () => {
     render({ inDialog: true });
     button().focus();
     press('ArrowDown');
-    expect(focused()).toBe('Fall 2026');
+    expect(focused()).toBe('2026 Fall');
     press(key);
     expect(panel()).toBeNull();
     expect(document.activeElement).toBe(button());

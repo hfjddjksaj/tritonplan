@@ -973,7 +973,7 @@ describe('the scenery', () => {
 describe('the pages', () => {
   it.each([
     ['/gallery', 'See a course before you pick it', 'Syllabus Gallery · TritonPlan'],
-    ['/gallery/MATH-20D/FA26', 'MATH 20D Fall 2026', 'MATH 20D Fall 2026 · Syllabus Gallery'],
+    ['/gallery/MATH-20D/FA26', 'MATH 20D 2026 Fall', 'MATH 20D 2026 Fall · Syllabus Gallery'],
     ['/gallery/upload', 'Upload a syllabus or slides', 'Upload · Syllabus Gallery'],
     ['/gallery/uploads', 'Your uploads', 'Your uploads · Syllabus Gallery'],
     ['/gallery/review', 'Nothing is waiting.', 'Review · Syllabus Gallery'],

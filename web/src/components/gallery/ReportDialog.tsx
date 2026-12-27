@@ -19,7 +19,7 @@ const REASONS = [
 ] as const;
 const TOO_MANY = "That's all the reports we can take from here for now. Try again in an hour.";
 
-/** 'MATH 20D slides, Winter 2027, Dana Whitfield, Lecture 1', or as much of it as is known. */
+/** 'MATH 20D slides, 2027 Winter, Dana Whitfield, Lecture 1', or as much of it as is known. */
 const about = ({ course, quarter, kind, title = null, number, instructors = [] }: Reported): string =>
   [
     [course, kind].filter(Boolean).join(' '), quarter && quarterLabel(quarter), ...instructors,

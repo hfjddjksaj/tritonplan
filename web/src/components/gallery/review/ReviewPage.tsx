@@ -203,7 +203,7 @@ function Unchecked({ files, onSent }: { files: HeldFile[]; onSent: (ids: string[
   );
 }
 
-/** 'CSE 12 slides, Fall 2026, Theo Lindqvist, 8 pages' */
+/** 'CSE 12 slides, 2026 Fall, Theo Lindqvist, 8 pages' */
 const about = ({ course, kind, quarter, instructors, pages }: FileView) =>
   [`${course} ${kind}`, quarterLabel(quarter), ...instructors, pages > 0 && `${pages} ${pluralize(pages, 'page')}`].filter(Boolean).join(', ');
 

@@ -17,9 +17,10 @@ export function parseQuarter(code: string): { season: Season; year: number } | n
   return m ? { season: m[1] as Season, year: 2000 + Number(m[2]) } : null;
 }
 
+/** '2027 Winter'. The year first: a course's quarters are told apart by it before the season. */
 export function quarterLabel(code: string): string {
   const q = parseQuarter(code);
-  return q ? `${SEASON_NAMES[q.season]} ${q.year}` : code;
+  return q ? `${q.year} ${SEASON_NAMES[q.season]}` : code;
 }
 
 export function quarterOrder(code: string): number {
