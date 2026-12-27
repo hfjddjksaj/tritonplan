@@ -168,7 +168,6 @@ export function useAccount(onClosed: (account: Account) => void, onOver: () => v
         if (was.kind === 'open') was.look.prefs.dispose();
         onOver();
         show({ kind: 'loading' });
-        forgetTab();
         if (mine.address && mine.address !== window.location.pathname + window.location.search) nav.assign(mine.address);
         else nav.reload();
         return false;
@@ -323,9 +322,11 @@ export function createDesk() {
     sure: () => sure,
     trust(course: string) { sure = [...sure, course]; },
     },
-    /** Stops and forgets everything, for good: before the page is left with the account. */
+    /** Stops and forgets everything, for good: before the page is left with the account. What one searched for and saw as well. */
     clear() {
       over = true;
+      sure = [];
+      forgetTab();
       queue.close();
       own.close();
       set(NO_FORM, BLANK);
@@ -344,8 +345,6 @@ function useWholeDesk() {
 export function useDesk(): Desk {
   const { queue, own, setForm, sure, trust, subscribe, now, isOver } = useWholeDesk();
   const { form, old } = useSyncExternalStore(subscribe, now);
-      sure = [];
-      forgetTab();
   return { queue, own, form, setForm, halfDone: isBegun(form, old), sure: sure(), trust, isOver };
 }
 

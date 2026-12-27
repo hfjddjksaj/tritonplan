@@ -530,6 +530,24 @@ describe('the account menu', () => {
   });
 });
 
+it.each([
+  ['signs out', async () => { await click('Sign out'); }],
+  ['has deleted the account', async () => {
+    await click('Delete account…');
+    type('confirmEmail', SAM.email);
+    await act(async () => el<HTMLButtonElement>('[role="dialog"] button[type="submit"]')!.click());
+    await settle();
+  }],
+])('what one searched for and saw is gone once one %s', async (_, leaves) => {
+  await mountAs(SAM);
+  act(() => keepInTab({ search: 'cse 130', left: [['home', 300]] }));
+  act(() => accountButton()!.click());
+  await leaves();
+  expect(assign).toHaveBeenCalledTimes(1);
+  expect(inTab()).toEqual({ left: [], search: '' });
+  expect(sessionStorage).toHaveLength(0);
+});
+
 describe('coming back to the tab', () => {
   it("signed out elsewhere: the name goes, and with it what was theirs; the page stays", async () => {
     srv.prefs = { skin: 'winter' };

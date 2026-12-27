@@ -6,7 +6,7 @@ import { resetAnswersForTests } from '../../lib/gallery/answers';
 import type { FileView } from '../../lib/gallery/file';
 import type { CourseListing } from '../../lib/gallery/listing';
 import { go } from '../../lib/gallery/nav';
-import { resetTabForTests } from '../../lib/gallery/tab';
+import { inTab, keepInTab, resetTabForTests } from '../../lib/gallery/tab';
 import { loadPendingMigration, savePendingMigration } from '../../lib/migration';
 import { nav } from '../../lib/nav';
 import { LOCAL_PREFS_KEY, resetLocalAppearanceForTests } from '../../lib/skins/local';
@@ -518,6 +518,7 @@ describe('the UCSD account has confirmed another account', () => {
     await press();
     await visit(`${FALL}?open=${SYLLABUS}&ucsd=taken`, SAM);
     localStorage.setItem(LOCAL_PREFS_KEY, '{"skin":"winter"}');
+    act(() => keepInTab({ search: 'cse 130' }));
     srv.calls = [];
   });
   const posts = () => srv.calls.filter((c) => c.startsWith('POST'));
@@ -526,6 +527,7 @@ describe('the UCSD account has confirmed another account', () => {
     expect(posts()).toEqual(['POST /api/auth/logout']);
     expect(loadPendingMigration()).toBeNull();
     expect(localStorage.getItem(LOCAL_PREFS_KEY)).toBeNull();
+    expect(inTab().search).toBe('');
   };
 
   it('the button signs out of this one, and only then leaves for Google', async () => {

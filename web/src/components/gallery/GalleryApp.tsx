@@ -16,6 +16,7 @@ import { placeOf, type CourseListing } from '../../lib/gallery/listing';
 import { go, OpenRoute, stepNow, takeReturned, useRoute, type Returned } from '../../lib/gallery/nav';
 import { isForUcsd, routePath, type GalleryRoute } from '../../lib/gallery/routes';
 import { sceneryOf, seasonShown } from '../../lib/gallery/scenery';
+import { forgetTab } from '../../lib/gallery/tab';
 import { signOut } from '../../lib/leave';
 import { AuthCard } from '../auth/AuthCard';
 import { LoginScreen } from '../auth/LoginScreen';
@@ -178,7 +179,10 @@ function Gallery({
       setWaved(null); // something has been refused again
       return expired();
     },
-    signOut: () => signOut(look.prefs.flush),
+    signOut: () => {
+      forgetTab();
+      return signOut(look.prefs.flush);
+    },
   }), [me, rights, look, refresh, expired, signedIn, say]);
 
   const [said, tell] = useState<string | null | undefined>(undefined); // the quarter, where only the page itself knows it
