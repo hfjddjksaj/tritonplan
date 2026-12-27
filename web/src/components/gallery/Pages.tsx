@@ -1,7 +1,6 @@
 /**
  * The pages of a file, one below the other, in whatever box scrolls around them. Every page has its place from the start,
- * so nothing moves when its image comes; only those near the view have one. What lies over the top of the box while it
- * scrolls is told by its `scroll-padding-top`, by which the browser's own Page Down goes as well.
+ * so nothing moves when its image comes; only those near the view have one.
  */
 import {
   memo, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type Ref, type RefObject,
@@ -85,9 +84,8 @@ export const Pages = memo(function Pages({ file, zoom = 'auto', withheld = false
   /** The box that scrolls, how far down the pages its view begins, and how high that is. */
   function measure() {
     const box = scrollerOf(col.current!) as HTMLElement;
-    const covered = parseFloat(getComputedStyle(box).scrollPaddingTop) || 0;
-    const top = box.getBoundingClientRect().top + covered - col.current!.getBoundingClientRect().top;
-    return { box, top, height: box.clientHeight - covered };
+    const top = box.getBoundingClientRect().top - col.current!.getBoundingClientRect().top;
+    return { box, top, height: box.clientHeight };
   }
   function look() {
     const { box, top, height } = measure();

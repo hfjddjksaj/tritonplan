@@ -13,7 +13,7 @@ import {
 } from '../../../lib/gallery/owner';
 import type { ReviewTab } from '../../../lib/gallery/routes';
 import { pluralize } from '../../../lib/format';
-import { FileBar } from '../FileBar';
+import { FileFrame } from '../FileFrame';
 import { Away, Card } from '../Home';
 import { ChevronLeft } from '../icons';
 import { Pages } from '../Pages';
@@ -264,9 +264,10 @@ function Pane({ tab, id, phone, queue, queueFailed, askQueue, onDecided }: {
   };
   const pill = view?.state && view.state !== 'held' && <StatePill state={view.state} />;
   return (
-    <main className="gal-view" aria-busy={looking || (!file && !deleted && !none)}>
-      {(phone || !none) && (
-        <FileBar>
+    <FileFrame
+      busy={looking || (!file && !deleted && !none)}
+      bar={(phone || !none) && (
+        <>
           {phone && (
             <GalleryLink to={review(tab)} className="btn btn--ghost gal-bar__back" aria-label="Back to the list">
               <ChevronLeft size={20} />
@@ -294,8 +295,9 @@ function Pane({ tab, id, phone, queue, queueFailed, askQueue, onDecided }: {
               </div>
             </>
           )}
-        </FileBar>
+        </>
       )}
+    >
       {looking ? null : none ? (
         <>
           <Card title={problem ? failedText(problem) : allowed ?? FILE_GONE} ready={!problem}>
@@ -317,6 +319,6 @@ function Pane({ tab, id, phone, queue, queueFailed, askQueue, onDecided }: {
             : file && <Pages file={view} withheld={owned.withheld} jump={jump} onStopped={onStopped} />}
         </>
       )}
-    </main>
+    </FileFrame>
   );
 }

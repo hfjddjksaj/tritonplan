@@ -11,7 +11,7 @@ import { useZoom } from '../../lib/gallery/zoom';
 import { nav } from '../../lib/nav';
 import { Dialog } from '../Dialog';
 import { Field, Message } from '../Field';
-import { FileBar } from './FileBar';
+import { FileFrame } from './FileFrame';
 import { FileRail } from './FileRail';
 import { Card } from './Home';
 import { ChevronLeft, Flag } from './icons';
@@ -165,46 +165,51 @@ export function FilePage({ id, phone, from, onPlace, onReport }: {
           </Card>
         </main>
       ) : (
-        <main key="file" className="gal-view" aria-busy={!file || waiting}>
-          <FileBar>
-            {phone && (
-              <GalleryLink
-                to={place ? { page: 'course', course: place.course, quarter: place.quarter } : near ? { page: 'course', course: near, quarter: null } : { page: 'home' }}
-                className="btn btn--ghost gal-bar__back"
-                aria-label={near ? 'Back to the course' : 'All courses'}
-              >
-                <ChevronLeft size={20} />
-              </GalleryLink>
-            )}
-            {place && (
-              <>
-                <div className="gal-bar__what">
-                  <PageHeading atOnce ready={here !== null} className="gal-bar__title">{fileName(place)}</PageHeading>
-                  <p className="gal-bar__meta">{owner && phone && <span ref={setPillSlot} />}{fileFrom(place)}</p>
-                </div>
-                {!phone && here && (
-                  <div className="gal-bar__view">
-                    <ZoomControl zoom={zoom} percent={percent} onZoom={setZoom} />
-                    <PageNumber key={standing} {...here} onGo={goTo} />
+        <FileFrame
+          key="file"
+          busy={!file || waiting}
+          bar={(
+            <>
+              {phone && (
+                <GalleryLink
+                  to={place ? { page: 'course', course: place.course, quarter: place.quarter } : near ? { page: 'course', course: near, quarter: null } : { page: 'home' }}
+                  className="btn btn--ghost gal-bar__back"
+                  aria-label={near ? 'Back to the course' : 'All courses'}
+                >
+                  <ChevronLeft size={20} />
+                </GalleryLink>
+              )}
+              {place && (
+                <>
+                  <div className="gal-bar__what">
+                    <PageHeading atOnce ready={here !== null} className="gal-bar__title">{fileName(place)}</PageHeading>
+                    <p className="gal-bar__meta">{owner && phone && <span ref={setPillSlot} />}{fileFrom(place)}</p>
                   </div>
-                )}
-                <div className="gal-bar__acts">
-                  {OwnerFile && file ? (
-                    <OwnerFile
-                      id={id}
-                      opened={opened}
-                      slot={slot}
-                      pillSlot={phone ? pillSlot : undefined}
-                      jump={jump}
-                      of={pagesOf}
-                      onAllow={setAllowed}
-                      onEnded={(line) => setEnded({ id, line })}
-                    />
-                  ) : report}
-                </div>
-              </>
-            )}
-          </FileBar>
+                  {!phone && here && (
+                    <div className="gal-bar__view">
+                      <ZoomControl zoom={zoom} percent={percent} onZoom={setZoom} />
+                      <PageNumber key={standing} {...here} onGo={goTo} />
+                    </div>
+                  )}
+                  <div className="gal-bar__acts">
+                    {OwnerFile && file ? (
+                      <OwnerFile
+                        id={id}
+                        opened={opened}
+                        slot={slot}
+                        pillSlot={phone ? pillSlot : undefined}
+                        jump={jump}
+                        of={pagesOf}
+                        onAllow={setAllowed}
+                        onEnded={(line) => setEnded({ id, line })}
+                      />
+                    ) : report}
+                  </div>
+                </>
+              )}
+            </>
+          )}
+        >
           {owner && <div ref={setSlot} className="gal-slot" />}
           {file && waiting && <p className="gal-card gal-paper__late gal-wait">Loading…</p>}
           {file && !waiting && (
@@ -229,7 +234,7 @@ export function FilePage({ id, phone, from, onPlace, onReport }: {
               {here.page} of {here.of}
             </button>
           )}
-        </main>
+        </FileFrame>
       )}
       {asking && here && <GoToPage of={here.of} onGo={goTo} onClose={() => setAsking(null)} />}
     </>

@@ -269,7 +269,7 @@
     font-size: 14.5px;
   }
   /* Room for them under the last page. */
-  .gal-view:has(.gal-foot) {
+  .gal-bar:has(.gal-foot) + .gal-view {
     padding-bottom: calc(68px + env(safe-area-inset-bottom));
   }
 }

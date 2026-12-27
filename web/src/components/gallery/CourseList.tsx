@@ -125,7 +125,7 @@ export function CourseList({ courses, current, none = <p className="gal-none">No
         </div>
         {nothing && 'course' in nothing && <Share text={SHARE_IT} course={nothing.course} />}
         {!searching && !found.length && none}
-        {!searching && found.length > 0 && <p className="rail__foot">thanks to AZ for the idea behind this gallery</p>}
+        {!searching && found.length > 0 && <p className="rail__foot">Thanks to AZ for the idea behind this gallery</p>}
       </div>
     </>
   );

@@ -35,7 +35,7 @@
 }
 .gal-scene,
 .gal-main,
-.gal-view {
+.gal-open {
   grid-area: 1 / 2;
 }
 .gal-scene {
@@ -941,17 +941,24 @@
   font-size: 12px;
 }
 
-/* ------------------------------------------------ an open file: its pages, and the bar that they scroll under */
-/* The bar is in the box that scrolls, so that the heading in it can have the focus and the keys that scroll still do. */
-.gal-view {
-  --gal-bar-h: 58px; /* FileBar.tsx says it when it is higher */
+/* ------------------------------------------------ an open file: its bar, and under it the box that its pages scroll in */
+.gal-open {
   position: relative; /* over the scenery */
+  display: flex;
+  flex-direction: column;
   min-width: 0;
+  min-height: 0;
+}
+.gal-view {
+  position: relative;
+  flex: 1;
   min-height: 0;
   overflow: auto;
   overflow-anchor: none; /* Pages.tsx keeps the place itself */
-  scroll-padding-top: var(--gal-bar-h);
   scrollbar-gutter: stable;
+}
+.gal-view:focus {
+  outline: none; /* it has it so that the keys scroll */
 }
 /* One goes through a deck of 300 pages by its scrollbar: it is wide enough to take hold of, however long the deck is. */
 .gal-view::-webkit-scrollbar {
@@ -961,7 +968,12 @@
 .gal-view::-webkit-scrollbar-track,
 .gal-view::-webkit-scrollbar-corner {
   background: var(--surface);
-  box-shadow: inset 1px 1px 0 var(--line);
+}
+.gal-view::-webkit-scrollbar-track:vertical {
+  box-shadow: inset 1px 0 0 var(--line);
+}
+.gal-view::-webkit-scrollbar-track:horizontal {
+  box-shadow: inset 0 1px 0 var(--line);
 }
 .gal-view::-webkit-scrollbar-thumb {
   min-width: 56px;
@@ -975,9 +987,7 @@
   background-color: var(--text-muted);
 }
 .gal-bar {
-  position: sticky;
-  top: 0;
-  left: 0;
+  position: relative;
   z-index: 2;
   display: flex;
   flex-wrap: wrap;
@@ -987,11 +997,6 @@
   padding: 8px 20px 8px 28px;
   background: var(--surface);
   border-bottom: 1px solid var(--line);
-}
-/* What stands in the bar is in sight as it is. But it lies where `scroll-padding-top` says that nothing is seen, and the
-   browser would scroll the pages to bring it out when it takes the focus: it is told that it stands below the bar. */
-.gal-bar * {
-  scroll-margin: calc(-1 * var(--gal-bar-h)) 0 var(--gal-bar-h);
 }
 /* Where the name would have less room than this, the state and the buttons take a row of their own under it. */
 .gal-bar__what {
@@ -1095,7 +1100,7 @@
 /* What is said on a page stays in sight while any of the page is. */
 .gal-paper > :not(img) {
   position: sticky;
-  top: var(--gal-bar-h);
+  top: 0;
   width: fit-content;
   margin: 0 auto;
   padding: 32px 16px;
@@ -1151,7 +1156,7 @@
 /* Over the pages, and takes no room from them. */
 .gal-over {
   position: sticky;
-  top: var(--gal-bar-h);
+  top: 0;
   left: 0;
   z-index: 1;
   height: 0;
@@ -1550,7 +1555,6 @@
     padding: 24px 20px 26px;
   }
   .gal-view {
-    --gal-bar-h: 60px;
     scrollbar-width: none;
     scrollbar-gutter: auto;
   }

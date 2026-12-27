@@ -389,15 +389,11 @@ describe('an open file', () => {
   });
 });
 
-it('what is said on the pages, and the page one goes to, stand clear of the bar, however high it is', async () => {
-  let high = 58;
-  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) { return this.matches('.gal-bar') ? high : 0; });
+it('the bar stands over the box that scrolls and not in it, so that the scrollbar is as long as the pages are in sight', async () => {
   await openFile();
-  act(() => resized.forEach((tell) => tell()));
-  expect(scroller()!.style.getPropertyValue('--gal-bar-h')).toBe('58px');
-  high = 94;
-  act(() => resized.forEach((tell) => tell()));
-  expect(scroller()!.style.getPropertyValue('--gal-bar-h')).toBe('94px');
+  expect(scroller()!.contains(el('.gal-pages'))).toBe(true);
+  expect(scroller()!.contains(el('.gal-bar'))).toBe(false);
+  expect(el('.gal-bar')!.nextElementSibling).toBe(scroller());
 });
 
 describe('the number', () => {
@@ -495,10 +491,43 @@ describe('when there is another width', () => {
 });
 
 describe('the keyboard', () => {
-  it('has the heading in the box that scrolls, from the first load on', async () => {
+  /** Presses it on what has the focus. The browser scrolls the box around whatever has it then. */
+  const press = (key: string, more: KeyboardEventInit = {}) =>
+    act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...more })); });
+
+  it('has the heading from the first load on, and goes to the pages with the first key that scrolls', async () => {
+    const h1 = () => container.querySelector('h1')!;
     await openFile();
-    expect(document.activeElement).toBe(container.querySelector('h1'));
-    expect(document.activeElement!.closest('.gal-view')).toBe(scroller());
+    expect(document.activeElement).toBe(h1());
+    for (const key of ['PageDown', 'PageUp', 'ArrowDown', 'ArrowUp', 'Home', 'End', ' ']) {
+      h1().focus();
+      press(key);
+      expect([key, document.activeElement]).toEqual([key, scroller()]);
+    }
+    for (const [key, more] of [['Tab'], ['a'], ['ArrowUp', { altKey: true }], ['Home', { ctrlKey: true }]] as [string, KeyboardEventInit?][]) {
+      h1().focus();
+      press(key, more);
+      expect([key, document.activeElement]).toEqual([key, h1()]);
+    }
+  });
+
+  it('goes to the pages from a button in the bar too, but not with what the button, the menu or the field have a use for', async () => {
+    await openFile();
+    const zoomIn = container.querySelector<HTMLElement>('[aria-label="Zoom in"]')!;
+    const menu = container.querySelector<HTMLElement>('.gal-zoom .msel')!;
+    zoomIn.focus();
+    press(' ');
+    expect(document.activeElement).toBe(zoomIn);
+    press('PageDown');
+    expect(document.activeElement).toBe(scroller());
+    number().focus();
+    press('Home');
+    expect(document.activeElement).toBe(number());
+    menu.focus();
+    press('ArrowDown'); // opens it
+    expect(document.activeElement).not.toBe(scroller());
+    press('PageDown'); // in the list, which is not in the bar
+    expect(document.activeElement).not.toBe(scroller());
   });
 
   it('is left alone where somebody has begun elsewhere', async () => {
