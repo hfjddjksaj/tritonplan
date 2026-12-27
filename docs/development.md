@@ -279,9 +279,11 @@ on. Everything is drawn in the browser, on canvases, from code; there are no ima
   next. `art/quarter-pic.ts` makes the small picture of a quarter from pieces of the four seasons. It is
   drawn from the quarter's code alone, so it is the same for everybody; load it with `import()`, and never
   from the planner.
-- `SkinsNews` announces the skins once to each account, until the end of January 2027. `App` shows it when
-  no other dialog is waiting, and `web/src/lib/news.ts` says whether it is due. Closing it is kept with the
-  account as `news`, one more key of the preferences.
+- `components/News.tsx` announces what is new once to each account, a page for each piece of news (the skins, then
+  the gallery where the server has one), until the end of January 2027. `App` shows it when no other dialog is
+  waiting, and `web/src/lib/news.ts` lists the news in order and says whether any is due and which page comes
+  first. Closing it keeps the last one it held with the account as `news`, one more key of the preferences, and
+  that stands for those before it too.
 - `web/src/styles/skins.css` places the scene in each host, moves its pieces and draws the glass.
 - `server/src/prefs/` stores the choice. `PUT /api/prefs` merges the keys it is sent into one small
   document per account, and `GET /api/state` returns it with the rest. It is separate from
