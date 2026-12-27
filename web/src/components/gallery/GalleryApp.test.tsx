@@ -595,6 +595,45 @@ describe('coming back to the tab', () => {
     await mountAs(SAM);
     let saved!: () => void;
     let answer!: () => void;
+  describe('or to its window, which was in sight all the time', () => {
+    const windowIs = async (what: 'blur' | 'focus') => {
+      await act(async () => { window.dispatchEvent(new Event(what)); });
+      await settle();
+    };
+
+    it('somebody else has signed in in the one beside it: the page is loaded again', async () => {
+      await mountAs(SAM);
+      await windowIs('blur');
+      srv.who = ANA;
+      expect(reload).not.toHaveBeenCalled();
+      await windowIs('focus');
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it('with the tab it is one look at the account, not two', async () => {
+      await mountAs(SAM);
+      const before = asked('/api/me');
+      const sight = vi.spyOn(document, 'visibilityState', 'get');
+      // As browsers do it: the window goes first, and comes last.
+      await windowIs('blur');
+      sight.mockReturnValue('hidden');
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+      sight.mockReturnValue('visible');
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+      await settle();
+      await windowIs('focus');
+      expect(asked('/api/me')).toBe(before + 1);
+      // Or the other way round.
+      sight.mockReturnValue('hidden');
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+      await windowIs('blur');
+      sight.mockReturnValue('visible');
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+      await windowIs('focus');
+      expect(asked('/api/me')).toBe(before + 2);
+    });
+  });
+
     srv.instead['PUT /api/prefs'] = () => new Promise((r) => { saved = () => r(json(200, { ok: true })); });
     srv.instead['GET /api/prefs'] = () => new Promise((r) => { answer = () => r(json(200, { skin: 'winter' })); });
     act(() => skin!.setPrefs({ skin: 'spring' }));

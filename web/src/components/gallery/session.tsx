@@ -225,15 +225,30 @@ export function useAccount(onClosed: (account: Account) => void, onOver: () => v
     alive.current = true;
     void check(true);
     // Another tab may have signed in or out meanwhile, confirmed a UCSD account, or changed the look.
-    const onVisible = () => {
+    const look = () => {
       if (document.visibilityState !== 'visible' || now.current.kind === 'loading') return;
       // The account first: what is asked for after it is asked for whom it found.
       void check(true).then((open) => { if (open) renew(); });
     };
-    document.addEventListener('visibilitychange', onVisible);
+    /** Another window has the focus, and this one is in sight beside it. One that goes out of sight is looked at as it comes back into it. */
+    let beside = false;
+    const onSight = () => {
+      beside = false;
+      look();
+    };
+    const onBlur = () => { beside = document.visibilityState === 'visible'; };
+    const onFocus = () => {
+      if (beside) look();
+      beside = false;
+    };
+    document.addEventListener('visibilitychange', onSight);
+    window.addEventListener('blur', onBlur);
+    window.addEventListener('focus', onFocus);
     return () => {
       alive.current = false;
-      document.removeEventListener('visibilitychange', onVisible);
+      document.removeEventListener('visibilitychange', onSight);
+      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('focus', onFocus);
     };
   }, [check]);
 
