@@ -91,6 +91,42 @@ test('a gallery file from before page sizes comes through, with none, never show
   }
 });
 
+test('who could open the gallery by UCSD Google still can, each Google account with one account', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tp-db-'));
+  let db: Db | undefined;
+  try {
+    const path = join(dir, 'a.db');
+    const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite');
+    const before = new DatabaseSync(path);
+    for (const sql of MIGRATIONS.slice(0, 8)) before.exec(sql);
+    before.exec('PRAGMA user_version = 8');
+    const add = before.prepare("INSERT INTO users (id, email, email_verified, google_sub, ucsd_sub, created_at) VALUES (?, ?, ?, ?, ?, 'now')");
+    const rows: [email: string, verified: 0 | 1, google: string | null, ucsd: string | null, after: [string | null, 0 | 1]][] = [
+      ['google@ucsd.edu', 1, 'g1', null, ['g1', 1]],
+      ['google@eng.ucsd.edu', 1, 'g2', null, ['g2', 1]],
+      ['checked@gmail.com', 1, 'g3', 'g4', ['g4', 1]],
+      // Has confirmed the one above.
+      ['confirmed.another@ucsd.edu', 1, 'g4', null, [null, 0]],
+      ['password@ucsd.edu', 1, null, null, [null, 0]],
+      ['password+1@ucsd.edu', 1, null, null, [null, 0]],
+      ['unverified@ucsd.edu', 0, 'g5', null, [null, 0]],
+      ['someone@gmail.com', 1, 'g6', null, [null, 0]],
+      ['someone@notucsd.edu', 1, 'g7', null, [null, 0]],
+    ];
+    for (const [email, ...rest] of rows) add.run(email, email, ...(rest.slice(0, 3) as (string | number | null)[]));
+    before.close();
+
+    db = openDb(path);
+    const now = db.prepare('SELECT ucsd_sub, ucsd_open FROM users WHERE email = ?');
+    for (const [email, , , , [ucsd_sub, ucsd_open]] of rows) expect({ email, ...now.get(email) }).toEqual({ email, ucsd_sub, ucsd_open });
+    // Whatever the code does, no Google account opens it for two.
+    expect(() => db!.exec("UPDATE users SET ucsd_sub = 'g1', ucsd_open = 1 WHERE email = 'someone@gmail.com'")).toThrow('UNIQUE');
+  } finally {
+    db?.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('deleting an account keeps its gallery files, with no uploader', () => {
   const db = openDb(':memory:');
   db.exec("INSERT INTO users (id, email, created_at) VALUES ('u1', 'a@ucsd.edu', 'now')");

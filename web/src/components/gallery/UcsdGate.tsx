@@ -5,7 +5,6 @@
 import { useEffect, useState } from 'react';
 import type { GalleryRoute } from '../../lib/gallery/routes';
 import { leaveForCheck } from '../../lib/gallery/tab';
-import { nav } from '../../lib/nav';
 import { GoogleMark, LoginScreen } from '../auth/LoginScreen';
 import { Dialog } from '../Dialog';
 import { Message } from '../Field';
@@ -14,9 +13,10 @@ import { useSession } from './session';
 const TITLE = 'UCSD account needed';
 const NOT_PASSED = {
   'not-ucsd': "That Google account isn't from UCSD. Choose the one that ends in @ucsd.edu.",
-  taken: 'That UCSD account has already confirmed another TritonPlan account.',
   failed: "Google didn't finish. Please try again.",
 };
+/** Another one it was confirmed with has to confirm again, and is not to wonder why. */
+const ONE_ACCOUNT = 'Each UCSD account opens the gallery for one TritonPlan account, the last one confirmed with it.';
 export type NotPassed = keyof typeof NOT_PASSED;
 
 export interface Wanted {
@@ -33,10 +33,9 @@ export function UcsdGate({ wanted: { route, returnTo }, failed, onReport, onClos
   onReport?: () => void;
   onClose: () => void;
 }): JSX.Element {
-  const { me, expired, signedIn, signOut } = useSession();
+  const { me, signedIn } = useSession();
   // To another account, by its own password or Google: 'open' while the dialog for it is, 'done' once somebody has.
   const [signIn, setSignIn] = useState<'open' | 'done' | null>(null);
-  const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (me) setSignIn((s) => s && 'done');
   }, [me]);
@@ -45,30 +44,9 @@ export function UcsdGate({ wanted: { route, returnTo }, failed, onReport, onClos
     return <LoginScreen returnTo={returnTo} onSignedIn={() => void signedIn(returnTo)} dialog={{ onClose, delayed: false }} />;
   }
 
-  // Somebody else's now, or nobody's: only an account that is signed in can have been refused for being another one.
-  const why = signIn || (failed === 'taken' && !me) ? null : failed;
-  const refused = why === 'taken' ? me : null;
+  const why = signIn ? null : failed; // somebody else's by now
   const file = route.page === 'file';
   const google = `/api/auth/google?for=ucsd&returnTo=${encodeURIComponent(returnTo)}`;
-  const look = 'btn auth__wide auth__google';
-  const text = (
-    <>
-      <GoogleMark />
-      Continue with UCSD Google
-    </>
-  );
-
-  // The UCSD account can only be signed in with: to this one it cannot be added any more.
-  async function leaveThisAccount(then: () => void) {
-    if (busy) return;
-    setBusy(true);
-    await signOut();
-    then();
-  }
-  function toGoogle() {
-    leaveForCheck(returnTo);
-    nav.assign(google);
-  }
 
   return (
     <Dialog
@@ -79,36 +57,17 @@ export function UcsdGate({ wanted: { route, returnTo }, failed, onReport, onClos
     >
       {why && <Message tone="error">{NOT_PASSED[why]}</Message>}
       <div className="mappop__actions">
-        {refused ? (
-          <button type="button" className={look} disabled={busy} onClick={() => void leaveThisAccount(toGoogle)}>{text}</button>
-        ) : (
-          <a className={look} href={google} onClick={() => leaveForCheck(returnTo)}>{text}</a>
-        )}
+        <a className="btn auth__wide auth__google" href={google} onClick={() => leaveForCheck(returnTo)}>
+          <GoogleMark />
+          Continue with UCSD Google
+        </a>
       </div>
       <p className="mappop__hint gal-hint">
-        {refused
-          ? `Continuing signs you out of ${refused.email} and in with your UCSD account.`
-          : `You'll come straight back to ${file ? 'this file' : 'the upload page'}.`}
+        {`You'll come straight back to ${file ? 'this file' : 'the upload page'}. ${ONE_ACCOUNT}`}
       </p>
-      {(!me || refused || onReport) && (
+      {(!me || onReport) && (
         <div className="mappop__foot">
-          {refused ? (
-            <p className="mappop__hint gal-hint">
-              Rather use that other account?{' '}
-              <button
-                type="button"
-                className="tlink"
-                disabled={busy}
-                onClick={() => void leaveThisAccount(() => {
-                  setBusy(false);
-                  setSignIn('open');
-                  void expired();
-                })}
-              >
-                Sign in
-              </button>
-            </p>
-          ) : !me && (
+          {!me && (
             <p className="mappop__hint gal-hint">
               Already use TritonPlan with another email?{' '}
               <button type="button" className="tlink" onClick={() => setSignIn('open')}>Sign in</button>

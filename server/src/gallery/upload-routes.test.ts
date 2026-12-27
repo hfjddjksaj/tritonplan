@@ -16,7 +16,7 @@ import { createSession } from '../auth/sessions';
 import { sha256Hex } from '../auth/tokens';
 import { createUser } from '../auth/users';
 import { openDb } from '../db/db';
-import { testDeps } from '../test-helpers';
+import { confirmIfUcsd, testDeps } from '../test-helpers';
 import { galleryFiles } from './files';
 import { sweep, tick } from './pipeline';
 import { getFile, setState, type GalleryState } from './store';
@@ -53,6 +53,7 @@ function setup(over: Partial<Deps> = {}) {
   const app = createApp(deps);
   const signIn = (email: string) => {
     const { id } = createUser(deps.db, { email, verified: true }, clock.t);
+    confirmIfUcsd(deps.db, id, email);
     return { id, email, cookie: `tp_session=${createSession(deps.db, id, clock.t)}` };
   };
   const me = signIn('me@ucsd.edu');
@@ -518,11 +519,11 @@ describe('sending the file', () => {
     const id = await created();
     const pulled = vi.fn();
     const untouched = () => new ReadableStream({ pull: pulled }, { highWaterMark: 0 });
-    ban(deps.db, 'email:me@gmail.com');
-    deps.db.prepare("UPDATE users SET email = 'me@gmail.com' WHERE id = ?").run(me.id);
-    expect(await answer(put(id, untouched()))).toEqual([403, { error: 'ucsd_only' }]);
     ban(deps.db, 'email:me@ucsd.edu');
-    deps.db.prepare("UPDATE users SET email = 'me@ucsd.edu' WHERE id = ?").run(me.id);
+    // Their UCSD account has confirmed another account since.
+    deps.db.prepare('UPDATE users SET ucsd_open = 0 WHERE id = ?').run(me.id);
+    expect(await answer(put(id, untouched()))).toEqual([403, { error: 'ucsd_only' }]);
+    deps.db.prepare('UPDATE users SET ucsd_open = 1 WHERE id = ?').run(me.id);
     expect(await answer(put(id, untouched()))).toEqual([403, { error: 'uploads_off' }]);
     expect(pulled).not.toHaveBeenCalled();
     expect([onDisk(id), row(id)!.state]).toEqual([[], 'uploading']);
@@ -886,7 +887,8 @@ test('50 MB pass through the server in under 30 MB of memory', async () => {
   const dbPath = join(dir, 'test.db');
   const db = openDb(dbPath);
   const now = new Date();
-  const { id: userId } = createUser(db, { email: 'me@ucsd.edu', verified: true }, now);
+  const { id: userId, email } = createUser(db, { email: 'me@ucsd.edu', verified: true }, now);
+  confirmIfUcsd(db, userId, email);
   const cookie = `tp_session=${createSession(db, userId, now)}`;
   db.close();
   const child = fork(join(import.meta.dirname, 'upload-memory.fixture.ts'), {
@@ -1248,9 +1250,9 @@ describe('answering the question', () => {
     const before = s.row(s.id);
     expect(await answer(s.reply({}, null))).toEqual([401, { error: 'unauthorized' }]);
     // The uploader's own account, which has lost its access since.
-    s.deps.db.prepare("UPDATE users SET email = 'me@gmail.com' WHERE id = ?").run(s.me.id);
+    s.deps.db.prepare('UPDATE users SET ucsd_open = 0 WHERE id = ?').run(s.me.id);
     expect(await answer(s.reply())).toEqual([403, { error: 'ucsd_only' }]);
-    s.deps.db.prepare("UPDATE users SET email = 'me@ucsd.edu' WHERE id = ?").run(s.me.id);
+    s.deps.db.prepare('UPDATE users SET ucsd_open = 1 WHERE id = ?').run(s.me.id);
     expect(await answer(s.reply({}, s.signIn('other@ucsd.edu')))).toEqual([404, { error: 'not_found' }]);
     expect(await answer(s.reply({}, s.me, 'nonsense'))).toEqual([404, { error: 'not_found' }]);
     ban(s.deps.db, 'email:me@ucsd.edu');

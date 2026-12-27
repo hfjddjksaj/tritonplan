@@ -8,7 +8,8 @@ import { createSession } from '../auth/sessions';
 import { sha256Hex } from '../auth/tokens';
 import { createUser } from '../auth/users';
 import { openDb, type Db } from '../db/db';
-import { jpegBytes, testDeps } from '../test-helpers';
+import { confirmIfUcsd, jpegBytes, testDeps, ucsdSubOf } from '../test-helpers';
+import { openGallery } from './access';
 import { countToday } from './daily';
 import { galleryFiles } from './files';
 import { sweep, tick } from './pipeline';
@@ -70,6 +71,7 @@ function setup(over: Partial<Deps> = {}, people?: People) {
   const app = createApp(deps);
   const signIn = (email: string): Who => {
     const { id } = createUser(db, { email, verified: true }, clock.t);
+    confirmIfUcsd(db, id, email);
     return { id, email, cookie: `tp_session=${createSession(db, id, clock.t)}` };
   };
   const [me, reader, owner] = people ?? [signIn('me@ucsd.edu'), signIn('reader@ucsd.edu'), signIn('owner@ucsd.edu')];
@@ -1352,7 +1354,7 @@ describe('what the owner does', () => {
       const [one, two, three] = [await upload(TEXT), await upload(`Doe ${words(1000, 1400)}`), await upload(`Doe ${words(2000, 2400)}`)];
       await acted(one, 'refuse_ban');
       expect(await acted(two, 'refuse_ban')).toBe('refused');
-      expect(banned()).toEqual([sha256Hex('email:me@ucsd.edu')]);
+      expect(banned().sort()).toEqual(['email:me@ucsd.edu', `google:${ucsdSubOf(me.email)}`].map(sha256Hex).sort());
       db.exec('DELETE FROM gallery_banned');
       db.prepare('DELETE FROM users WHERE id = ?').run(me.id);
       expect(await acted(three, 'refuse_ban')).toBe('refused');
@@ -1374,7 +1376,8 @@ describe('what the owner does', () => {
       const { db, acted, upload, owner, signIn, banned, post } = setup();
       const second = signIn('owner.private@gmail.com');
       link(db, owner.id, '11', null);
-      link(db, second.id, '44', '11'); // verified as UCSD with the owner's school account
+      link(db, second.id, '44', null);
+      openGallery(db, second.id, '11'); // confirmed with the owner's school account
       const [own, ownToo] = [await upload(TEXT, {}, { who: owner }), await upload(`Doe ${words(1000, 1400)}`, {}, { who: second })];
       for (const id of [own, ownToo]) expect(await acted(id, 'refuse_ban')).toBe('refused');
       expect(banned()).toEqual([]);

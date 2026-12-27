@@ -12,7 +12,7 @@ import { createSession } from '../auth/sessions';
 import { createUser } from '../auth/users';
 import { openDb } from '../db/db';
 import { galleryDigestMail } from '../mail/templates';
-import { jpegBytes, testDeps } from '../test-helpers';
+import { confirmIfUcsd, jpegBytes, testDeps } from '../test-helpers';
 import { arrivalsOf } from './arriving';
 import { galleryFiles } from './files';
 import { knownCourses } from './known-courses';
@@ -163,7 +163,8 @@ describe('a file that is fine', () => {
     expect(JSON.parse(row(id)!.sizes!)).toEqual(Array.from({ length: 14 }, (_, i) => [1001 + i, 2001 + i]));
 
     const app = createApp(deps);
-    const reader = createUser(deps.db, { email: 'reader@ucsd.edu', verified: true }, clock.t).id;
+    const { id: reader, email } = createUser(deps.db, { email: 'reader@ucsd.edu', verified: true }, clock.t);
+    confirmIfUcsd(deps.db, reader, email);
     const headers = { Cookie: `tp_session=${createSession(deps.db, reader, clock.t)}` };
     const page = await app.request(`/api/gallery/files/${id}/pages/14`, { headers });
     expect([page.status, Buffer.from(await page.arrayBuffer())]).toEqual([200, pageImage(14)]);

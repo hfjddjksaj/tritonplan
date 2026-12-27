@@ -43,8 +43,6 @@ export interface Session extends Rights {
    * does not say who it is, or when it is somebody else than was signed in here before.
    */
   signedIn(address: string): Promise<void>;
-  /** Signs out as the account menu does. Whoever calls it leaves the page or lets it know (`expired`). */
-  signOut(): Promise<void>;
   /** A line at the foot of the page for a moment. `tick`: something has worked. */
   say(text: string, tick?: boolean): void;
 }

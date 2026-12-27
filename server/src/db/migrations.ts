@@ -90,4 +90,15 @@ CREATE TABLE gallery_banned (who_sha256 TEXT PRIMARY KEY, created_at TEXT NOT NU
 ALTER TABLE gallery_files ADD COLUMN shown_at TEXT;
 ALTER TABLE gallery_files ADD COLUMN state_at TEXT;
 UPDATE gallery_files SET state_at = updated_at;`,
+  // The gallery opens to one account at a time per UCSD Google account: `ucsd_open` marks which. An account that it was
+  // taken from keeps `ucsd_sub`, for bans. Before this a UCSD address opened it as well, so an account that signs in with
+  // UCSD Google starts out marked, unless that Google account has confirmed another one.
+  `DROP INDEX users_by_ucsd_sub;
+ALTER TABLE users ADD COLUMN ucsd_open INTEGER NOT NULL DEFAULT 0;
+UPDATE users SET ucsd_open = 1 WHERE ucsd_sub IS NOT NULL;
+UPDATE users SET ucsd_sub = google_sub, ucsd_open = 1
+  WHERE ucsd_sub IS NULL AND google_sub IS NOT NULL AND email_verified = 1
+    AND (email LIKE '%@ucsd.edu' OR email LIKE '%@%.ucsd.edu')
+    AND google_sub NOT IN (SELECT ucsd_sub FROM users WHERE ucsd_sub IS NOT NULL);
+CREATE UNIQUE INDEX users_by_open_ucsd ON users(ucsd_sub) WHERE ucsd_open = 1;`,
 ];

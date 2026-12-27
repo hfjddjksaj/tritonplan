@@ -6,10 +6,9 @@ import { resetAnswersForTests } from '../../lib/gallery/answers';
 import type { FileView } from '../../lib/gallery/file';
 import type { CourseListing } from '../../lib/gallery/listing';
 import { go } from '../../lib/gallery/nav';
-import { inTab, keepInTab, resetTabForTests } from '../../lib/gallery/tab';
-import { loadPendingMigration, savePendingMigration } from '../../lib/migration';
+import { resetTabForTests } from '../../lib/gallery/tab';
 import { nav } from '../../lib/nav';
-import { LOCAL_PREFS_KEY, resetLocalAppearanceForTests } from '../../lib/skins/local';
+import { resetLocalAppearanceForTests } from '../../lib/skins/local';
 import GalleryApp from './GalleryApp';
 import './review/ReviewPage'; // loaded by itself, which takes a while the first time
 import { useSession, type Session } from './session';
@@ -176,7 +175,9 @@ const GATE = 'UCSD account needed';
 const FILES = 'Anyone can look through the list. The files are only for people at UCSD.';
 const ADDING = 'Anyone can look through the list. Adding files is only for people at UCSD.';
 const BUTTON = 'Continue with UCSD Google';
-const BACK_TO_FILE = "You'll come straight back to this file.";
+const ONE_ACCOUNT = 'Each UCSD account opens the gallery for one TritonPlan account, the last one confirmed with it.';
+const BACK_TO_FILE = `You'll come straight back to this file. ${ONE_ACCOUNT}`;
+const BACK_TO_UPLOAD = `You'll come straight back to the upload page. ${ONE_ACCOUNT}`;
 const SIGN_IN = 'Already use TritonPlan with another email? Sign in';
 const REPORT = 'Something wrong with this file? Report it. No account needed.';
 /** Nobody has asked the server for a file. */
@@ -205,7 +206,7 @@ describe('a click by somebody who may not open files', () => {
   it('on Upload: with its own two sentences, back to the upload for that course', async () => {
     await visit(FALL, SAM);
     await click('Upload');
-    expect(says()).toEqual([GATE, ADDING, BUTTON, "You'll come straight back to the upload page."]);
+    expect(says()).toEqual([GATE, ADDING, BUTTON, BACK_TO_UPLOAD]);
     expect(named(BUTTON).getAttribute('href')).toBe(google('/gallery/upload?course=MATH-20D'));
     expect(address()).toBe(FALL);
   });
@@ -262,7 +263,7 @@ describe('a click by somebody who may not open files', () => {
     it('a second click is the one that counts', async () => {
       await click('Upload');
       await comes();
-      expect(says()).toEqual([GATE, ADDING, BUTTON, "You'll come straight back to the upload page."]);
+      expect(says()).toEqual([GATE, ADDING, BUTTON, BACK_TO_UPLOAD]);
       await escape();
       expect(dialog()).toBeNull();
     });
@@ -403,18 +404,16 @@ describe('coming back from Google', () => {
   });
 
   it.each([
-    ['not-ucsd', "That Google account isn't from UCSD. Choose the one that ends in @ucsd.edu.", BACK_TO_FILE],
-    ['failed', "Google didn't finish. Please try again.", BACK_TO_FILE],
-    ['taken', 'That UCSD account has already confirmed another TritonPlan account.',
-      'Continuing signs you out of sam.lee@example.com and in with your UCSD account.'],
-  ])('%s: the check on the course’s page says why', async (ucsd, why, hint) => {
+    ['not-ucsd', "That Google account isn't from UCSD. Choose the one that ends in @ucsd.edu."],
+    ['failed', "Google didn't finish. Please try again."],
+  ])('%s: the check on the course’s page says why', async (ucsd, why) => {
     await visit(FALL, SAM);
     await click('Syllabus');
     await press();
     await visit(`${FALL}?open=${SYLLABUS}&ucsd=${ucsd}`, SAM);
     expect(address()).toBe(FALL);
     expect(heading()).toBe('MATH 20D 2026 Fall');
-    expect(says().slice(0, 5)).toEqual([GATE, FILES, why, BUTTON, hint]);
+    expect(says().slice(0, 5)).toEqual([GATE, FILES, why, BUTTON, BACK_TO_FILE]);
     expect(dialog()!.querySelector('[role="alert"]')!.textContent).toBe(why);
     noFileAskedFor();
     // Once: another click is another try.
@@ -429,7 +428,7 @@ describe('coming back from Google', () => {
     expect(says()).toEqual([GATE, FILES, BUTTON, BACK_TO_FILE, REPORT]);
   });
 
-  it.each(['not-ucsd', 'failed', 'taken'])('%s, but for another file than the check was for: nothing is said of it', async (ucsd) => {
+  it.each(['not-ucsd', 'failed'])('%s, but for another file than the check was for: nothing is said of it', async (ucsd) => {
     await visit(FALL, SAM);
     await click('Syllabus');
     await press();
@@ -452,14 +451,14 @@ describe('coming back from Google', () => {
     await visit('/gallery/upload?course=MATH-20D', SAM);
     await press();
     await visit('/gallery/upload?course=MATH-20D&ucsd=failed', SAM);
-    expect(says()).toEqual([GATE, ADDING, "Google didn't finish. Please try again.", BUTTON, "You'll come straight back to the upload page."]);
+    expect(says()).toEqual([GATE, ADDING, "Google didn't finish. Please try again.", BUTTON, BACK_TO_UPLOAD]);
     expect(named(BUTTON).getAttribute('href')).toBe(google('/gallery/upload?course=MATH-20D'));
   });
 
   describe('what somebody has written into the address', () => {
     it.each([
       [`${FALL}?ucsd=ok`, SAM],
-      [`${FALL}?ucsd=taken`, SAM],
+      [`${FALL}?ucsd=not-ucsd`, SAM],
       [`${FALL}?ucsd=failed`, null],
       [`${FALL}?open=lecture&ucsd=certainly`, SAM],
       [`${FALL}?open=${SYLLABUS}0`, ANA],
@@ -476,7 +475,7 @@ describe('coming back from Google', () => {
       noFileAskedFor();
     });
 
-    it.each(['not-ucsd', 'failed', 'taken'])('that they have not (%s): no check was made here, so none has gone wrong', async (ucsd) => {
+    it.each(['not-ucsd', 'failed'])('that they have not (%s): no check was made here, so none has gone wrong', async (ucsd) => {
       for (const me of [SAM, null]) {
         await visit(`${FALL}?open=${SYLLABUS}&ucsd=${ucsd}`, me);
         expect(address()).toBe(FALL);
@@ -486,17 +485,9 @@ describe('coming back from Google', () => {
     });
 
     it('that they have not: nothing for somebody who may', async () => {
-      await visit(`/gallery/f/${SYLLABUS}?ucsd=taken`, ANA, true);
+      await visit(`/gallery/f/${SYLLABUS}?ucsd=failed`, ANA, true);
       expect(address()).toBe(`/gallery/f/${SYLLABUS}`);
       expect(dialog()).toBeNull();
-    });
-
-    it('nobody is signed in any more who could have been refused for it', async () => {
-      await visit(FALL, SAM);
-      await click('Syllabus');
-      await press();
-      await visit(`${FALL}?open=${SYLLABUS}&ucsd=taken`, null);
-      expect(says()).toEqual([GATE, FILES, BUTTON, BACK_TO_FILE, SIGN_IN + REPORT]);
     });
 
     it('a file on a page that has none', async () => {
@@ -506,58 +497,11 @@ describe('coming back from Google', () => {
   });
 });
 
-describe('the UCSD account has confirmed another account', () => {
-  beforeEach(async () => {
-    savePendingMigration({
-      kind: 'tritonplan-migration', version: 1, exportedAt: '2026-10-01T00:00:00.000Z',
-      terms: null, plans: null, plan: null, pool: [], appt: null, received: null, hashPlan: null,
-    });
-    await visit(FALL, SAM);
-    await click('Syllabus');
-    await press();
-    await visit(`${FALL}?open=${SYLLABUS}&ucsd=taken`, SAM);
-    localStorage.setItem(LOCAL_PREFS_KEY, '{"skin":"winter"}');
-    act(() => keepInTab({ search: 'cse 130' }));
-    srv.calls = [];
-  });
-  const posts = () => srv.calls.filter((c) => c.startsWith('POST'));
-  /** As the account menu's Sign out leaves the browser. */
-  const signedOut = () => {
-    expect(posts()).toEqual(['POST /api/auth/logout']);
-    expect(loadPendingMigration()).toBeNull();
-    expect(localStorage.getItem(LOCAL_PREFS_KEY)).toBeNull();
-    expect(inTab().search).toBe('');
-  };
-
-  it('the button signs out of this one, and only then leaves for Google', async () => {
-    expect(says().at(-1)).toBe(`Rather use that other account? Sign in${REPORT}`);
-    let done!: () => void;
-    srv.instead['POST /api/auth/logout'] = () => new Promise((r) => { done = () => r(json(200, {})); });
-    await click(BUTTON);
-    await click(BUTTON);
-    expect(assign).not.toHaveBeenCalled();
-    await act(async () => done());
-    await settle();
-    signedOut();
-    expect(assign.mock.calls).toEqual([[google(`${FALL}?open=${SYLLABUS}`)]]);
-  });
-
-  it('so does "Sign in", which then opens the dialog for it', async () => {
-    await click('Sign in');
-    signedOut();
-    expect(dialog()!.querySelector('h2')!.textContent).toBe('Sign in to TritonPlan');
-    expect(session.me).toBeNull();
-    expect(document.body.textContent).not.toContain(SAM.email);
-    await signInAs(ANA, true);
-    expect(assign.mock.calls).toEqual([[`${FALL}?open=${SYLLABUS}`]]);
-  });
-});
-
 describe('an address that is not for everybody, opened directly', () => {
   it.each([
     [`/gallery/f/${SYLLABUS}`, FILES, BACK_TO_FILE],
-    ['/gallery/upload', ADDING, "You'll come straight back to the upload page."],
-    ['/gallery/uploads', ADDING, "You'll come straight back to the upload page."],
+    ['/gallery/upload', ADDING, BACK_TO_UPLOAD],
+    ['/gallery/uploads', ADDING, BACK_TO_UPLOAD],
   ])('%s: the check over the front page', async (path, meta, hint) => {
     for (const me of [SAM, null]) {
       await visit(path, me);
@@ -601,7 +545,7 @@ describe('a session that ends under an open page', () => {
     const page = container.querySelector('main h1');
     expect(page!.textContent).toBe('Upload a syllabus or slides');
     await act(() => session.expired());
-    expect(says()).toEqual([GATE, ADDING, BUTTON, "You'll come straight back to the upload page.", SIGN_IN]);
+    expect(says()).toEqual([GATE, ADDING, BUTTON, BACK_TO_UPLOAD, SIGN_IN]);
     expect(container.querySelector('main h1')).toBe(page);
     await act(async () => [...dialog()!.querySelectorAll('button')].at(-1)!.click());
     await signInAs(ANA, true);

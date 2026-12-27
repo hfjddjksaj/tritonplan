@@ -129,7 +129,7 @@ export function GalleryLink({
 
 /* ------------------------------------------------------------------ coming back from Google */
 
-const RESULTS = ['ok', 'not-ucsd', 'taken', 'failed'] as const;
+const RESULTS = ['ok', 'not-ucsd', 'failed'] as const;
 
 export interface Returned {
   /** The file that was to be opened. */

@@ -1,6 +1,6 @@
 # Privacy Policy — TritonPlan
 
-**Effective date: 2026-12-26**
+**Effective date: 2026-12-27**
 
 TritonPlan is an unofficial, student-made course-planning tool for UC San Diego. It is **not affiliated with, authorized, or endorsed by UC San Diego**.
 
@@ -22,7 +22,7 @@ When you create an account and use the planner, we store:
 - **Shared plans:** when you choose **Share with friends**, we store a copy of that one plan (its name, term, courses and chosen sections) under a short link for 7 days (see "Calendar link and shared plans" below).
 - **Calendar link:** if you add a plan to Apple or Google Calendar (Calendar in the planner's top bar, or Calendar subscription in the Account menu), we store a secret code for your private calendar link and which plan you picked for the calendar in each term.
 - **Appearance settings:** the seasonal skin you picked (automatic, off, or a specific one) and how see-through you set the course blocks on your calendar. Once you close the announcement about skins, we also store that you have, so that it is not shown again. Your browser also keeps a copy, so that pages which open without your account (such as the sign-in page) look the same; signing out removes that copy.
-- **UCSD check:** if your account doesn't use a UCSD email address and you confirm with a UCSD Google account that you're at UCSD, we store that Google account's ID (`sub`), so that once is enough. We don't store its email address.
+- **UCSD check:** when you confirm with a UCSD Google account that you're at UCSD, or sign in with one, we store that Google account's ID (`sub`) with your account, so that once is enough. A check doesn't store its email address. If you later confirm another TritonPlan account with the same UCSD account, the earlier one loses access to the gallery's files but keeps the ID, so that someone whose uploads we have stopped can't go on by switching accounts.
 - **Gallery uploads:** what we keep when you add a syllabus or slides is described in "The Syllabus Gallery" below.
 
 A few things stay only in your browser (`localStorage`) and are never sent to us: other interface preferences (such as the calendar view), and a number that decides how the seasonal scene is arranged for you; the gallery also keeps your search and where you were reading, in the tab's own storage (`sessionStorage`), until you close the tab. A shared plan you open is not saved anywhere unless you choose **Save to my plans**, which copies the courses you pick into your account.
@@ -43,7 +43,7 @@ Only you, in the sense that no other user can see your plans, your courses or an
 
 ## The Syllabus Gallery
 
-The gallery at `https://tritonplan.cn/gallery` shows syllabi and lecture slides that students have added. Anyone can look through the list: courses, quarters, instructors' names, and which files there are. Opening a file takes a TritonPlan account with a UCSD email address, or one whose holder has confirmed with a UCSD Google account that they're at UCSD.
+The gallery at `https://tritonplan.cn/gallery` shows syllabi and lecture slides that students have added. Anyone can look through the list: courses, quarters, instructors' names, and which files there are. Opening a file takes a TritonPlan account that has been confirmed with a UCSD Google account. A UCSD email address alone isn't enough, and each UCSD Google account opens the gallery for one TritonPlan account: the last one confirmed with it.
 
 **What we keep when you add a file.** The course, quarter, kind, title and instructors you enter, the file's type, size and number of pages, the date it was last saved if the file says so, when you sent it, and what became of it. Anyone who looks through the list can see the title. We don't keep the file's name, but for slides the form suggests a title made from it, which you can change. We do keep which account sent it, for as long as that account exists: to show you what became of your files, to limit how much one account adds, and to deal with abuse. The gallery shows it to nobody else. The pages for looking after the gallery tell the person who runs TritonPlan only whether several waiting files came from one person, or that the account is gone, not whose it is.
 

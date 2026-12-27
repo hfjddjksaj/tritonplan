@@ -4,7 +4,7 @@ import { createApp } from '../app';
 import { createSession } from '../auth/sessions';
 import { createUser } from '../auth/users';
 import { replaceTeachers } from '../rmp/store';
-import { testDeps } from '../test-helpers';
+import { confirmIfUcsd, testDeps } from '../test-helpers';
 import { insertFile, setState } from './store';
 
 function setup() {
@@ -12,6 +12,7 @@ function setup() {
   const app = createApp(deps);
   const signIn = (email: string) => {
     const { id } = createUser(deps.db, { email, verified: true }, deps.now());
+    confirmIfUcsd(deps.db, id, email);
     return { id, cookie: `tp_session=${createSession(deps.db, id, deps.now())}` };
   };
   const me = signIn('me@ucsd.edu');

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { createApp } from '../app';
 import { createSession } from '../auth/sessions';
 import { createUser } from '../auth/users';
-import { testDeps } from '../test-helpers';
+import { confirmIfUcsd, testDeps } from '../test-helpers';
 import { galleryFiles } from './files';
 import { insertFile, setState, type GalleryState } from './store';
 
@@ -24,6 +24,7 @@ function setup({ enabled = true } = {}) {
   const app = createApp(deps);
   const signIn = (email: string) => {
     const { id } = createUser(deps.db, { email, verified: true }, now);
+    confirmIfUcsd(deps.db, id, email);
     return { id, email, cookie: `tp_session=${createSession(deps.db, id, now)}` };
   };
   const uploader = signIn('uploader@ucsd.edu');

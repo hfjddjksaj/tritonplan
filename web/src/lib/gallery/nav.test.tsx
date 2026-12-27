@@ -179,7 +179,7 @@ describe('takeReturned', () => {
   });
 
   it.each([
-    ['?open=nonsense&ucsd=taken', { open: null, ucsd: 'taken' }],
+    ['?open=nonsense&ucsd=failed', { open: null, ucsd: 'failed' }],
     ['?ucsd=anything', { open: null, ucsd: null }],
     [`?open=${ID}`, { open: ID, ucsd: null }],
     ['', { open: null, ucsd: null }],
@@ -195,7 +195,7 @@ describe('takeReturned', () => {
     (begun) => {
       sessionStorage.clear();
       if (begun !== null) leaveForCheck(begun);
-      visit(`/gallery/MATH-20D/FA26?open=${ID}&ucsd=taken`);
+      visit(`/gallery/MATH-20D/FA26?open=${ID}&ucsd=failed`);
       expect(takeReturned()).toEqual({ open: ID, ucsd: null });
       expect(address()).toBe('/gallery/MATH-20D/FA26');
       expect(takeCheck()).toBeNull();

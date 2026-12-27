@@ -3,7 +3,7 @@ import { Hono, type Context } from 'hono';
 import { getCookie } from 'hono/cookie';
 import type { Deps } from '../app';
 import { tx } from '../db/db';
-import { isUcsdDomain } from '../gallery/access';
+import { isUcsdDomain, openGallery, openGalleryIfFree } from '../gallery/access';
 import { clientIp, type AppEnv } from '../http/guard';
 import type { RateLimiter } from '../http/rate-limit';
 import { exchangeGoogleCode, googleAuthUrl, safeReturnTo } from './google';
@@ -36,7 +36,7 @@ function isUcsdParam(param: string): boolean {
  * `to` with its `ucsd` parameter set, or dropped for null. Edits the string: a URL object would turn
  * `/..//host`, which safeReturnTo lets through, into the off-site `//host`.
  */
-function withUcsd(to: string, result: 'ok' | 'not-ucsd' | 'taken' | 'failed' | null): string {
+function withUcsd(to: string, result: 'ok' | 'not-ucsd' | 'failed' | null): string {
   const [, path, query = '', hash = ''] = /^([^?#]*)(?:\?([^#]*))?(#[^]*)?$/.exec(to)!;
   const params = query.split('&').filter((p) => p && !isUcsdParam(p));
   if (result) params.push(`ucsd=${result}`);
@@ -110,24 +110,18 @@ export function googleRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
     if (!g.emailVerified) return done(c, ucsd ? withUcsd(returnTo, 'not-ucsd') : '/?auth=google-unverified');
     const email = normalizeEmail(g.email);
     if (!email) return failed();
+    const fromUcsd = !!g.hd && isUcsdDomain(g.hd) && isUcsdDomain(email);
     let to = returnTo;
     if (ucsd) {
-      if (!(g.hd && isUcsdDomain(g.hd) && isUcsdDomain(email))) return done(c, withUcsd(returnTo, 'not-ucsd'));
+      if (!fromUcsd) return done(c, withUcsd(returnTo, 'not-ucsd'));
       const token = getCookie(c, SESSION_COOKIE);
       const session = token ? readSession(db, token, deps.now()) : null;
       if (session) {
-        // The account that is signed in gets the mark and stays signed in; the UCSD account signs in to nothing.
-        const renewed = session.refreshed ? token : undefined;
-        try {
-          db.prepare('UPDATE users SET ucsd_sub = ? WHERE id = ?').run(g.sub, session.userId);
-        } catch (err) {
-          // The unique index on ucsd_sub: this UCSD account has already checked another account.
-          if (!(err instanceof Error && err.message.includes('UNIQUE constraint failed'))) throw err;
-          return done(c, withUcsd(returnTo, 'taken'), renewed);
-        }
-        return done(c, withUcsd(returnTo, 'ok'), renewed);
+        // The account that is signed in gets the gallery and stays signed in; the UCSD account signs in to nothing.
+        tx(db, () => openGallery(db, session.userId, g.sub));
+        return done(c, withUcsd(returnTo, 'ok'), session.refreshed ? token : undefined);
       }
-      // Nobody to mark: an ordinary sign-in as the UCSD account, which needs no mark.
+      // Nobody is signed in: a sign-in as the UCSD account itself, which gets the gallery then.
       to = withUcsd(returnTo, null);
     }
     // Google vouches for an address only when it hosts it (gmail.com) or it belongs to a Workspace domain (hd).
@@ -135,7 +129,7 @@ export function googleRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
     // that account link to, re-bind or wipe someone else's row.
     if (!(email.endsWith('@gmail.com') || g.hd)) return done(c, '/?auth=google-unsupported');
 
-    const userId = tx(db, () => {
+    const signedIn = (): string => {
       // 1. Known Google account.
       const bySub = db.prepare('SELECT id FROM users WHERE google_sub = ?').get(g.sub) as { id: string } | undefined;
       if (bySub) return bySub.id;
@@ -162,6 +156,11 @@ export function googleRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
       }
       // 3. First visit.
       return createUser(db, { email, verified: true, googleSub: g.sub }, deps.now()).id;
+    };
+    const userId = tx(db, () => {
+      const id = signedIn();
+      if (fromUcsd) (ucsd ? openGallery : openGalleryIfFree)(db, id, g.sub);
+      return id;
     });
     return done(c, to, createSession(db, userId, deps.now()));
   });

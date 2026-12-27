@@ -12,6 +12,7 @@ import { createUser } from './auth/users';
 import { openDb } from './db/db';
 import { getFile, insertFile, setState } from './gallery/store';
 import { start } from './start';
+import { confirmIfUcsd } from './test-helpers';
 
 let log: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
@@ -243,7 +244,8 @@ describe('stopping while requests are under way', () => {
       return mount;
     });
     const base = await listening(running);
-    const { id: userId } = createUser(deps.db, { email: 'me@ucsd.edu', verified: true }, new Date());
+    const { id: userId, email } = createUser(deps.db, { email: 'me@ucsd.edu', verified: true }, new Date());
+    confirmIfUcsd(deps.db, userId, email);
     const headers = { Origin: ORIGIN, Cookie: `tp_session=${createSession(deps.db, userId, new Date())}` };
     const res = await fetch(`${base}/api/gallery/uploads`, {
       method: 'POST',
