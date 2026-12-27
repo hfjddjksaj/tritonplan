@@ -14,13 +14,14 @@ import { ShareMenu } from './components/ShareMenu';
 import { GuestBanner } from './components/GuestBanner';
 import { PlannerBody, type CampusOpen } from './components/PlannerBody';
 import { TermSwitcher } from './components/TermSwitcher';
+import { News } from './components/News';
 import { Toast } from './components/Toast';
 import { TooltipLayer } from './components/Tooltip';
 import { AppearanceDialog } from './components/skins/AppearanceDialog';
 import { SkinProvider } from './components/skins/SkinProvider';
-import { SkinsNews } from './components/skins/SkinsNews';
 import { saveBeforeLeaving } from './lib/leave';
-import { SKINS_NEWS, skinsNewsDue } from './lib/news';
+import { nav } from './lib/nav';
+import { newsDue } from './lib/news';
 import { displayTermLabel, termKey } from './lib/terms';
 import { TermOpenBanner } from './components/TermOpenBanner';
 import type { CloudBoot } from './lib/cloud/boot';
@@ -65,11 +66,12 @@ export default function App({
   const [newsClosed, setNewsClosed] = useState(false);
   const prefs = useSyncExternalStore(boot.prefs.subscribe, boot.prefs.get);
   // One dialog at a time: a course on its way in from TSS is asked about first.
-  const showNews = boot.me !== null && !newsClosed && !restyling && !campus && !ctl.pendingAdd && skinsNewsDue(prefs, new Date());
-  const closeNews = useCallback(() => {
+  const free = boot.me !== null && !newsClosed && !restyling && !campus && !ctl.pendingAdd;
+  const news = free ? newsDue(prefs, gallery, new Date()) : null;
+  const closeNews = () => {
     setNewsClosed(true);
-    boot.prefs.set({ news: SKINS_NEWS.id });
-  }, [boot.prefs]);
+    boot.prefs.set({ news: news!.pages.at(-1) });
+  };
 
   // Once per boot: Root remounts App with a new boot on refocus, and the old
   // engine's listeners must not outlive it.
@@ -161,13 +163,18 @@ export default function App({
         {ctl.guest && <GuestBanner onSignIn={onSignIn} />}
         <PlannerBody ctl={ctl} campus={campus} setCampus={setCampus} />
         {restyling && <AppearanceDialog onClose={() => setRestyling(false)} />}
-        {boot.me && showNews && (
-          <SkinsNews
+        {boot.me && news && (
+          <News
+            {...news}
             initial={accountInitial(boot.me)}
             onClose={closeNews}
             onOpenAppearance={() => {
               closeNews();
               openAppearance();
+            }}
+            onOpenGallery={() => {
+              closeNews();
+              void saveBeforeLeaving(flushAll).then(() => nav.assign('/gallery'));
             }}
           />
         )}

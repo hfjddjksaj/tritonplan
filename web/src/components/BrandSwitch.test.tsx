@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { nav } from '../lib/nav';
 import { saveBeforeLeaving } from '../lib/leave';
-import { BrandSwitch } from './BrandSwitch';
+import { BrandSwitch, BrandSwitchPicture } from './BrandSwitch';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -57,6 +57,13 @@ describe('BrandSwitch with no gallery to go to', () => {
       expect(container.textContent).toBe(name);
       expect(container.querySelector('button, a, [role], [tabindex]')).toBeNull();
     });
+});
+
+it('as a picture it shows both places and has nothing to press', () => {
+  act(() => root.render(<BrandSwitchPicture />));
+  expect(container.firstElementChild!.getAttribute('aria-hidden')).toBe('true');
+  expect([...container.querySelectorAll('.menu__name')].map((n) => n.textContent)).toEqual(['Planner', 'Syllabus Gallery']);
+  expect(container.querySelector('button, a, [role], [tabindex]')).toBeNull();
 });
 
 describe('BrandSwitch', () => {

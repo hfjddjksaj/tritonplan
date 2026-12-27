@@ -1168,8 +1168,8 @@ p {
 }
 .planswitch__btn:hover,
 .planswitch__btn[aria-expanded='true'],
-.brandsw > button:hover,
-.brandsw > [aria-expanded='true'] {
+.brandsw__btn:hover,
+.brandsw__btn[aria-expanded='true'] {
   background: var(--surface-2);
 }
 .planswitch__name {
@@ -1182,7 +1182,7 @@ p {
   margin-left: -2px;
 }
 .planswitch__chev,
-.brandsw > button > svg {
+.brandsw__btn > svg {
   flex: none;
   color: var(--text-faint);
 }
@@ -4550,7 +4550,7 @@ button.termsw__cell--placeholder {
   flex-shrink: 1000000;
   margin: 0 -8px;
 }
-.brandsw > button {
+.brandsw__btn {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -4577,6 +4577,41 @@ button.termsw__cell--placeholder {
   background: var(--surface-2);
   color: var(--text-muted);
 }
+/* As a picture, where the gallery is announced: a corner of the page under its top bar, and a ring at what to press. */
+.brandsw--picture {
+  position: relative;
+  height: 172px;
+  margin: 0;
+  padding: 8px 8px 0;
+  overflow: hidden;
+  background: linear-gradient(var(--surface) 50px, var(--line) 50px, var(--line) 51px, var(--canvas) 51px);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  pointer-events: none;
+}
+.brandsw.brandsw--picture .brandsw__btn,
+.brandsw.brandsw--picture .brand {
+  height: 34px;
+}
+.brandsw--picture .brandsw__btn {
+  width: fit-content;
+  background: var(--surface-2);
+}
+.brandsw--picture .menu {
+  top: 48px;
+  left: 8px;
+  right: 8px;
+  width: auto;
+  max-width: 316px;
+}
+.brandsw--picture .menu__note {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.brandsw--picture .menu__row:last-child {
+  box-shadow: inset 0 0 0 1.5px var(--gold);
+}
 .menu__row:hover .brandsw__icon {
   background: var(--surface);
 }
@@ -4586,10 +4621,10 @@ button.termsw__cell--placeholder {
   color: var(--gold-ink);
 }
 @media (max-width: 760px) {
-  .brandsw > button {
+  .brandsw__btn {
     column-gap: 4px;
   }
-  .brandsw > button,
+  .brandsw__btn,
   .brandsw .brand {
     height: 44px;
   }

@@ -11,6 +11,7 @@ export function MenuRow({
   href,
   here,
   note,
+  still = false,
   onClick,
   children,
 }: {
@@ -21,15 +22,16 @@ export function MenuRow({
   /** Where the link leads is where you are, or this button is the choice in force: ticked. */
   here?: boolean;
   note?: ReactNode;
-  onClick: (e: MouseEvent) => void;
+  /** A picture of the row, with nothing to press. */
+  still?: boolean;
+  onClick?: (e: MouseEvent) => void;
   children: ReactNode;
 }) {
   const out = href?.startsWith('http');
   const tall = note !== undefined;
   const tick = (here || tall) && <span className="menu__check" aria-hidden="true">{here && <Check size={14} strokeWidth={2.6} />}</span>;
-  const row = {
+  const face = {
     className: `menu__row${danger ? ' menu__row--danger' : ''}${tall ? ' menu__row--tall' : ''}`,
-    onClick,
     children: (
       <>
         {tall && tick}
@@ -47,6 +49,8 @@ export function MenuRow({
       </>
     ),
   };
+  if (still) return <span {...face} aria-current={here || undefined} />;
+  const row = { ...face, onClick };
   if (href) {
     return (
       <a

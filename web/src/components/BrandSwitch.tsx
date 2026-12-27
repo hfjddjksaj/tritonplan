@@ -15,6 +15,37 @@ const PLACES = [
   { place: 'gallery', href: '/gallery', name: GALLERY_NAME, note: 'Syllabi and slides from past quarters', Icon: Pages },
 ] as const;
 
+/** In a button it is a span: that may hold no div. */
+function Brand({ as: As, sub }: { as: 'span' | 'div'; sub: string }) {
+  return (
+    <As className="brand">
+      <Trident className="brand__mark" size={22} />
+      <span>
+        {PRODUCT_NAME} <span className="brand__sub">· {sub}</span>
+      </span>
+    </As>
+  );
+}
+
+/** The planner's switch with its menu open, as a picture of where the gallery is found. */
+export function BrandSwitchPicture() {
+  return (
+    <div className="brandsw brandsw--picture" aria-hidden="true">
+      <span className="brandsw__btn">
+        <Brand as="span" sub="UCSD" />
+        <ChevronDown size={13} strokeWidth={2.2} />
+      </span>
+      <div className="menu menu--left">
+        {PLACES.map(({ place, name, note, Icon }) => (
+          <MenuRow key={place} still icon={<span className="brandsw__icon"><Icon size={17} /></span>} here={place === 'planner'} note={note}>
+            {name}
+          </MenuRow>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function BrandSwitch({
   at,
   gallery,
@@ -41,16 +72,7 @@ export function BrandSwitch({
   useEscapeKey(close, open);
 
   const sub = at === 'planner' ? 'UCSD' : GALLERY_NAME;
-  const Brand = gallery ? 'span' : 'div'; // a button may hold no div
-  const brand = (
-    <Brand className="brand">
-      <Trident className="brand__mark" size={22} />
-      <span>
-        {PRODUCT_NAME} <span className="brand__sub">· {sub}</span>
-      </span>
-    </Brand>
-  );
-  if (!gallery) return brand;
+  if (!gallery) return <Brand as="div" sub={sub} />;
 
   async function go(href: string) {
     if (leaving.current) return;
@@ -64,13 +86,14 @@ export function BrandSwitch({
     <div className="menu-wrap brandsw" ref={wrap}>
       <button
         type="button"
+        className="brandsw__btn"
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={`${PRODUCT_NAME} ${sub}: switch between Planner and ${GALLERY_NAME}`}
         ref={button}
         onClick={() => setOpen(!open)}
       >
-        {brand}
+        <Brand as="span" sub={sub} />
         <ChevronDown size={13} strokeWidth={2.2} />
       </button>
       {open && (
