@@ -65,7 +65,7 @@ export function PlannerBackdrop({ view, now }: { view: BackdropView; now: Date }
         readOnly={false}
         planSwitcher={
           <PlanSwitcher
-            plans={view.plans.map((p) => ({ id: p.id, name: p.name, count: p.plan.entries.length }))}
+            plans={view.plans}
             activeId={view.activeId}
             onSwitch={noop}
             onCreate={noop}

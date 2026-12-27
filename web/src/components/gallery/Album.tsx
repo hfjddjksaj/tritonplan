@@ -50,7 +50,8 @@ export function Album({ course, quarter, quarters, ready }: {
   const box = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const table = useMemo(() => schoolYears(quarters), [quarters]);
-  const several = quarters.length > 1;
+  // Even with a single quarter in it: without the arrow nobody would guess that the quarter can be pressed.
+  const some = quarters.length > 0;
   /** The focus to the heading. */
   const back = () => (button.current ?? box.current?.querySelector('h1'))?.focus({ preventScroll: true });
   const close = () => {
@@ -68,7 +69,7 @@ export function Album({ course, quarter, quarters, ready }: {
     if (!open) return;
     setOpen(false);
     back();
-  }, [course, quarter, several]);
+  }, [course, quarter, some]);
 
   const at = (code: string): GalleryRoute => ({ page: 'course', course, quarter: code });
   const words = (
@@ -79,7 +80,7 @@ export function Album({ course, quarter, quarters, ready }: {
           {' '}
           <span className="gal-when__quarter" style={{ color: `var(--season-${seasonOfQuarter(quarter)})` }}>
             {quarterLabel(quarter)}
-            {several && <ChevronDown size={20} strokeWidth={2.4} />}
+            {some && <ChevronDown size={20} strokeWidth={2.4} />}
           </span>
         </>
       )}
@@ -99,7 +100,7 @@ export function Album({ course, quarter, quarters, ready }: {
       }}
     >
       <PageHeading ready={ready} className="gal-title">
-        {quarter && several ? (
+        {quarter && some ? (
           <button
             ref={button}
             type="button"

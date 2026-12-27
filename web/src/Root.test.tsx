@@ -1284,7 +1284,7 @@ describe('Root: the gallery', () => {
     '<div class="brand"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
     'stroke-linecap="round" stroke-linejoin="round" class="brand__mark"><path d="M12 3v18"></path>' +
     '<path d="M5 4v3a7 7 0 0 0 14 0V4"></path><path d="M5 4l-1.5 2M19 4l1.5 2"></path><path d="M9 21h6"></path></svg>' +
-    '<span>TritonPlan <span class="brand__sub">UCSD</span></span></div>';
+    '<span>TritonPlan <span class="brand__sub">· UCSD</span></span></div>';
   const first = () => container.querySelector('.topbar')!.firstElementChild!;
   const requests = () => srv.calls.map((c) => `${c.method} ${c.url}`);
   const START = ['GET /api/me', 'GET /api/state', 'GET /api/calendar'];
@@ -1479,7 +1479,7 @@ describe("Root: the gallery's addresses", () => {
     expect(requests().sort()).toEqual([
       'GET /api/gallery/access', 'GET /api/gallery/courses', 'GET /api/gallery/courses/MATH-20D', 'GET /api/me', 'GET /api/prefs',
     ]);
-    expect(container.querySelector('.topbar .brand')!.textContent).toBe('TritonPlan Syllabus Gallery');
+    expect(container.querySelector('.topbar .brand')!.textContent).toBe('TritonPlan · Syllabus Gallery');
     expect(accountPlanner()).not.toBeNull();
     expect(boots).toHaveLength(0);
     expect(window.location.pathname).toBe('/gallery/MATH-20D');

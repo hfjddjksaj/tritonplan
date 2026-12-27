@@ -150,7 +150,10 @@ const text = () => container.textContent;
 const asked = (path: string) => srv.calls.filter((c) => c === `GET ${path}`).length;
 const el = <E extends HTMLElement>(selector: string) => document.body.querySelector<E>(selector);
 const named = (label: string) =>
-  [...document.body.querySelectorAll<HTMLElement>('button, a')].find((b) => (b.getAttribute('aria-label') ?? b.textContent?.trim()) === label);
+  [...document.body.querySelectorAll<HTMLElement>('button, a')].find(
+    // A tall menu row is found by its name, without the line under it.
+    (b) => (b.getAttribute('aria-label') ?? (b.querySelector('.menu__name') ?? b).textContent?.trim()) === label,
+  );
 async function click(label: string) {
   const target = named(label);
   if (!target) throw new Error(`no "${label}" in: ${document.body.textContent}`);
@@ -320,7 +323,7 @@ describe('the top bar', () => {
 
   it('leads to the planner and says where one is', async () => {
     await mountAs(null);
-    expect(el('.topbar .brandsw > button')!.textContent).toBe('TritonPlan Syllabus Gallery');
+    expect(el('.topbar .brandsw > button')!.textContent).toBe('TritonPlan · Syllabus Gallery');
     await click('TritonPlan Syllabus Gallery: switch between Planner and Syllabus Gallery');
     expect(named('Planner')!.getAttribute('href')).toBe('/');
     expect(named('Syllabus Gallery')!.getAttribute('aria-current')).toBe('page');

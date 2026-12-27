@@ -269,10 +269,17 @@ describe('the heading', () => {
     expect(album()).toBeNull();
   });
 
-  it('with a single quarter it is words only', async () => {
+  it('with a single quarter it has the arrow too, and opens the album with that one', async () => {
     await mount('/gallery/MATH-20D/FA26');
     expect(heading()!.textContent).toBe('MATH 20D Fall 2026');
-    expect(heading()!.querySelector('button, svg')).toBeNull();
+    expect(heading()!.querySelector('button svg')).not.toBeNull();
+    open();
+    expect([...album()!.querySelectorAll('a')].map((a) => [a.getAttribute('href'), a.getAttribute('aria-current')])).toEqual([
+      ['/gallery/MATH-20D/FA26', 'true'],
+    ]);
+    press('Escape');
+    expect(album()).toBeNull();
+    expect(document.activeElement).toBe(opener());
   });
 });
 
@@ -380,10 +387,11 @@ describe('the album', () => {
       expect(focused()).toBe('Spring 2026');
     });
 
-    it('with a single one: there is nothing to choose, it closes, and the heading has the focus', async () => {
+    it('with a single one: it stays open, and has that one', async () => {
       await now('SP26');
-      expect([album(), opener(), heading()!.textContent]).toEqual([null, null, 'MATH 18 Spring 2026']);
-      expect(document.activeElement).toBe(heading());
+      expect([...album()!.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['/gallery/MATH-18/SP26']);
+      expect(focused()).toBe('Spring 2026');
+      expect(opener()!.getAttribute('aria-expanded')).toBe('true');
     });
 
     it('without the one on screen: the newest is, it closes, and the heading has the focus', async () => {

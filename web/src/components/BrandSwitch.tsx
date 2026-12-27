@@ -11,8 +11,8 @@ import { Calendar, ChevronDown, Pages, Trident } from './icons';
 import { MenuRow } from './MenuRow';
 
 const PLACES = [
-  { place: 'planner', href: '/', name: 'Planner', Icon: Calendar },
-  { place: 'gallery', href: '/gallery', name: GALLERY_NAME, Icon: Pages },
+  { place: 'planner', href: '/', name: 'Planner', note: 'Your classes on a weekly calendar', Icon: Calendar },
+  { place: 'gallery', href: '/gallery', name: GALLERY_NAME, note: 'Syllabi and slides from past quarters', Icon: Pages },
 ] as const;
 
 export function BrandSwitch({
@@ -46,7 +46,7 @@ export function BrandSwitch({
     <Brand className="brand">
       <Trident className="brand__mark" size={22} />
       <span>
-        {PRODUCT_NAME} <span className="brand__sub">{sub}</span>
+        {PRODUCT_NAME} <span className="brand__sub">· {sub}</span>
       </span>
     </Brand>
   );
@@ -75,12 +75,13 @@ export function BrandSwitch({
       </button>
       {open && (
         <div className="menu menu--left" role="menu">
-          {PLACES.map(({ place, href, name, Icon }) => (
+          {PLACES.map(({ place, href, name, note, Icon }) => (
             <MenuRow
               key={place}
-              icon={<Icon size={15} />}
+              icon={<span className="brandsw__icon"><Icon size={17} /></span>}
               href={href}
               here={place === at}
+              note={note}
               onClick={(e) => {
                 close();
                 // A new tab or window is the browser's, and this page stays.

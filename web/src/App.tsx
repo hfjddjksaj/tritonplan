@@ -108,7 +108,7 @@ export default function App({
           planSwitcher={
             !ctl.guest && (
             <PlanSwitcher
-              plans={ctl.plans.map((p) => ({ id: p.id, name: p.name, count: p.plan.entries.length }))}
+              plans={ctl.plans}
               activeId={ctl.activePlanId}
               onSwitch={ctl.switchPlan}
               onCreate={ctl.createNewPlan}

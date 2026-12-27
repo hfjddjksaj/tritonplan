@@ -39,7 +39,8 @@ const render = (p: Partial<Parameters<typeof BrandSwitch>[0]> = {}) =>
 const button = () => container.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!;
 const menu = () => container.querySelector('[role="menu"]');
 const rows = () => [...container.querySelectorAll<HTMLAnchorElement>('[role="menuitem"]')];
-const row = (label: string) => rows().find((r) => r.textContent === label)!;
+const nameOf = (r: Element) => r.querySelector('.menu__name')!.textContent;
+const row = (label: string) => rows().find((r) => nameOf(r) === label)!;
 const open = () => act(() => button().click());
 /** Everything already due: promises, and the timers of 0 ms. */
 const soon = () => act(() => new Promise<void>((r) => { setTimeout(r, 5); }));
@@ -48,7 +49,7 @@ const press = (el: Element, init: MouseEventInit = {}) =>
   act(() => { el.dispatchEvent(new MouseEvent(init.button ? 'auxclick' : 'click', { bubbles: true, cancelable: true, ...init })); });
 
 describe('BrandSwitch with no gallery to go to', () => {
-  it.each([['planner', 'TritonPlan UCSD'], ['gallery', 'TritonPlan Syllabus Gallery']] as const)(
+  it.each([['planner', 'TritonPlan · UCSD'], ['gallery', 'TritonPlan · Syllabus Gallery']] as const)(
     'in the %s it is the name and nothing to press', (at, name) => {
       render({ at, gallery: false });
       expect(container.children).toHaveLength(1);
@@ -60,22 +61,26 @@ describe('BrandSwitch with no gallery to go to', () => {
 
 describe('BrandSwitch', () => {
   it.each([
-    ['planner', 'TritonPlan UCSD', 'Planner'],
-    ['gallery', 'TritonPlan Syllabus Gallery', 'Syllabus Gallery'],
-  ] as const)('in the %s: two links, and a tick at the one where you are', (at, name, here) => {
+    ['planner', 'UCSD', 'Planner'],
+    ['gallery', 'Syllabus Gallery', 'Syllabus Gallery'],
+  ] as const)('in the %s: two links, and a tick at the one where you are', (at, sub, here) => {
     render({ at });
-    expect(button().textContent).toBe(name);
+    expect(button().textContent).toBe(`TritonPlan · ${sub}`);
     // On a phone the name is not shown, so the button says it itself; and what it is for.
-    expect(button().getAttribute('aria-label')).toBe(`${name}: switch between Planner and Syllabus Gallery`);
+    expect(button().getAttribute('aria-label')).toBe(`TritonPlan ${sub}: switch between Planner and Syllabus Gallery`);
     expect(button().getAttribute('aria-expanded')).toBe('false');
     expect(menu()).toBeNull();
     open();
     expect(button().getAttribute('aria-expanded')).toBe('true');
-    expect(rows().map((r) => [r.tagName, r.textContent, r.getAttribute('href')])).toEqual([
+    expect(rows().map((r) => [r.tagName, nameOf(r), r.getAttribute('href')])).toEqual([
       ['A', 'Planner', '/'], ['A', 'Syllabus Gallery', '/gallery'],
     ]);
-    expect(rows().filter((r) => r.getAttribute('aria-current') === 'page').map((r) => r.textContent)).toEqual([here]);
-    expect(rows().filter((r) => r.querySelector('.menu__check svg')).map((r) => r.textContent)).toEqual([here]);
+    expect(rows().filter((r) => r.getAttribute('aria-current') === 'page').map(nameOf)).toEqual([here]);
+    expect(rows().filter((r) => r.querySelector('.menu__check svg')).map(nameOf)).toEqual([here]);
+    // Somebody who has never heard of the gallery reads here what it is.
+    expect(rows().map((r) => r.querySelector('.menu__note')!.textContent)).toEqual([
+      'Your classes on a weekly calendar', 'Syllabi and slides from past quarters',
+    ]);
     expect(rows().some((r) => r.target)).toBe(false); // the same tab, unless asked otherwise
     open();
     expect(menu()).toBeNull();
