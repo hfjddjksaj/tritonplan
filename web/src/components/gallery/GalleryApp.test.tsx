@@ -873,6 +873,18 @@ describe('the session', () => {
     act(() => { vi.advanceTimersByTime(600); });
     expect(el('.toast')).toBeNull();
   });
+
+  it('what it says is read out: by a box that was there before the words, and by that one alone', async () => {
+    await mountAs(null);
+    const heard = () => [...document.body.querySelectorAll('[role="status"]')].filter((box) => !box.closest('[aria-hidden="true"]'));
+    const box = el('.gal-said')!;
+    expect([heard().includes(box), box.textContent]).toEqual([true, '']);
+    act(() => session.say('Report closed.', true));
+    expect(heard().filter((b) => b.textContent!.includes('Report closed.'))).toEqual([box]);
+    const [line] = box.children;
+    act(() => session.say('Report closed.', true));
+    expect([box.textContent, box.children[0] === line]).toEqual(['Report closed.', false]); // the same words once more are new ones
+  });
 });
 
 describe('the scenery', () => {

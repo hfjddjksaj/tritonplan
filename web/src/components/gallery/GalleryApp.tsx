@@ -247,13 +247,17 @@ function Gallery({
                   </Suspense>
                 ) : list !== 'page' && <main className="gal-main"><Page route={route} phone={isMobile} /></main>}
               </div>
-              <Toast
-                key={toast.n}
-                text={toast.text}
-                ticked={toast.ticked}
-                ms={toast.text && toast.text.length > 40 ? toast.text.length * 65 : undefined}
-                onDone={() => setToast((t) => ({ ...t, text: null }))}
-              />
+              {/* Always there: what comes together with its words, as the toast does, is not read out. */}
+              <div className="sr-only gal-said" role="status">{toast.text && <p key={toast.n}>{toast.text}</p>}</div>
+              <div aria-hidden="true">
+                <Toast
+                  key={toast.n}
+                  text={toast.text}
+                  ticked={toast.ticked}
+                  ms={toast.text && toast.text.length > 40 ? toast.text.length * 65 : undefined}
+                  onDone={() => setToast((t) => ({ ...t, text: null }))}
+                />
+              </div>
             </div>
           </SceneryContext.Provider>
           {dialog()}
