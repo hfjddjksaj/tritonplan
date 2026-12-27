@@ -29,11 +29,12 @@ The old WebReg showed your week as a calendar — times, locations, professors, 
 - **Plans and terms** — keep several plans for a term, copy one to try a change, and switch between terms.
 - **Enrollment requirements** — the prerequisites TSS lists for a course, on its card once you have opened the course in TSS.
 - **Your appointment times** — the "My Appointment Times" windows (First Pass, Second Pass, …) captured from TSS show as a live capsule in the planner topbar, so you always know when you can enroll. Private to your account.
-- **Share to your calendar** — **Share** → pick a plan → Apple or Google Calendar. Your classes, rooms, finals and midterms show up there and stay in sync as you edit. The calendar link is private (anyone with it can see those plans); reset it any time under **Calendar subscription** in the Account menu.
+- **Put it in your calendar** — **Calendar** in the top bar → pick a plan → Apple or Google Calendar. Your classes, rooms, finals and midterms show up there and stay in sync as you edit. The calendar link is private (anyone with it can see those plans); reset it any time under **Calendar subscription** in the Account menu.
 - **Share with friends** — Account menu → **Share with friends** → pick a plan to get a link. Anyone with it can switch sections in a copy of that plan (no account needed) and everyone sees the change live; they can also save courses from it to their own plans. Your own plan never changes, and the copy is deleted after 7 days.
 - **Professor ratings** — RateMyProfessors ratings on every course card. Only instructor names go to our server; nothing about you goes to RMP.
 - **Accounts** — sign in with email + password or Google; your plans are stored on our server, not just in one browser.
-- **Syllabus Gallery**: syllabi and lecture slides from past quarters, shared by students. Browse by course, quarter and instructor; opening a file takes a UCSD account.
+- **Syllabus Gallery** — syllabi and lecture slides from past quarters, shared by students. Browse by course, quarter and instructor; opening a file takes a UCSD account.
+- **Seasonal skins** — a pixel-art scene behind your calendar that follows the seasons and holidays. Pick one, tune the glass of the course blocks or turn it off under **Appearance** in the Account menu.
 
 ## Screenshots
 
@@ -70,7 +71,7 @@ This passive design is the product's hard rule:
 2. Browse the **Schedule of Classes** in TSS as usual.
 3. Click **"+ TritonPlan"** on a section you want — you land on the planner with it placed.
 4. Arrange sections to avoid conflicts, and check the **Finals** view.
-5. **Share** it to Apple or Google Calendar, or send a link to friends from the Account menu.
+5. Put it in Apple or Google Calendar with **Calendar** in the top bar, or send a link to friends from the Account menu.
 
 <details>
 <summary>Manual install (load unpacked)</summary>
@@ -90,7 +91,7 @@ You sign in with email + password or Google. We store your email (and Google acc
 
 ## Developing
 
-Monorepo: `shared/` (data model + conflict logic), `server/` (API on tritonplan.cn), `web/` (React planner), `extension/` (MV3). Setup, commands, and architecture: [docs/development.md](./docs/development.md).
+Monorepo: `shared/` (data model + conflict logic), `server/` (API on tritonplan.cn and the gallery's file converter), `web/` (React planner and gallery), `extension/` (MV3). Setup, commands, and architecture: [docs/development.md](./docs/development.md).
 
 ## Security
 
@@ -107,3 +108,5 @@ TritonPlan is an **unofficial, student-made tool**, not affiliated with, authori
 ## License
 
 MIT — see [LICENSE](./LICENSE). Bundled third-party material keeps its own terms: map data from UC San Diego's public GIS services and © OpenStreetMap contributors (ODbL), the Inter font (SIL OFL 1.1), and [elevation tiles](./web/public/map/terrain/README.md).
+
+The small red crab in the seasonal skins is Clawd, the Claude Code mascot. It belongs to Anthropic and the MIT license does not cover it: if you reuse this code, leave out the drawings of it (`web/src/lib/skins/art/clawd.ts` and where the other files in that folder place it). Anthropic does not sponsor or endorse TritonPlan.

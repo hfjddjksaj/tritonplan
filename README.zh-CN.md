@@ -29,11 +29,12 @@
 - **多个方案和学期**——一个学期可以存几个方案，复制一份来试改动，也可以切换学期。
 - **选课要求**——在 TSS 里打开过的课，课程卡片上能看到 TSS 列出的先修要求。
 - **选课时间**——从 TSS "My Appointment Times" 被动捕获的 First Pass / Second Pass 等窗口常驻 planner 顶栏，随时知道自己什么时候能选课。完全私有：只在你自己的账号里。
-- **放进日历**——点 **Share** → 选一个方案 → Apple 或 Google 日历。课程、教室、期末考试和期中考试都会出现在日历里，改方案后日历跟着更新。日历链接是私密的（拿到链接的人能看到这些方案），可随时在账号菜单的 **Calendar subscription** 里重置。
+- **放进日历**——点顶栏的 **Calendar** → 选一个方案 → Apple 或 Google 日历。课程、教室、期末考试和期中考试都会出现在日历里，改方案后日历跟着更新。日历链接是私密的（拿到链接的人能看到这些方案），可随时在账号菜单的 **Calendar subscription** 里重置。
 - **分享给朋友**——账号菜单 → **Share with friends** → 选一个方案生成链接。拿到链接的人不用账号就能在这份方案的副本里切换 Section，所有人实时看到变化，还可以把里面的课存进自己的方案。你自己的方案不会被改动，副本 7 天后删除。
 - **教授评分**——每张课程卡片上都有 RateMyProfessors 评分。只有老师名字会发到我们的服务器，不会向 RMP 发送任何关于你的信息。
 - **账号**——用邮箱 + 密码或 Google 登录；方案存在我们的服务器上，不只是留在某一个浏览器里。
-- **Syllabus Gallery**：同学分享的往届 syllabus 和课件，按课程、学期、老师浏览；打开文件需要 UCSD 账号。
+- **Syllabus Gallery**——同学分享的往届 syllabus 和课件，按课程、学期、老师浏览；打开文件需要 UCSD 账号。
+- **季节皮肤**——日历背后有一幅像素风景，跟着季节和节日换。在账号菜单的 **Appearance** 里可以自己挑、调课程块的玻璃效果，也可以关掉。
 
 ## 截图
 
@@ -70,7 +71,7 @@ TritonPlan 需要的仅此而已。扩展在这些响应**到达你浏览器时�
 2. 照常在 TSS 里浏览 **Schedule of Classes**。
 3. 在想要的 Section 上点 **"+ TritonPlan"**——你会来到排课网站，那个 Section 已经摆好。
 4. 调整各门课的 Section 避开冲突，再看一眼 **Finals** 视图。
-5. 用 **Share** 把方案放进 Apple 或 Google 日历，或在账号菜单里把链接发给朋友。
+5. 用顶栏的 **Calendar** 把方案放进 Apple 或 Google 日历，或在账号菜单里把链接发给朋友。
 
 <details>
 <summary>手动安装（加载已解压的扩展）</summary>
@@ -90,7 +91,7 @@ TritonPlan 需要的仅此而已。扩展在这些响应**到达你浏览器时�
 
 ## 开发
 
-Monorepo 结构：`shared/`（数据模型与冲突逻辑）、`server/`（tritonplan.cn 的 API 服务器）、`web/`（React 排课网站）、`extension/`（MV3 扩展）。环境搭建、常用命令与架构说明见 [docs/development.md](./docs/development.md)。
+Monorepo 结构：`shared/`（数据模型与冲突逻辑）、`server/`（tritonplan.cn 的 API 服务器，以及 gallery 的文件转换程序）、`web/`（React 排课网站和 gallery）、`extension/`（MV3 扩展）。环境搭建、常用命令与架构说明见 [docs/development.md](./docs/development.md)。
 
 ## 安全
 
@@ -107,3 +108,5 @@ TritonPlan 是一款**非官方、学生自制的工具**，与 UC San Diego 无
 ## 许可证
 
 MIT——见 [LICENSE](./LICENSE)。仓库里的第三方内容沿用各自的许可：地图数据来自 UCSD 的公开 GIS 服务和 © OpenStreetMap contributors（ODbL），Inter 字体（SIL OFL 1.1），以及[高程瓦片](./web/public/map/terrain/README.md)。
+
+季节皮肤里的红色小螃蟹是 Clawd，Claude Code 的吉祥物。它属于 Anthropic，不在 MIT 许可范围内：如果你要使用这份代码，请去掉它的图（`web/src/lib/skins/art/clawd.ts`，以及同一文件夹里其他文件用到它的地方）。Anthropic 没有赞助或认可 TritonPlan。

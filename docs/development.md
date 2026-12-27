@@ -9,9 +9,14 @@ Documentation for people working on the codebase. User-facing docs live in the
 plan/
 ├── shared/         Shared TypeScript: the normalized data model + conflict/time logic
 │   └── src/types.ts     The contract between extension and website
-├── server/         The API server (Hono on Node 24, node:sqlite): accounts, plans
-├── web/            The planner website (React + Vite)
-│   └── src/             Calendar UI, planner state, calendar export, TSS deep links
+├── server/         The API server (Hono on Node 24, node:sqlite): accounts, plans, the calendar feed
+│   ├── src/gallery/     The syllabus gallery's API: uploads, review, the owner's actions
+│   ├── src/convert/     Its file converter, a process of its own
+│   └── deploy/          Provisioning, deploy and the runbook
+├── web/            The website (React + Vite)
+│   ├── src/             The planner: calendar UI, planner state, calendar export, TSS deep links
+│   ├── src/components/gallery/   The syllabus gallery's pages (logic in src/lib/gallery/)
+│   └── src/lib/skins/   The seasonal skins and their pixel art
 ├── extension/      The Chrome/Edge MV3 extension
 │   └── src/             Passive interceptor, TSS parser, background worker, popup
 └── docs/           TSS reverse-engineering notes + README screenshots

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Triton Planner website — a calendar-first course planner that visualizes UCSD TSS course data.",
+  "description": "TritonPlan's website: a calendar-first course planner for UCSD's TSS, and the syllabus gallery.",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build && node scripts/verify-build.mjs",
