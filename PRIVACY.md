@@ -20,7 +20,7 @@ When you create an account and use the planner, we store:
 - **Enrollment marks:** which courses you marked as booked, waitlisted, or enrolled.
 - **Appointment times:** your TSS enrollment appointment windows (First Pass, Second Pass, …).
 - **Shared plans:** when you choose **Share with friends**, we store a copy of that one plan (its name, term, courses and chosen sections) under a short link for 7 days (see "Calendar link and shared plans" below).
-- **Calendar link:** if you add a plan to Apple or Google Calendar (Share in the planner, or Calendar subscription in the Account menu), we store a secret code for your private calendar link and which plan you picked for the calendar in each term.
+- **Calendar link:** if you add a plan to Apple or Google Calendar (Calendar in the planner's top bar, or Calendar subscription in the Account menu), we store a secret code for your private calendar link and which plan you picked for the calendar in each term.
 - **Appearance settings:** the seasonal skin you picked (automatic, off, or a specific one) and how see-through you set the course blocks on your calendar. Once you close the announcement about skins, we also store that you have, so that it is not shown again. Your browser also keeps a copy, so that pages which open without your account (such as the sign-in page) look the same; signing out removes that copy.
 - **UCSD check:** if your account doesn't use a UCSD email address and you confirm with a UCSD Google account that you're at UCSD, we store that Google account's ID (`sub`), so that once is enough. We don't store its email address.
 - **Gallery uploads:** what we keep when you add a syllabus or slides is described in "The Syllabus Gallery" below.
