@@ -58,7 +58,7 @@ describe('a file row', () => {
   test('keeps when its state last changed, whatever else is written meanwhile', () => {
     const { db, add } = setup();
     const id = add({}, '2026-01-15');
-    const since = () => getFile(db, id)!.state_at.slice(0, 10);
+    const since = () => getFile(db, id)!.state_at!.slice(0, 10);
     setState(db, id, ['shown'], 'hidden', {}, at('2026-01-16'));
     expect(since()).toBe('2026-01-16');
     setPlacement(db, id, { course: 'CSE 12', quarter: 'FA25', kind: 'slides', instructors: ['Leo Porter'], title: 'Week 1' }, at('2026-01-17'));
