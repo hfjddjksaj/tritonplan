@@ -524,17 +524,17 @@ describe('something else is wrong', () => {
     expect(answers).toEqual([]);
   });
 
-  it('beside the form the focus goes to the heading of the list as well, and to that of the page where there is no list', async () => {
+  it('beside the form the focus goes to the heading of the list as well', async () => {
     show(SLIDES);
     await open('/gallery/upload');
     show();
     await click('Something else is wrong');
     await click("Don't add this file");
     expect([document.activeElement!.tagName, document.activeElement!.textContent]).toEqual(['H2', 'Your uploads']);
+    expect(window.location.pathname).toBe('/gallery/upload');
+  });
 
-    act(() => root.unmount());
-    root = createRoot(container);
-    resetAnswersForTests();
+  it('on a phone, where the form has no list beside it, the way is to the list, which shows what has become of the answer', async () => {
     onAPhone();
     show(SLIDES);
     await open('/gallery/upload');

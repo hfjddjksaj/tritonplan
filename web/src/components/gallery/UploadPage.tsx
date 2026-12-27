@@ -23,7 +23,7 @@ import { useDesk, useQuestions, useSession, type UploadForm } from './session';
 export function UploadPage({ at, phone }: { at: 'upload' | 'uploads'; phone: boolean }): JSX.Element {
   const { access, expired } = useSession();
   const { own, halfDone } = useDesk();
-  const { answer, question } = useQuestion(at, halfDone);
+  const { answer, question } = useQuestion(at, phone, halfDone);
   /** On a phone the list has a page of its own, and opening that is asking for it. */
   const alone = phone && at === 'uploads';
   useTitle(pageTitle(at === 'upload' ? { page: 'upload', course: null } : { page: 'uploads' }));
@@ -114,7 +114,7 @@ export function UploadPage({ at, phone }: { at: 'upload' | 'uploads'; phone: boo
  * The question about a file: from its row, or by itself for the newest, once in a visit of these pages. It does not come
  * over another dialog, nor while somebody is in the middle of something.
  */
-function useQuestion(at: string, halfDone: boolean) {
+function useQuestion(at: 'upload' | 'uploads', phone: boolean, halfDone: boolean) {
   const { access } = useSession();
   const { own } = useDesk();
   const rows = useSyncExternalStore(own.subscribe, own.rows);
@@ -146,8 +146,10 @@ function useQuestion(at: string, halfDone: boolean) {
     void own.refresh(true);
     if (!here.current || now.current?.upload !== upload) return; // left, or closed, while the answer was on its way
     flushSync(() => setAsked(null));
-    // The button the focus would go back to is about to go. A phone's form has no list beside it.
-    (document.getElementById(OWN_HEADING) ?? document.querySelector('h1'))!.focus({ preventScroll: true });
+    // A phone's form has no list beside it that would show what has become of it.
+    if (phone && at === 'upload') return go({ page: 'uploads' });
+    // The button the focus would go back to is about to go.
+    document.getElementById(OWN_HEADING)!.focus({ preventScroll: true });
   }
 
   return {
