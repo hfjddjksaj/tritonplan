@@ -38,7 +38,7 @@ it('withheld: every page has its place, and none is asked for until it is let go
   act(() => jump.current!(9));
   await wait();
   expect(container.querySelectorAll('.gal-paper')).toHaveLength(12);
-  expect(container.textContent).toBe('');
+  expect(container.querySelector('.gal-pages')!.textContent).toBe('');
   expect(asked).toEqual([]);
   act(() => root.render(<StrictMode><Pages file={FILE} jump={jump} /></StrictMode>));
   await wait();

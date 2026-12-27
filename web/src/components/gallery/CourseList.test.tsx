@@ -74,6 +74,9 @@ describe('subjects', () => {
 
   it('say their name and nothing else: how much there is, is nowhere', () => {
     show(FEW, 'CSE 12');
+    const thanks = container.querySelector('.rail__scroll > :last-child')!;
+    expect(thanks.textContent).toBe('thanks to AZ for the idea behind this gallery');
+    thanks.remove();
     expect(container.textContent).toBe('CHEMCHEM 6ACSECSE 8ACSE 12CSE 120MATHMATH 20CMATH 20D');
     const said = [...container.querySelectorAll('*')].flatMap((e) => [...e.attributes]).filter((a) => /^(aria-|title|data-)/.test(a.name));
     expect(said.map((a) => a.value).filter((v) => /\d/.test(v))).toEqual([]);

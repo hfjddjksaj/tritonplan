@@ -5,7 +5,7 @@ import type { FileView } from './file';
 export interface PageBox { top: number; height: number }
 
 /** Of a page whose size is not known: a sheet of paper, or a screen. */
-const USUAL = { syllabus: [17, 22], slides: [16, 9] } as const;
+export const USUAL = { syllabus: [17, 22], slides: [16, 9] } as const satisfies Record<string, [number, number]>;
 
 /** In whole pixels, so that 400 of them add up to what the browser makes of them. */
 export function layoutPages(file: Pick<FileView, 'kind' | 'pages' | 'sizes'>, width: number, gap: number): PageBox[] {

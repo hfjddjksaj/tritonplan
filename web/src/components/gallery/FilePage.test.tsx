@@ -122,7 +122,7 @@ beforeEach(() => {
     observe() { resized.push(this.report); }
     disconnect() { resized = resized.filter((r) => r !== this.report); }
   });
-  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) { return this.matches('.gal-pages') ? paper.width : 0; });
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) { return this.matches('.gal-pages') ? paper.width : this.matches('.gal-view') ? paper.width + 40 : 0; });
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) { return this.matches('.gal-view') ? paper.view : 0; });
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
     return { top: this.matches('.gal-pages') ? 24 - scroller()!.scrollTop : 0 } as DOMRect;
@@ -930,8 +930,106 @@ describe('a file that cannot be shown', () => {
   });
 });
 
+describe('how large the pages are', () => {
+  const pages = () => el('.gal-pages')!;
+  const zoom = () => el<HTMLButtonElement>('.gal-zoom .msel')!;
+  async function pick(label: string) {
+    await click(zoom());
+    await click([...document.body.querySelectorAll<HTMLElement>('.msel__list [role="option"]')].find((o) => o.textContent === label)!);
+  }
+  const wheel = async (deltaY: number, more: WheelEventInit = { ctrlKey: true }) => {
+    const e = new WheelEvent('wheel', { deltaY, clientX: 300, clientY: 400, bubbles: true, cancelable: true, ...more });
+    act(() => { scroller()!.dispatchEvent(e); });
+    await settle();
+    return e.defaultPrevented;
+  };
+  /** A window that has more room than a page needs at 100%. */
+  beforeEach(() => { paper = { width: 1500, view: 1000 }; });
+
+  it('by itself a slide is there whole, and a sheet of paper no smaller than at 100%', async () => {
+    srv.files[1]!.sizes = Array.from({ length: 34 }, (): [number, number] => [2000, 1500]);
+    await openFile(DECK);
+    expect([pages().style.width, sheets()[0]!.style.height, zoom().textContent]).toEqual(['1285px', '964px', '157%']);
+    await openAnother(SYLLABUS);
+    expect([pages().style.width, zoom().textContent]).toEqual(['820px', '100%']);
+  });
+
+  it('goes up and down by a level, and stays at the page one is at', async () => {
+    await openFile();
+    await scrollTo(topOf(4));
+    await click('Zoom in');
+    expect([zoom().textContent, sheets()[0]!.style.height, number().value]).toEqual(['125%', '1327px', '4']);
+    expect(scroller()!.scrollTop).toBe(topOf(4, 1327));
+    await click('Zoom out');
+    await click('Zoom out');
+    expect([zoom().textContent, number().value, scroller()!.scrollTop]).toEqual(['75%', '4', topOf(4, 796)]);
+    await pick('300%');
+    expect(named('Zoom in')).toHaveProperty('disabled', true);
+    await pick('Full width');
+    expect([zoom().textContent, pages().style.width, number().value]).toEqual(['183%', '1500px', '4']);
+  });
+
+  it('is kept in this browser, for slides and for syllabi apart', async () => {
+    await openFile();
+    await pick('150%');
+    await reload();
+    expect(zoom().textContent).toBe('150%');
+    await openAnother(DECK);
+    expect(zoom().textContent).toBe('183%'); // by itself
+    await pick('50%');
+    await openAnother(SYLLABUS);
+    expect(zoom().textContent).toBe('150%');
+    localStorage.setItem('triton-planner:gallery-zoom:v1', '{"syllabus":"huge"}');
+    await reload();
+    expect(zoom().textContent).toBe('100%');
+  });
+
+  it('Ctrl and the wheel change it by a level a notch, and the browser does not enlarge the window; the wheel alone scrolls', async () => {
+    await openFile();
+    expect(await wheel(-100)).toBe(true);
+    expect(zoom().textContent).toBe('125%');
+    expect(await wheel(-100, {})).toBe(false);
+    expect(zoom().textContent).toBe('125%');
+    for (let i = 0; i < 4; i++) await wheel(20); // a pinch comes in small steps
+    expect(zoom().textContent).toBe('100%');
+  });
+
+  it('another window has another size by itself, and the same one where one has been chosen', async () => {
+    await openFile(DECK);
+    expect(zoom().textContent).toBe('183%');
+    paper = { width: 700, view: 1000 };
+    act(() => resized.forEach((r) => r()));
+    expect([zoom().textContent, pages().style.width]).toEqual(['85%', '700px']);
+    await pick('200%');
+    paper = { width: 1500, view: 1000 };
+    act(() => resized.forEach((r) => r()));
+    expect([zoom().textContent, pages().style.width]).toEqual(['200%', '1640px']);
+  });
+
+  it('while pages fly by, the one that is there is said beside the scrollbar, and not when they go one by one', async () => {
+    await openFile(DECK);
+    const flying = () => el('.gal-count--flying')?.textContent ?? null;
+    const height = parseFloat(sheets()[0]!.style.height);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    await scrollTo(topOf(2, height));
+    await scrollTo(topOf(3, height));
+    expect(flying()).toBeNull();
+    for (const n of [8, 14, 20]) await scrollTo(topOf(n, height), false);
+    expect(flying()).toBe('20 of 34');
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(flying()).toBeNull();
+  });
+});
+
 describe('on a phone', () => {
   beforeEach(onAPhone);
+
+  it('they are as wide as the screen, with nothing to change that', async () => {
+    localStorage.setItem('triton-planner:gallery-zoom:v1', '{"slides":300}');
+    await openFile(DECK);
+    expect([el('.gal-zoom'), el('.gal-pages')!.style.width, sheets()[0]!.style.height]).toEqual([null, '', '219px']);
+  });
+
   const counter = () => el<HTMLButtonElement>('.gal-count')!;
 
   it('its bar takes the place of the top bar, with the way back to the course; there is no rail and no scenery', async () => {

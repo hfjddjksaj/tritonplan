@@ -4,7 +4,8 @@
  * scrolls is told by its `scroll-padding-top`, by which the browser's own Page Down goes as well.
  */
 import {
-  memo, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type Ref, type SyntheticEvent,
+  memo, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type Ref, type RefObject,
+  type SyntheticEvent,
 } from 'react';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { tooManyPages } from '../../lib/gallery/copy';
@@ -12,17 +13,31 @@ import type { FileView } from '../../lib/gallery/file';
 import { scrollerOf } from '../../lib/gallery/nav';
 import { layoutPages, pagesInView } from '../../lib/gallery/page-layout';
 import { AROUND, createPageLoader, type PageLoader, type Stopped } from '../../lib/gallery/page-loader';
+import { EDGE, nextLevel, pageWidth, percentOf, shapeOf, type Zoom } from '../../lib/gallery/zoom';
 import { Message } from '../Field';
 
 /** The view has to stay on the same pages for this long before they are asked for: those that fly by never are. */
 const REST_MS = 100;
+/** With Ctrl held, the wheel has to turn this far for the next level: a notch of a mouse, a short pinch on a trackpad. */
+const TURN = 50;
+/** Pages fly by when there are so many of them in so short a time. It is said which one is there, until this long after. */
+const FLYING = { pages: 3, ms: 300, after: 900 };
+
+/** The shortest that the scrollbar's thumb gets: gallery.css. */
+const THUMB = 56;
 
 const START = { first: 1, last: 1, current: 1 };
 const never = () => () => {};
 const refuse = (e: SyntheticEvent) => e.preventDefault();
 
-export const Pages = memo(function Pages({ file, withheld = false, onCurrent, onStopped, jump }: {
+export const Pages = memo(function Pages({ file, zoom = 'auto', withheld = false, onZoom, onPercent, onCurrent, onStopped, jump }: {
   file: FileView;
+  /** On a phone they are as wide as the screen, and the browser has its own way to enlarge them. */
+  zoom?: Zoom;
+  /** Another level has been asked for over the pages: Ctrl and the wheel, or a pinch on a trackpad. */
+  onZoom?: (zoom: Zoom) => void;
+  /** What `zoom` comes to. */
+  onPercent?: (percent: number) => void;
   /** No page is asked for. Grey shapes stand for those that do not come by themselves. */
   withheld?: boolean;
   /** The page one is at, from the moment that all of them have their places. */
@@ -35,8 +50,12 @@ export const Pages = memo(function Pages({ file, withheld = false, onCurrent, on
   const { id, pages } = file;
   const blurred = withheld && (file.reason === 'explicit' || file.state === 'checking');
   const col = useRef<HTMLDivElement>(null);
-  const gap = useIsMobile() ? 8 : 18;
-  const [width, setWidth] = useState(0);
+  const phone = useIsMobile();
+  const gap = phone ? 8 : 18;
+  /** What there is for them: on a phone their own width, which is the screen's, and otherwise the view's width and height. */
+  const [room, setRoom] = useState<{ width: number; height: number } | null>(null);
+  const shape = shapeOf(file);
+  const width = !room ? 0 : phone ? room.width : pageWidth(zoom, room, shape, gap);
   // Not by `file`: the same one is asked for again now and then, and is another object each time.
   const boxes = useMemo(() => (width ? layoutPages(file, width, gap) : []), [id, pages, width, gap]);
 
@@ -58,6 +77,10 @@ export const Pages = memo(function Pages({ file, withheld = false, onCurrent, on
   const spot = useRef<{ of: string; page: number; part: number } | null>(null);
   /** How far down it was scrolled from here. Until somebody scrolls on, one is where that was meant to lead. */
   const put = useRef<number | null>(null);
+  /** What lies in the middle of the view from left to right, as a part of the pages' width. */
+  const middle = useRef(0.5);
+  /** What lay under the pointer when it asked for another level, and is to stay there. */
+  const held = useRef<{ page: number; down: number; across: number; x: number; y: number } | null>(null);
 
   /** The box that scrolls, how far down the pages its view begins, and how high that is. */
   function measure() {
@@ -86,19 +109,27 @@ export const Pages = memo(function Pages({ file, withheld = false, onCurrent, on
     const into = top - box.top;
     return { of: id, page, part: into / (into < 0 ? height : box.height) };
   }
-  const looks = useRef(look);
-  looks.current = look;
-  /** The width that the pages on screen are laid out for. */
-  const laidOut = useRef(0);
-  laidOut.current = width;
-
+  /** The room there is now, or null where the pages are laid out for just that. */
+  function newRoom() {
+    const { box, height } = measure();
+    const now = phone ? { width: col.current!.clientWidth, height: 0 } : { width: box.clientWidth, height };
+    return now.width === room?.width && now.height === room.height ? null : now;
+  }
+  const looks = useRef({ look, newRoom });
+  looks.current = { look, newRoom };
   useLayoutEffect(() => {
     const el = col.current!;
     const box = scrollerOf(el);
-    // Between another width and its layout there is nothing to go by: the heights are still those of the last one.
-    const onScroll = () => { if (laidOut.current && el.clientWidth === laidOut.current) looks.current(); };
+    // Between another size and its layout there is nothing to go by: the heights are still those of the last one.
+    const onScroll = () => {
+      if (looks.current.newRoom()) return;
+      const [view, pages] = [box.getBoundingClientRect(), el.getBoundingClientRect()];
+      middle.current = (view.left + box.clientWidth / 2 - pages.left) / pages.width || 0.5;
+      looks.current.look();
+    };
     const onSize = () => {
-      if (el.clientWidth !== laidOut.current) setWidth(el.clientWidth);
+      const now = looks.current.newRoom();
+      if (now) setRoom(now);
       else onScroll();
     };
     onSize();
@@ -110,22 +141,59 @@ export const Pages = memo(function Pages({ file, withheld = false, onCurrent, on
       box.removeEventListener('scroll', onScroll);
       watcher?.disconnect();
     };
-  }, []);
+  }, [phone]);
+  useLayoutEffect(() => {
+    if (width) onPercent?.(percentOf(width));
+  }, [width, onPercent]);
 
   // At another width the pages have other heights: the one that one was at stays where it was. A file that has taken the
   // place of another begins where that one was; if one has gone on to it, its heading scrolls it to where it belongs.
   useLayoutEffect(() => {
     if (!boxes.length) return;
     const { current: was } = spot;
-    if (was?.of === id) {
+    const hold = held.current;
+    held.current = null;
+    if (hold) {
+      const { box } = measure();
+      const { top, left } = col.current!.getBoundingClientRect();
+      const page = boxes[hold.page - 1]!;
+      box.scrollTop += top + page.top + hold.down * page.height - hold.y;
+      box.scrollLeft += left + hold.across * width - hold.x;
+      put.current = null; // the page that one is at now may be another
+    } else if (was?.of === id) {
       const { box, top, height } = measure();
       const page = boxes[was.page - 1]!;
       const by = page.top + was.part * (was.part < 0 ? height : page.height) - top;
       if (Math.abs(by) >= 1) box.scrollTop += by;
       put.current = box.scrollTop;
+      box.scrollLeft = middle.current * width + EDGE - box.clientWidth / 2;
     }
     look();
-  }, [boxes]);
+  }, [boxes, room?.width, room?.height]);
+
+  // Not React's own `onWheel`, which cannot keep the browser from enlarging the whole window.
+  const turn = useRef((_: WheelEvent) => {});
+  const turned = useRef(0);
+  turn.current = (e) => {
+    if (!e.ctrlKey || !onZoom || phone || !boxes.length) return;
+    e.preventDefault();
+    turned.current += e.deltaMode ? e.deltaY * TURN : e.deltaY;
+    if (Math.abs(turned.current) < TURN) return;
+    const level = nextLevel(percentOf(width), turned.current < 0 ? 1 : -1);
+    turned.current = 0;
+    if (level === null) return;
+    const { top, left } = col.current!.getBoundingClientRect();
+    const page = pagesInView(boxes, e.clientY - top, gap + 1).first;
+    const { top: from, height } = boxes[page - 1]!;
+    held.current = { page, down: (e.clientY - top - from) / height, across: (e.clientX - left) / width, x: e.clientX, y: e.clientY };
+    onZoom(level);
+  };
+  useEffect(() => {
+    const box = scrollerOf(col.current!) as HTMLElement;
+    const onWheel = (e: WheelEvent) => turn.current(e);
+    box.addEventListener('wheel', onWheel, { passive: false });
+    return () => box.removeEventListener('wheel', onWheel);
+  }, []);
 
   /** The loader that has been told where one is. The first time it is told at once. */
   const told = useRef<PageLoader | null>(null);
@@ -133,7 +201,7 @@ export const Pages = memo(function Pages({ file, withheld = false, onCurrent, on
     if (!loader || !boxes.length) return;
     const timer = setTimeout(() => {
       told.current = loader;
-      const { first, last } = looks.current(); // the box may have been scrolled since, when a page is come back to
+      const { first, last } = looks.current.look(); // the box may have been scrolled since, when a page is come back to
       loader.want(first, last);
     }, told.current === loader ? REST_MS : 0);
     return () => clearTimeout(timer);
@@ -176,7 +244,8 @@ export const Pages = memo(function Pages({ file, withheld = false, onCurrent, on
           </div>
         </div>
       )}
-      <div ref={col} className="gal-pages" style={{ gap }} onContextMenu={refuse} onDragStart={refuse}>
+      {!phone && <Flying at={at.current} of={pages} file={id} col={col} />}
+      <div ref={col} className="gal-pages" style={phone || !width ? { gap } : { gap, width, marginInline: `max(${EDGE}px, (100% - ${width}px) / 2)` }} onContextMenu={refuse} onDragStart={refuse}>
         {boxes.map(({ height }, i) => {
           const near = i + 1 >= at.first - AROUND && i + 1 <= at.last + AROUND;
           return (
@@ -194,6 +263,30 @@ export const Pages = memo(function Pages({ file, withheld = false, onCurrent, on
     </>
   );
 });
+
+/** Beside the scrollbar, while pages fly by: the one that is there. On a phone, and for the keys, it is said elsewhere. */
+function Flying({ at, of, file, col }: { at: number; of: number; file: string; col: RefObject<HTMLElement | null> }) {
+  const [place, setPlace] = useState<{ top: number; right: number } | null>(null);
+  /** Where one was a moment ago. */
+  const from = useRef({ file, page: at, when: 0 });
+  useLayoutEffect(() => {
+    const now = performance.now();
+    const { current: was } = from;
+    const same = was.file === file;
+    const fast = same && now - was.when < FLYING.ms && Math.abs(at - was.page) >= FLYING.pages;
+    if (!same || fast || now - was.when >= FLYING.ms) from.current = { file, page: at, when: now };
+    if (!same) return setPlace(null);
+    if (!fast && !place) return;
+    const box = scrollerOf(col.current!);
+    const view = box.getBoundingClientRect();
+    const bar = Math.max(THUMB, box.clientHeight ** 2 / box.scrollHeight);
+    const down = box.scrollTop / (box.scrollHeight - box.clientHeight || 1);
+    setPlace({ top: view.top + down * (box.clientHeight - bar) + bar / 2, right: window.innerWidth - view.left - box.clientWidth + 10 });
+    const timer = setTimeout(() => setPlace(null), FLYING.after);
+    return () => clearTimeout(timer);
+  }, [at, file]);
+  return place && <div className="gal-count gal-count--flying" style={place} aria-hidden="true">{at} of {of}</div>;
+}
 
 /** The place of a page. `loader`: null while it is far from the view. */
 const Sheet = memo(function Sheet({ n, name, height, loader, blurred }: {
