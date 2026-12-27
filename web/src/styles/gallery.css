@@ -1064,6 +1064,11 @@
   color: var(--text-muted);
   animation: gal-late 0.2s 0.8s ease backwards;
 }
+/* The same in the place of all pages. */
+.gal-wait {
+  margin: 24px auto;
+  text-align: center;
+}
 /* What a page that is not shown has in its place: shapes, and none of it. */
 .gal-paper > .gal-blur {
   position: static;

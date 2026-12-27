@@ -49,16 +49,21 @@ function NoButtons({ opened: { file }, slot, pillSlot, of, onAllow }: OwnerFileP
   return slot && createPortal(said, slot); // a phone's bar has no room for it
 }
 type OwnerPart = (props: OwnerFileProps) => JSX.Element | null;
+/** After this long it counts as missing, until it comes after all. */
+const OWNER_PART_MS = 10_000;
 /** Once it has come. It is kept rather than `lazy`, which paints once without it, and then what it says pushes the pages down. */
 let ownerPart: OwnerPart | null = null;
-let coming: Promise<void> | null = null;
+let coming: Promise<void>[] | null = null;
 /** The owner's part of the page, for them alone, asked for at once and not only with the file. null: on its way. */
 function useOwnerPart(owner: boolean): OwnerPart | null {
   const [, come] = useState<OwnerPart | null>(null);
   useEffect(() => {
-    if (!owner || ownerPart) return;
-    coming ??= import('./review/OwnerFile').then((part) => { ownerPart = part.default; }, () => { ownerPart = NoButtons; });
-    void coming.then(() => come(() => ownerPart));
+    if (!owner) return;
+    coming ??= [
+      import('./review/OwnerFile').then((part) => { ownerPart = part.default; }, () => { ownerPart = NoButtons; }),
+      new Promise((late) => setTimeout(late, OWNER_PART_MS)).then(() => { ownerPart ??= NoButtons; }),
+    ];
+    for (const news of coming) void news.then(() => come(() => ownerPart));
   }, [owner]);
   return owner ? ownerPart : null;
 }
@@ -98,6 +103,8 @@ export function FilePage({ id, phone, from, onPlace, onReport }: {
     if (course && (gone || replaced)) forget(`/courses/${courseSlug(course)}`);
   }, [course, gone, replaced]);
 
+  /** The pages wait for the owner's part: it says something over them, which would push them down. */
+  const waiting = owner && !OwnerFile;
   const quarter = place?.quarter;
   const none = gone || failed !== null;
   const lost = gone && !course;
@@ -154,7 +161,7 @@ export function FilePage({ id, phone, from, onPlace, onReport }: {
           </Card>
         </main>
       ) : (
-        <main key="file" className="gal-view" aria-busy={!file}>
+        <main key="file" className="gal-view" aria-busy={!file || waiting}>
           <FileBar>
             {phone && (
               <GalleryLink
@@ -190,8 +197,8 @@ export function FilePage({ id, phone, from, onPlace, onReport }: {
             )}
           </FileBar>
           {owner && <div ref={setSlot} className="gal-slot" />}
-          {/* The owner's part says something over them, which would push them down if they were there first. */}
-          {file && (!owner || OwnerFile) && <Pages file={file} withheld={withheld} onCurrent={onCurrent} onStopped={onStopped} jump={jump} />}
+          {file && waiting && <p className="gal-card gal-paper__late gal-wait">Loading…</p>}
+          {file && !waiting && <Pages file={file} withheld={withheld} onCurrent={onCurrent} onStopped={onStopped} jump={jump} />}
           {phone && here && (
             <button
               type="button"
