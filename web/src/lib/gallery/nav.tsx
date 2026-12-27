@@ -182,8 +182,10 @@ let arriving: { from: Element | null; top: number; met?: boolean } | null = null
 /** What had the focus when the last heading went. */
 let had: Element | null = null;
 
-/** What a page scrolls in: the box around its heading, or any other part of it, that scrolls. */
+/** What a page scrolls in: the box around its heading, or any other part of it, that scrolls, or the one under its bar. */
 export function scrollerOf(el: HTMLElement): Element {
+  const under = el.closest('[data-over]')?.nextElementSibling;
+  if (under) return under;
   for (let box = el.parentElement; box; box = box.parentElement) {
     if (/auto|scroll/.test(getComputedStyle(box).overflowY)) return box;
   }

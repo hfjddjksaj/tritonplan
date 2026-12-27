@@ -19,10 +19,21 @@ let status: number;
 let container: HTMLDivElement;
 let root: Root;
 let scrolled: Element[];
+/** How high the list may be. */
+let room: number;
+let resized: (() => void)[];
 
 beforeEach(() => {
   scrolled = [];
   Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this); };
+  room = 0;
+  resized = [];
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => room);
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(private report: () => void) {}
+    observe() { resized.push(this.report); }
+    disconnect() { resized = resized.filter((r) => r !== this.report); }
+  });
   status = 200;
   listing = { course: 'MATH 20D', quarters: quarters('WI27', 'FA26', 'SP26') };
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(status === 200 ? listing : { error: 'x' }), { status })));
@@ -35,7 +46,9 @@ afterEach(() => {
   container.remove();
   resetAnswersForTests();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
+const resize = (to: number) => act(() => { room = to; resized.forEach((r) => r()); });
 async function show(id: string, quarter: string | null, course: string | null = 'MATH 20D') {
   act(() => root.render(<StrictMode><FileRail course={course} id={id} quarter={quarter} /></StrictMode>));
   for (let i = 0; i < 8; i++) await act(() => new Promise<void>((r) => { setImmediate(r); }));
@@ -68,14 +81,29 @@ it('before the course is known there is only the way to all of them', async () =
 });
 
 describe('the quarters', () => {
-  it('up to three are all open', async () => {
+  it('are all open with everything in them where that fits, however many there are', async () => {
+    listing.quarters = quarters('WI27', 'FA26', 'SP26', 'WI26');
+    room = 2600;
     await show('FA26-s', 'FA26');
-    expect(folds()).toEqual(['2027 Winter true', '2026 Fall true', '2026 Spring true']);
+    expect(folds()).toEqual(['2027 Winter true', '2026 Fall true', '2026 Spring true', '2026 Winter true']);
+    expect([rows().length, more()]).toEqual([4 * 15, []]);
     fold('2027 Winter');
+    expect(folds()).toEqual(['2027 Winter false', '2026 Fall true', '2026 Spring true', '2026 Winter true']);
+  });
+
+  it('a higher window opens more, a lower one folds nothing up, and what was closed by hand stays closed', async () => {
+    room = 700;
+    await show('FA26-s', 'FA26');
+    expect(folds()).toEqual(['2027 Winter false', '2026 Fall true', '2026 Spring false']);
+    fold('2027 Winter');
+    fold('2027 Winter');
+    resize(2600);
+    expect(folds()).toEqual(['2027 Winter false', '2026 Fall true', '2026 Spring true']);
+    resize(300);
     expect(folds()).toEqual(['2027 Winter false', '2026 Fall true', '2026 Spring true']);
   });
 
-  it("of four or more only this file's is", async () => {
+  it("where nothing fits only this file's is", async () => {
     listing.quarters = quarters('WI27', 'FA26', 'SP26', 'WI26');
     await show('SP26-s', 'SP26');
     expect(folds()).toEqual(['2027 Winter false', '2026 Fall false', '2026 Spring true', '2026 Winter false']);
@@ -95,6 +123,7 @@ describe('the quarters', () => {
   });
 
   it('that of a file that is not listed is not there, and the others are', async () => {
+    room = 2600;
     await show('held', 'S126');
     expect(folds()).toEqual(['2027 Winter true', '2026 Fall true', '2026 Spring true']);
     expect(current()).toEqual([]);
@@ -105,7 +134,14 @@ describe('the slides of one instructor', () => {
   const lectures = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => `Lecture ${from + i} | 30 pages`);
   beforeEach(() => { listing.quarters = quarters('WI27'); });
 
-  it('are five, and all of them when asked for: the focus goes on to the sixth', async () => {
+  it('are all there where they fit', async () => {
+    room = 800;
+    await show('WI27-s', 'WI27');
+    expect(rows()).toEqual(['Syllabus | 5 pages', ...lectures(1, 14)]);
+    expect(more()).toEqual([]);
+  });
+
+  it('are five where they do not, and all of them when asked for: the focus goes on to the sixth', async () => {
     await show('WI27-s', 'WI27');
     expect(rows()).toEqual(['Syllabus | 5 pages', ...lectures(1, 5)]);
     expect(more().map((b) => b.textContent)).toEqual(['Show all 14 slide decks']);

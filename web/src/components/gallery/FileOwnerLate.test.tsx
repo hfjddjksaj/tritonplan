@@ -48,7 +48,7 @@ afterEach(() => {
 
 const pagesAsked = () => srv.calls.filter((c) => c.includes('/pages/')).length;
 const state = () => ({
-  busy: container.querySelector('.gal-view')!.getAttribute('aria-busy'),
+  busy: container.querySelector('main')!.getAttribute('aria-busy'),
   loading: container.querySelector('.gal-wait')?.textContent ?? null,
   sheets: container.querySelectorAll('.gal-paper').length > 0,
   missing: [...container.querySelectorAll('.gal-bar [role="alert"]')].map((e) => e.textContent),

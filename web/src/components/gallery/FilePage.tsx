@@ -7,10 +7,11 @@ import { failedText, FILE_GONE, fileFrom, fileName, fileTitle } from '../../lib/
 import { useFile } from '../../lib/gallery/file';
 import { placeOf, type CourseListing, type Place } from '../../lib/gallery/listing';
 import { GalleryLink, go, PageHeading, useTitle } from '../../lib/gallery/nav';
+import { useZoom } from '../../lib/gallery/zoom';
 import { nav } from '../../lib/nav';
 import { Dialog } from '../Dialog';
 import { Field, Message } from '../Field';
-import { FileBar } from './FileBar';
+import { FileFrame } from './FileFrame';
 import { FileRail } from './FileRail';
 import { Card } from './Home';
 import { ChevronLeft, Flag } from './icons';
@@ -18,6 +19,7 @@ import { Pages } from './Pages';
 import type { Reported } from './ReportDialog';
 import { useSceneryOf } from './Scene';
 import { useSession } from './session';
+import { ZoomControl } from './ZoomControl';
 
 export interface OwnerFileProps {
   id: string;
@@ -122,6 +124,8 @@ export function FilePage({ id, phone, from, onPlace, onReport }: {
   const here = file && at?.of === file.id ? { page: at.page, of: file.pages } : null;
   const jump = useRef<(n: number) => void>(null);
   const goTo = (n: number) => jump.current?.(n);
+  const [zoom, setZoom] = useZoom(file?.kind);
+  const [percent, setPercent] = useState(0);
   /** The file one is asked the page of. */
   const [asking, setAsking] = useState<string | null>(null);
   if (asking && (asking !== standing || !access)) setAsking(null); // the check comes in its place, not over it
@@ -161,44 +165,65 @@ export function FilePage({ id, phone, from, onPlace, onReport }: {
           </Card>
         </main>
       ) : (
-        <main key="file" className="gal-view" aria-busy={!file || waiting}>
-          <FileBar>
-            {phone && (
-              <GalleryLink
-                to={place ? { page: 'course', course: place.course, quarter: place.quarter } : near ? { page: 'course', course: near, quarter: null } : { page: 'home' }}
-                className="btn btn--ghost gal-bar__back"
-                aria-label={near ? 'Back to the course' : 'All courses'}
-              >
-                <ChevronLeft size={20} />
-              </GalleryLink>
-            )}
-            {place && (
-              <>
-                <div className="gal-bar__what">
-                  <PageHeading atOnce ready={here !== null} className="gal-bar__title">{fileName(place)}</PageHeading>
-                  <p className="gal-bar__meta">{owner && phone && <span ref={setPillSlot} />}{fileFrom(place)}</p>
-                </div>
-                {!phone && here && <PageNumber key={standing} {...here} onGo={goTo} />}
-                <div className="gal-bar__acts">
-                  {OwnerFile && file ? (
-                    <OwnerFile
-                      id={id}
-                      opened={opened}
-                      slot={slot}
-                      pillSlot={phone ? pillSlot : undefined}
-                      jump={jump}
-                      of={pagesOf}
-                      onAllow={setAllowed}
-                      onEnded={(line) => setEnded({ id, line })}
-                    />
-                  ) : report}
-                </div>
-              </>
-            )}
-          </FileBar>
+        <FileFrame
+          key="file"
+          busy={!file || waiting}
+          bar={(
+            <>
+              {phone && (
+                <GalleryLink
+                  to={place ? { page: 'course', course: place.course, quarter: place.quarter } : near ? { page: 'course', course: near, quarter: null } : { page: 'home' }}
+                  className="btn btn--ghost gal-bar__back"
+                  aria-label={near ? 'Back to the course' : 'All courses'}
+                >
+                  <ChevronLeft size={20} />
+                </GalleryLink>
+              )}
+              {place && (
+                <>
+                  <div className="gal-bar__what">
+                    <PageHeading atOnce ready={here !== null} className="gal-bar__title">{fileName(place)}</PageHeading>
+                    <p className="gal-bar__meta">{owner && phone && <span ref={setPillSlot} />}{fileFrom(place)}</p>
+                  </div>
+                  {!phone && here && (
+                    <div className="gal-bar__view">
+                      <ZoomControl zoom={zoom} percent={percent} onZoom={setZoom} />
+                      <PageNumber key={standing} {...here} onGo={goTo} />
+                    </div>
+                  )}
+                  <div className="gal-bar__acts">
+                    {OwnerFile && file ? (
+                      <OwnerFile
+                        id={id}
+                        opened={opened}
+                        slot={slot}
+                        pillSlot={phone ? pillSlot : undefined}
+                        jump={jump}
+                        of={pagesOf}
+                        onAllow={setAllowed}
+                        onEnded={(line) => setEnded({ id, line })}
+                      />
+                    ) : report}
+                  </div>
+                </>
+              )}
+            </>
+          )}
+        >
           {owner && <div ref={setSlot} className="gal-slot" />}
           {file && waiting && <p className="gal-card gal-paper__late gal-wait">Loading…</p>}
-          {file && !waiting && <Pages file={file} withheld={withheld} onCurrent={onCurrent} onStopped={onStopped} jump={jump} />}
+          {file && !waiting && (
+            <Pages
+              file={file}
+              zoom={zoom}
+              withheld={withheld}
+              onZoom={setZoom}
+              onPercent={setPercent}
+              onCurrent={onCurrent}
+              onStopped={onStopped}
+              jump={jump}
+            />
+          )}
           {phone && here && (
             <button
               type="button"
@@ -209,7 +234,7 @@ export function FilePage({ id, phone, from, onPlace, onReport }: {
               {here.page} of {here.of}
             </button>
           )}
-        </main>
+        </FileFrame>
       )}
       {asking && here && <GoToPage of={here.of} onGo={goTo} onClose={() => setAsking(null)} />}
     </>

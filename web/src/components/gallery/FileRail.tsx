@@ -6,14 +6,10 @@ import { useAnswer } from '../../lib/gallery/answers';
 import { fileName } from '../../lib/gallery/copy';
 import type { CourseListing, InstructorFiles, ListedFile } from '../../lib/gallery/listing';
 import { GalleryLink } from '../../lib/gallery/nav';
+import { DECKS, instructorKey, railPlan } from '../../lib/gallery/rail-plan';
 import { Fold } from './Fold';
 import { AllCourses, Away } from './Home';
 import { Page, Slide } from './icons';
-
-/** Up to so many quarters are all open. Of more, only the one of the open file is. */
-const OPEN_ALL_UP_TO = 3;
-/** So many slide decks of one instructor are listed before one asks for the others. */
-const DECKS = 5;
 
 interface Open {
   /** The open file. */
@@ -34,30 +30,48 @@ export const FileRail = memo(function FileRail({ course, ...file }: { course: st
   );
 });
 
-const instructorKey = (quarter: string, { name }: InstructorFiles) => `${quarter} ${name}`;
-
 function Outline({ course, id, quarter }: { course: string } & Open) {
   // Not `useListing`: that takes a listing without the quarter off the screen, and the owner may read a file of one that has
   // nothing in the gallery yet.
   const { value, failed, again } = useAnswer<CourseListing>(`/courses/${courseSlug(course)}`);
   const quarters = value?.quarters ?? [];
-  /** Quarters that have been opened (true) or closed. */
+  /** Quarters that have been opened (true) or closed. Those that are not in it are closed. */
   const [folds, setFolds] = useState<Record<string, boolean>>({});
   /** The instructors all of whose decks are listed. */
   const [whole, setWhole] = useState<string[]>([]);
+
+  const box = useRef<HTMLDivElement>(null);
+  const listed = value !== null;
+  /** How high the list may be before it scrolls, and the most that it was laid out for. */
+  const [room, setRoom] = useState(0);
+  const [planned, setPlanned] = useState(0);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const measure = () => setRoom(el.clientHeight - parseFloat(getComputedStyle(el).paddingBottom || '0'));
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const watcher = new ResizeObserver(measure);
+    watcher.observe(el);
+    return () => watcher.disconnect();
+  }, [listed]);
+  // In more room more opens. Nothing folds up by itself, and what somebody has closed stays closed.
+  if (value && room > planned) {
+    setPlanned(room);
+    const plan = railPlan(quarters, { id, quarter }, room);
+    setFolds((now) => ({ ...Object.fromEntries(plan.open.map((q) => [q, true])), ...now }));
+    setWhole((now) => [...now, ...plan.whole]);
+  }
 
   // Where the open file is, is open: from now on, or it would all fold up when the next one is opened from there.
   const [opened, setOpened] = useState<string | null>(null);
   if (value && quarter && opened !== id) {
     setOpened(id);
-    setFolds({ ...folds, [quarter]: true });
+    setFolds((now) => ({ ...now, [quarter]: true }));
     const people = quarters.find((q) => q.quarter === quarter)?.instructors ?? [];
     const further = people.filter((p) => p.slides.findIndex((f) => f.id === id) >= DECKS);
-    setWhole([...whole, ...further.map((p) => instructorKey(quarter, p))]);
+    setWhole((now) => [...now, ...further.map((p) => instructorKey(quarter, p))]);
   }
-
-  const box = useRef<HTMLDivElement>(null);
-  const listed = value !== null;
   useEffect(() => {
     box.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
   }, [id, listed]);
@@ -66,7 +80,7 @@ function Outline({ course, id, quarter }: { course: string } & Open) {
   return (
     <div ref={box} className="rail__scroll">
       {quarters.map(({ quarter: code, instructors }) => {
-        const open = folds[code] ?? quarters.length <= OPEN_ALL_UP_TO;
+        const open = folds[code] ?? false;
         return (
           <Fold key={code} name={quarterLabel(code)} open={open} onToggle={() => setFolds({ ...folds, [code]: !open })}>
             <div>
