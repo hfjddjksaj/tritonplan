@@ -512,8 +512,8 @@
   z-index: 1;
   top: 14px;
   right: 14px;
-  width: 44px;
-  height: 44px;
+  width: 33px;
+  height: 33px;
   background: var(--line);
   color: var(--ink);
 }
@@ -521,8 +521,8 @@
   background: var(--line-strong);
 }
 .newsdlg .mappop__close svg {
-  width: 26px;
-  height: 26px;
+  width: 20px;
+  height: 20px;
 }
 .news__page {
   display: flex;
@@ -582,9 +582,8 @@
   display: flex;
   flex: none;
   align-items: center;
-  justify-content: center;
-  gap: 20px;
-  padding: 10px;
+  justify-content: space-between;
+  padding: 10px 6px;
   font-size: 16px;
   color: var(--ink-2);
   border-top: 1px solid var(--line);
@@ -592,7 +591,7 @@
 .news__turn {
   display: grid;
   place-items: center;
-  width: 72px;
+  width: 52px;
   height: 44px;
   color: var(--ink);
   background: none;
@@ -613,10 +612,14 @@
     width: min(440px, calc(100vw - 32px));
   }
   .newsdlg .mappop__close {
-    top: 8px;
-    right: 8px;
-    width: 42px;
-    height: 42px;
+    top: 10px;
+    right: 10px;
+  }
+  /* A finger may land a little beside it. */
+  .newsdlg .mappop__close::after {
+    position: absolute;
+    inset: -6px;
+    content: '';
   }
   .news__page {
     flex-direction: column;
