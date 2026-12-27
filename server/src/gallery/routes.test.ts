@@ -69,7 +69,7 @@ describe('browsing', () => {
     expect(JSON.parse(texts[0]!)).toEqual({ courses: [{ course: 'MATH 20D', syllabi: 1, slides: 0, quarters: ['WI26'] }] });
     expect(JSON.parse(texts[1]!)).toEqual({
       course: 'MATH 20D',
-      quarters: [{ quarter: 'WI26', instructors: [{ name: 'Jane Doe', syllabi: [{ id, title: 'Outline', pages: 2, addedOn: '2026-01-15' }], slides: [] }] }],
+      quarters: [{ quarter: 'WI26', instructors: [{ name: 'Jane Doe', syllabi: [{ id, title: 'Outline', pages: 2 }], slides: [] }] }],
     });
     for (const text of texts) {
       expect(text).not.toContain(uploader.id);
@@ -156,12 +156,52 @@ describe('opening a file', () => {
     expect((await get(`/files/${id}/pages/1`, gmail)).status).toBe(200);
   });
 
-  test('describes a file, with its state and reason for the owner only', async () => {
+  test('describes a file, with its state, its reason and its day for the owner only', async () => {
     const { add, get, owner, ucsd } = setup();
     const id = add();
-    const file = { id, course: 'MATH 20D', quarter: 'WI26', kind: 'syllabus', title: 'Outline', instructors: ['Jane Doe'], pages: 2, sizes: [], addedOn: '2026-01-15' };
+    const file = { id, course: 'MATH 20D', quarter: 'WI26', kind: 'syllabus', title: 'Outline', instructors: ['Jane Doe'], pages: 2, sizes: [] };
     expect(await answer(await get(`/files/${id}`, ucsd))).toEqual([200, file]);
-    expect(await answer(await get(`/files/${id}`, owner))).toEqual([200, { ...file, state: 'shown', reason: 'looks odd' }]);
+    expect(await answer(await get(`/files/${id}`, owner))).toEqual([200, { ...file, state: 'shown', reason: 'looks odd', addedOn: '2026-01-15' }]);
+  });
+
+  test('has the number of the listing, in every answer', async () => {
+    const { add, get, owner, ucsd } = setup();
+    const ids = [add(), add(), add()].sort();
+    const [{ instructors }] = ((await (await get('/courses/math-020d')).json()) as { quarters: [{ instructors: { syllabi: unknown[] }[] }] }).quarters;
+    expect(instructors[0]!.syllabi).toMatchObject(ids.map((id, i) => ({ id, number: i + 1 })));
+    for (const who of [ucsd, owner]) {
+      for (const [i, id] of ids.entries()) expect(await (await get(`/files/${id}`, who)).json()).toMatchObject({ id, number: i + 1 });
+    }
+    const held = add('held');
+    expect(await (await get(`/files/${held}`, owner)).json()).not.toHaveProperty('number');
+  });
+
+  test('which of the files came first is in no answer: with other days they are all the same', async () => {
+    const { deps, add, get, ucsd, uploader } = setup();
+    const ids = Array.from({ length: 6 }, () => add());
+    ids.slice(3).forEach((id) => deps.db.prepare("UPDATE gallery_files SET kind = 'slides' WHERE id = ?").run(id));
+    ids.forEach((id, i) => {
+      deps.db.prepare('UPDATE gallery_instructors SET name = ?, key = ? WHERE file_id = ?').run(`Ann ${'EBDACF'[i]}`, `ann ${'ebdacf'[i]}`, id);
+      insertFile(deps.db, { course: 'CSE 12', quarter: 'WI26', kind: 'syllabus', instructors: ['Jane Doe'], title: null, ext: 'pdf', bytes: 1, uploaderId: uploader.id }, now);
+    });
+    deps.db.exec("UPDATE gallery_files SET state = 'shown', pages = 1 WHERE course = 'CSE 12'");
+    const paths = [
+      '/courses', '/courses/math-020d', '/courses/cse-12', '/suggest?course=math-20d', '/suggest/instructors?q=ann',
+      ...ids.map((id) => `/files/${id}`),
+    ];
+    const answers = async () => Promise.all(paths.map(async (path) => (await get(path, ucsd)).text()));
+    const days = (order: 'ASC' | 'DESC') => {
+      const rows = deps.db.prepare(`SELECT id FROM gallery_files ORDER BY rowid ${order}`).all() as { id: string }[];
+      rows.forEach(({ id }, i) => {
+        const day = new Date(now.getTime() - i * 86_400_000).toISOString();
+        deps.db.prepare('UPDATE gallery_files SET created_at = ?1, updated_at = ?1, state_at = ?1, shown_at = ?1 WHERE id = ?2').run(day, id);
+      });
+    };
+    days('ASC');
+    const before = await answers();
+    expect(before[1]!.match(/Ann/g)).toHaveLength(6);
+    days('DESC');
+    expect(await answers()).toEqual(before);
   });
 
   test('says how large each page is, as stored', async () => {

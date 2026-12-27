@@ -120,6 +120,9 @@ describe('a file row', () => {
   });
 });
 
+/** Of files of one kind that came one after the other: as many as make it unlikely that their random ids are in that order. */
+const DAYS = ['2026-01-11', '2026-01-12', '2026-01-13', '2026-01-14', '2026-01-15', '2026-01-16'];
+
 describe('listings', () => {
   test('only shown files are listed or counted', () => {
     const { db, add } = setup();
@@ -159,26 +162,51 @@ describe('listings', () => {
     expect(listCourses(db)[0]).toMatchObject({ syllabi: 1 });
   });
 
-  test('one person is one group, under the name used most recently', () => {
+  test('one person is one group, in the spelling that was there first: a new file changes no name', () => {
     const { db, add } = setup();
-    add({ instructors: ['Jane Q. Doe'] }, '2026-01-20');
-    add({ instructors: ['jane doe'] }, '2026-01-10');
+    add({ instructors: ['jane doe'] }, '2026-01-20');
+    add({ instructors: ['Jane Q. Doe'] }, '2026-01-10');
     add({ instructors: ['Jane Doe'], quarter: 'FA25' }, '2026-01-12');
     const names = listCourse(db, 'MATH 20D').quarters.map((q) => q.instructors.map((i) => [i.name, i.syllabi.length]));
     expect(names).toEqual([[['Jane Q. Doe', 2]], [['Jane Q. Doe', 1]]]);
   });
 
-  test('syllabi newest first, slides in natural title order, and nothing but the four keys per file', () => {
+  test('slides in natural title order, those of one title by their ids; a file has an id, a title and its pages', () => {
     const { db, add } = setup();
-    const older = add({}, '2026-01-10');
-    const newer = add({}, '2026-01-20');
     for (const title of ['Lecture 10', 'Lecture 2', 'lecture 1']) add({ kind: 'slides', title });
+    const same = DAYS.map((day) => add({ kind: 'slides', title: 'Lecture 3' }, day));
+    const syllabus = add();
     const [instructor] = listCourse(db, 'MATH 20D').quarters[0]!.instructors;
-    expect(instructor!.syllabi.map((f) => f.id)).toEqual([newer, older]);
-    expect(instructor!.slides.map((f) => f.title)).toEqual(['lecture 1', 'Lecture 2', 'Lecture 10']);
-    expect(instructor!.syllabi[0]).toEqual({ id: newer, title: null, pages: 3, addedOn: '2026-01-20' });
-    for (const item of [...instructor!.syllabi, ...instructor!.slides]) {
-      expect(Object.keys(item)).toEqual(['id', 'title', 'pages', 'addedOn']);
+    expect(instructor!.slides.map((f) => f.title)).toEqual(['lecture 1', 'Lecture 2', ...same.map(() => 'Lecture 3'), 'Lecture 10']);
+    expect(instructor!.slides.slice(2, -1).map((f) => f.id)).toEqual([...same].sort());
+    expect(instructor!.syllabi).toEqual([{ id: syllabus, title: null, pages: 3 }]);
+    for (const item of instructor!.slides) expect(Object.keys(item)).toEqual(['id', 'title', 'pages']);
+  });
+
+  test('several syllabi of one instructor in a quarter have numbers, by their ids and not by their age', () => {
+    const { db, add } = setup();
+    const several = DAYS.map((day) => add({}, day));
+    add({}, '2026-01-10', 'held');
+    add({ quarter: 'FA25' });
+    add({ instructors: ['Leo Porter'] });
+    const shelves = listCourse(db, 'MATH 20D').quarters.flatMap((q) => q.instructors.map((i) => i.syllabi.map((f) => [f.id, f.number])));
+    expect(shelves[0]).toEqual([...several].sort().map((id, i) => [id, i + 1]));
+    expect(shelves.slice(1).flat().map(([, number]) => number)).toEqual([undefined, undefined]);
+  });
+
+  test('one of two instructors has one number, and nobody has the same number twice', () => {
+    const { db, add } = setup();
+    for (const day of DAYS) {
+      add({ instructors: ['Amy Adams'] }, day);
+      add({ instructors: ['Amy Adams', 'Zed Young'] }, day);
+      add({ instructors: ['Zed Young'] }, day);
+    }
+    const shelves = listCourse(db, 'MATH 20D').quarters[0]!.instructors.map((i) => i.syllabi);
+    const numbers = new Map(shelves.flat().map((f) => [f.id, f.number]));
+    for (const shelf of shelves) {
+      expect(shelf).toHaveLength(12);
+      expect(shelf.map((f) => f.number)).toEqual(shelf.map((f) => numbers.get(f.id)));
+      expect(shelf.every((f, i) => f.number! > (shelf[i - 1]?.number ?? 0))).toBe(true);
     }
   });
 });

@@ -33,12 +33,16 @@ export interface FileRow {
   instructors: { key: string; name: string }[];
 }
 
-/** What a listing says about one file: nothing about who sent it or what the original was. */
+/**
+ * What a listing says about one file: nothing about who sent it, what the original was, or when it came. By a day, or an
+ * order that goes by age, whoever has just sent a copy could tell that the document had been there before.
+ */
 export interface ListedFile {
   id: string;
   title: string | null;
   pages: number;
-  addedOn: string;
+  /** See `syllabusNumbers`. */
+  number?: number;
 }
 
 export interface CourseListing {
@@ -48,6 +52,7 @@ export interface CourseListing {
 
 // Titles and course numbers count: 'Lecture 2' before 'Lecture 10'.
 const natural = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
+export const byName = natural.compare;
 const newestQuarterFirst = (a: string, b: string) => quarterOrder(b) - quarterOrder(a);
 
 function writeInstructors(db: Db, id: string, names: string[]): void {
@@ -190,20 +195,46 @@ export function listCourses(db: Db): { course: string; syllabi: number; slides: 
     c.quarters.add(row.quarter);
   }
   return [...courses]
-    .sort(([a], [b]) => natural.compare(a, b))
+    .sort(([a], [b]) => byName(a, b))
     .map(([course, c]) => ({ course, syllabi: c.syllabi, slides: c.slides, quarters: [...c.quarters].sort(newestQuarterFirst) }));
 }
 
-export function listCourse(db: Db, course: string): CourseListing {
-  // Newest first, so the first name met for a key is the one used most recently and syllabi need no sort.
+/**
+ * The syllabi of a course that need a number to be told apart, because one of their instructors has several in that
+ * quarter: "Syllabus 1", "Syllabus 2". They go by the random ids: counted by age, they would tell the sender of a copy
+ * that the document had been there before. A file has one number, also with two instructors, and nobody has two of the same.
+ */
+export function syllabusNumbers(db: Db, course: string): Map<string, number> {
   const rows = db
     .prepare(
-      `SELECT f.id, f.quarter, f.kind, f.title, f.pages, f.created_at, i.key, i.name
-       FROM gallery_files f JOIN gallery_instructors i ON i.file_id = f.id
-       WHERE f.course = ? AND f.state = 'shown' ORDER BY f.created_at DESC, f.id`,
+      `SELECT f.id, f.quarter || ' ' || i.key AS shelf FROM gallery_files f JOIN gallery_instructors i ON i.file_id = f.id
+       WHERE f.course = ? AND f.kind = 'syllabus' AND f.state = 'shown' ORDER BY f.id`,
     )
-    .all(course) as { id: string; quarter: string; kind: GalleryKind; title: string | null; pages: number; created_at: string; key: string; name: string }[];
+    .all(course) as { id: string; shelf: string }[];
+  const shelvesOf = new Map<string, string[]>();
+  for (const { id, shelf } of rows) shelvesOf.set(id, [...(shelvesOf.get(id) ?? []), shelf]);
+  const shelves = new Map<string, { last: number; files: number }>();
+  const numbers = new Map<string, number>();
+  for (const [id, its] of shelvesOf) {
+    const number = 1 + Math.max(...its.map((shelf) => shelves.get(shelf)?.last ?? 0));
+    numbers.set(id, number);
+    for (const shelf of its) shelves.set(shelf, { last: number, files: (shelves.get(shelf)?.files ?? 0) + 1 });
+  }
+  return new Map([...numbers].filter(([id]) => shelvesOf.get(id)!.some((shelf) => shelves.get(shelf)!.files > 1)));
+}
+
+export function listCourse(db: Db, course: string): CourseListing {
+  // The oldest first, for the names alone: each keeps the spelling that was there first, so a new file changes none.
+  const rows = db
+    .prepare(
+      `SELECT f.id, f.quarter, f.kind, f.title, f.pages, i.key, i.name
+       FROM gallery_files f JOIN gallery_instructors i ON i.file_id = f.id
+       WHERE f.course = ? AND f.state = 'shown' ORDER BY f.created_at, f.rowid`,
+    )
+    .all(course) as { id: string; quarter: string; kind: GalleryKind; title: string | null; pages: number; key: string; name: string }[];
   const names = new Map<string, string>();
+  const numbers = syllabusNumbers(db, course);
+  const byId = (a: ListedFile, b: ListedFile) => (a.id < b.id ? -1 : 1);
   const quarters = new Map<string, Map<string, { syllabi: ListedFile[]; slides: ListedFile[] }>>();
   for (const row of rows) {
     if (!names.has(row.key)) names.set(row.key, row.name);
@@ -211,7 +242,9 @@ export function listCourse(db: Db, course: string): CourseListing {
     quarters.set(row.quarter, instructors);
     const shelf = instructors.get(row.key) ?? { syllabi: [], slides: [] };
     instructors.set(row.key, shelf);
-    shelf[row.kind === 'syllabus' ? 'syllabi' : 'slides'].push({ id: row.id, title: row.title, pages: row.pages, addedOn: row.created_at.slice(0, 10) });
+    shelf[row.kind === 'syllabus' ? 'syllabi' : 'slides'].push({
+      id: row.id, title: row.title, pages: row.pages, ...(numbers.has(row.id) && { number: numbers.get(row.id) }),
+    });
   }
   return {
     course,
@@ -220,10 +253,10 @@ export function listCourse(db: Db, course: string): CourseListing {
       instructors: [...quarters.get(quarter)!]
         .map(([key, shelf]) => ({
           name: names.get(key)!,
-          syllabi: shelf.syllabi,
-          slides: shelf.slides.sort((a, b) => natural.compare(a.title ?? '', b.title ?? '')),
+          syllabi: shelf.syllabi.sort(byId),
+          slides: shelf.slides.sort((a, b) => byName(a.title ?? '', b.title ?? '') || byId(a, b)),
         }))
-        .sort((a, b) => natural.compare(a.name, b.name)),
+        .sort((a, b) => byName(a.name, b.name)),
     })),
   };
 }

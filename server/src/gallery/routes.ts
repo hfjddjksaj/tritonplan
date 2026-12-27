@@ -9,7 +9,7 @@ import { hasUcsdAccess, isOwner } from './access';
 import { galleryFiles, isFileId } from './files';
 import { countWaiting } from './owner-mail';
 import { ownerRoutes, reportRoutes } from './owner-routes';
-import { getFile, listCourse, listCourses, standingFile, type FileRow } from './store';
+import { getFile, listCourse, listCourses, standingFile, syllabusNumbers, type FileRow } from './store';
 import { suggestRoutes } from './suggest';
 import { countQuestions, uploadRoutes } from './upload-routes';
 
@@ -81,8 +81,9 @@ export function galleryRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
       instructors: file.instructors.map((i) => i.name),
       pages,
       sizes: file.sizes ? (JSON.parse(file.sizes) as [number, number][]) : [],
-      addedOn: file.created_at.slice(0, 10),
-      ...(isOwner(db, userId, config) && { state, reason }),
+      number: syllabusNumbers(db, course).get(id),
+      // When it came is not for others, see `ListedFile`.
+      ...(isOwner(db, userId, config) && { state, reason, addedOn: file.created_at.slice(0, 10) }),
     });
   });
 

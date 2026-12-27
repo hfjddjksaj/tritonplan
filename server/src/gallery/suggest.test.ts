@@ -52,8 +52,16 @@ describe('suggestions for a course', () => {
     const other = s.signIn('other@ucsd.edu');
     s.pool(s.course('MATH 20D', 'Their Professor'), other.id);
     expect(await s.forCourse('math-020d')).toEqual({
-      course: 'MATH 20D', known: true, instructors: ['Leo Porter', 'Old Hand', 'Jane Doe', 'My Professor'],
+      course: 'MATH 20D', known: true, instructors: ['Leo Porter', 'Jane Doe', 'Old Hand', 'My Professor'],
     });
+  });
+
+  test('a name keeps the spelling that was there first', async () => {
+    const s = setup();
+    s.shown(['Jane Q. Doe'], 'FA25');
+    s.shown(['jane doe'], 'WI26');
+    expect(await s.forCourse('MATH 20D')).toMatchObject({ instructors: ['Jane Q. Doe'] });
+    expect(await s.names('jane')).toEqual(['Jane Q. Doe']);
   });
 
   test('gives at most ten', async () => {

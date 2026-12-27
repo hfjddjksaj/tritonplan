@@ -8,6 +8,7 @@ import type { Db } from '../db/db';
 import { requireUser, type AppEnv } from '../http/guard';
 import type { RateLimiter } from '../http/rate-limit';
 import { knownCourses } from './known-courses';
+import { byName } from './store';
 
 const MAX_SUGGESTIONS = 10;
 const MAX_QUERY = 60;
@@ -93,21 +94,28 @@ function people(names: string[], fits: (person: Person) => boolean = () => true)
   return [...found].map(([key, name]) => ({ key, name }));
 }
 
+// Neither an order nor a spelling here may go with the newest file, or it would tell its sender whether it is a new one or a
+// copy of what was there. So names are read from the oldest file on, and then sorted by themselves.
+
 /** Those on the course's shown files, the latest quarter first, then those the caller's own pool names for it. */
 function teaching(db: Db, userId: string, course: string): string[] {
   const shown = db
     .prepare(
-      `SELECT f.quarter, i.name FROM gallery_files f JOIN gallery_instructors i ON i.file_id = f.id
-       WHERE f.course = ? AND f.state = 'shown' ORDER BY f.created_at DESC, f.id, i.pos`,
+      `SELECT f.quarter, i.key, i.name FROM gallery_files f JOIN gallery_instructors i ON i.file_id = f.id
+       WHERE f.course = ? AND f.state = 'shown' ORDER BY f.created_at, f.rowid`,
     )
-    .all(course) as { quarter: string; name: string }[];
-  shown.sort((a, b) => quarterOrder(b.quarter) - quarterOrder(a.quarter));
-  return people([...shown.map((row) => row.name), ...poolNames(db, userId, course)])
+    .all(course) as { quarter: string; key: string; name: string }[];
+  const names = new Map<string, string>();
+  for (const { key, name } of shown) if (!names.has(key)) names.set(key, name);
+  const sorted = shown
+    .map(({ quarter, key }) => ({ quarter, name: names.get(key)! }))
+    .sort((a, b) => quarterOrder(b.quarter) - quarterOrder(a.quarter) || byName(a.name, b.name));
+  return people([...sorted.map((row) => row.name), ...poolNames(db, userId, course)])
     .slice(0, MAX_SUGGESTIONS)
     .map((person) => person.name);
 }
 
-/** Names whose first name, last name or full name starts with `query`. Those on shown files first, then the most rated. */
+/** Names whose first name, last name or full name starts with `query`. Those on shown files first, then the most rated, then by name. */
 function namesStarting(db: Db, userId: string, query: string): string[] {
   if (query.length > MAX_QUERY) return [];
   const want = instructorKey(query);
@@ -121,7 +129,7 @@ function namesStarting(db: Db, userId: string, query: string): string[] {
   const shown = db
     .prepare(
       `SELECT i.name FROM gallery_instructors i JOIN gallery_files f ON f.id = i.file_id
-       WHERE f.state = 'shown' AND instr(' ' || i.key, ' ' || ?) > 0 ORDER BY f.created_at DESC, f.id`,
+       WHERE f.state = 'shown' AND instr(' ' || i.key, ' ' || ?) > 0 ORDER BY f.created_at, f.rowid`,
     )
     .all(word) as { name: string }[];
   const teachers = db
@@ -148,7 +156,7 @@ function namesStarting(db: Db, userId: string, query: string): string[] {
   // In a name in one piece, the last name can begin with any word.
   const fits = ({ name, key }: Person) => ratings.has(key) || starts(name) || key.includes(` ${want}`);
   return people([...shown.map((row) => row.name), ...poolNames(db, userId), ...listed], fits)
-    .sort((a, b) => rank(b)[0] - rank(a)[0] || rank(b)[1] - rank(a)[1])
+    .sort((a, b) => rank(b)[0] - rank(a)[0] || rank(b)[1] - rank(a)[1] || byName(a.name, b.name))
     .slice(0, MAX_SUGGESTIONS)
     .map((person) => person.name);
 }
