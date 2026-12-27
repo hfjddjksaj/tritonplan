@@ -4580,13 +4580,10 @@ button.termsw__cell--placeholder {
 /* As a picture, where the gallery is announced: a corner of the page under its top bar, and a ring at what to press. */
 .brandsw--picture {
   position: relative;
-  height: 172px;
   margin: 0;
   padding: 8px 8px 0;
   overflow: hidden;
   background: linear-gradient(var(--surface) 50px, var(--line) 50px, var(--line) 51px, var(--canvas) 51px);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-md);
   pointer-events: none;
 }
 .brandsw.brandsw--picture .brandsw__btn,

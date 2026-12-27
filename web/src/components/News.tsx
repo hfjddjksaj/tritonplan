@@ -5,21 +5,19 @@ import { GALLERY_NAME, PRODUCT_NAME } from '../lib/brand';
 import type { NewsId } from '../lib/news';
 import { BrandSwitchPicture } from './BrandSwitch';
 import { Dialog } from './Dialog';
-import { ChevronLeft, ChevronRight, Pages, Palette, Trident } from './icons';
+import { ArrowLeft, ArrowRight, Pages, Palette, Trident } from './icons';
 import { SkinPreview } from './skins/SkinPreview';
 import { useSkin } from './skins/SkinProvider';
 
 const TITLES: Record<NewsId, string> = { skins: 'Skins are here', gallery: `The ${GALLERY_NAME} is open` };
 
-export function News({ pages, first, initial, onClose, onOpenAppearance, onOpenGallery }: {
+export function News({ pages, first, initial, onClose }: {
   pages: readonly NewsId[];
   /** The page it opens at. */
   first: NewsId;
   /** The letter on the student's account button, so that the text can point at it. */
   initial: string;
   onClose: () => void;
-  onOpenAppearance: () => void;
-  onOpenGallery: () => void;
 }) {
   const [at, setAt] = useState(() => pages.indexOf(first));
   const skin = useSkin()?.skin ?? null;
@@ -37,7 +35,7 @@ export function News({ pages, first, initial, onClose, onOpenAppearance, onOpenG
   }, [last]);
 
   const id = pages[at]!;
-  const page: Record<NewsId, { meta: string; picture: ReactNode; how: ReactNode; open: [label: string, go: () => void] }> = {
+  const page: Record<NewsId, { meta: string; picture: ReactNode; how: ReactNode }> = {
     skins: {
       meta: 'Your calendar now has a light backdrop that changes with the seasons and holidays.',
       picture: skin && <SkinPreview desktop={!isMobile} />,
@@ -45,34 +43,29 @@ export function News({ pages, first, initial, onClose, onOpenAppearance, onOpenG
         <>
           To pick another skin or turn it off, click your account{' '}
           <span className="acctbtn__initial" aria-hidden="true">{initial}</span> at the top right, then{' '}
-          <Palette size={13} /> <strong>Appearance</strong>.
+          <Palette size={15} /> <strong>Appearance</strong>.
         </>
       ),
-      open: ['Open Appearance', onOpenAppearance],
     },
     gallery: {
       meta: 'Syllabi and lecture slides from past quarters, shared by students. See how a course is graded before you pick it.',
       picture: <BrandSwitchPicture />,
       how: (
         <>
-          To open it, click <Trident className="brand__mark" size={14} /> {!isMobile && <strong>{PRODUCT_NAME} </strong>}at the top left, then{' '}
-          <Pages size={13} /> <strong>{GALLERY_NAME}</strong>.
+          To open it, click <Trident className="brand__mark" size={16} /> {!isMobile && <strong>{PRODUCT_NAME} </strong>}at the top left, then{' '}
+          <Pages size={15} /> <strong>{GALLERY_NAME}</strong>.
         </>
       ),
-      open: ['Open the gallery', onOpenGallery],
     },
   };
-  const { meta, picture, how, open: [label, go] } = page[id];
-  // One thing to do first: on to what is still unread, and at the end what the last page is about.
-  const gold = at < last ? 'next' : last > 0 ? 'open' : 'close';
-  const btn = (which: string) => `btn btn--sm${gold === which ? ' btn--primary' : ''}`;
+  const { meta, picture, how } = page[id];
   /** Not `disabled` at the end of the pages: the focus would be lost with it. */
   const arrow = (by: -1 | 1, icon: ReactNode) => {
     const to = pages[at + by];
     return (
       <button
         type="button"
-        className={`${btn(by > 0 ? 'next' : '')} news__turn`}
+        className="news__turn"
         aria-label={`${by > 0 ? 'Next' : 'Previous'}${to ? `: ${TITLES[to]}` : ''}`}
         aria-disabled={to ? undefined : true}
         onClick={() => turn(by)}
@@ -82,26 +75,25 @@ export function News({ pages, first, initial, onClose, onOpenAppearance, onOpenG
     );
   };
   return (
-    <Dialog label={TITLES[id]} className="skindlg" onClose={onClose} eyebrow="New" title={TITLES[id]} meta={meta}>
-      {picture}
-      <p className="news__how">{how}</p>
-      <div className="mappop__actions news__foot">
-        {last > 0 && (
-          <div className="news__pages">
-            {arrow(-1, <ChevronLeft size={16} strokeWidth={2.4} />)}
-            <span className="mono" aria-live="polite" aria-label={`Page ${at + 1} of ${pages.length}`}>
-              {at + 1} / {pages.length}
-            </span>
-            {arrow(1, <ChevronRight size={16} strokeWidth={2.4} />)}
-          </div>
-        )}
-        <button type="button" className={btn('close')} onClick={onClose}>
-          Got it
-        </button>
-        <button type="button" className={btn('open')} onClick={go}>
-          {label}
-        </button>
+    <Dialog label={TITLES[id]} className="newsdlg" onClose={onClose}>
+      <div className="news__page">
+        {picture && <div className="news__picture">{picture}</div>}
+        <div className="news__text">
+          <div className="eyebrow">New</div>
+          <div className="mappop__name">{TITLES[id]}</div>
+          <p className="mappop__meta">{meta}</p>
+          <p className="news__how">{how}</p>
+        </div>
       </div>
+      {last > 0 && (
+        <div className="news__pages">
+          {arrow(-1, <ArrowLeft size={26} />)}
+          <span className="mono" aria-live="polite" aria-label={`Page ${at + 1} of ${pages.length}`}>
+            {at + 1} / {pages.length}
+          </span>
+          {arrow(1, <ArrowRight size={26} />)}
+        </div>
+      )}
     </Dialog>
   );
 }

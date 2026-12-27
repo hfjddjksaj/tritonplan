@@ -20,7 +20,6 @@ import { TooltipLayer } from './components/Tooltip';
 import { AppearanceDialog } from './components/skins/AppearanceDialog';
 import { SkinProvider } from './components/skins/SkinProvider';
 import { saveBeforeLeaving } from './lib/leave';
-import { nav } from './lib/nav';
 import { newsDue } from './lib/news';
 import { displayTermLabel, termKey } from './lib/terms';
 import { TermOpenBanner } from './components/TermOpenBanner';
@@ -168,14 +167,6 @@ export default function App({
             {...news}
             initial={accountInitial(boot.me)}
             onClose={closeNews}
-            onOpenAppearance={() => {
-              closeNews();
-              openAppearance();
-            }}
-            onOpenGallery={() => {
-              closeNews();
-              void saveBeforeLeaving(flushAll).then(() => nav.assign('/gallery'));
-            }}
           />
         )}
 

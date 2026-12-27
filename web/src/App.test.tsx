@@ -366,8 +366,7 @@ describe('App → what is new', () => {
   });
 
   const dialogs = () => [...document.body.querySelectorAll<HTMLElement>('[role="dialog"]')].map((d) => d.getAttribute('aria-label'));
-  const press = (label: string) =>
-    act(async () => [...document.body.querySelectorAll('button')].find((b) => b.textContent?.trim() === label)!.click());
+  const press = (label: string) => act(async () => button(label)!.click());
   let mounts = 0;
   const mount = (boot: CloudBoot, gallery = false) =>
     act(async () => root.render(<App key={++mounts} boot={boot} gallery={gallery} />)); // never the App before it
@@ -383,10 +382,10 @@ describe('App → what is new', () => {
     const boot = makeTestBoot();
     await mount(boot);
     expect(dialogs()).toEqual(['Skins are here']);
-    expect(button('Next')).toBeUndefined(); // without a gallery it is the only page
+    expect([...document.body.querySelectorAll('[role="dialog"] button')]).toHaveLength(1); // the ×: without a gallery it is the only page
     expect(how())
       .toBe('To pick another skin or turn it off, click your account S at the top right, then  Appearance.');
-    await press('Got it');
+    await press('Close');
     expect(dialogs()).toEqual([]);
     await boot.prefs.flush();
     expect(boot.sentPrefs).toEqual([{ news: 'skins' }]);
@@ -408,7 +407,6 @@ describe('App → what is new', () => {
     act(() => button(`Next: ${GALLERY}`)!.click());
     expect(dialogs()).toEqual([GALLERY]);
     expect(how()).toBe('To open it, click  TritonPlan at the top left, then  Syllabus Gallery.');
-    expect(button('Open Appearance')).toBeUndefined();
     expect(button('Next')!.getAttribute('aria-disabled')).toBe('true');
     key({ key: 'ArrowRight' });
     expect(dialogs()).toEqual([GALLERY]);
@@ -423,7 +421,7 @@ describe('App → what is new', () => {
   it('closed on either page it does not come back, on this device or another', async () => {
     const boot = makeTestBoot();
     await mount(boot, true);
-    await press('Got it');
+    await press('Close');
     expect(dialogs()).toEqual([]);
     expect(boot.prefs.get()).toEqual({ news: 'gallery' });
     leave(boot);
@@ -444,33 +442,10 @@ describe('App → what is new', () => {
     leave(boot);
   });
 
-  it('Open the gallery saves that it was seen, and goes there', async () => {
-    const assign = vi.spyOn(nav, 'assign').mockImplementation(() => {});
-    const boot = makeTestBoot({ prefs: { news: 'skins' } });
-    await mount(boot, true);
-    await press('Open the gallery');
-    expect(dialogs()).toEqual([]);
-    expect(boot.sentPrefs).toEqual([{ news: 'gallery' }]);
-    expect(assign.mock.calls).toEqual([['/gallery']]);
-    assign.mockRestore();
-    leave(boot);
-  });
-
-  it('Open Appearance closes it and opens the settings', async () => {
-    const boot = makeTestBoot();
-    await mount(boot);
-    await press('Open Appearance');
-    expect(dialogs()).toEqual(['Appearance']);
-    expect(boot.prefs.get()).toEqual({ news: 'skins' });
-    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
-    expect(dialogs()).toEqual([]);
-    leave(boot);
-  });
-
   it('stays closed when that could not be saved, and does not call it a lost setting', async () => {
     const boot = { ...makeTestBoot(), prefs: createPrefsStore({ initial: null, send: async () => false }) };
     await mount(boot);
-    await press('Got it');
+    await press('Close');
     await act(() => boot.prefs.flush());
     expect(dialogs()).toEqual([]);
     expect(container.querySelector('.toast')).toBeNull();

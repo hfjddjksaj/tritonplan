@@ -148,9 +148,14 @@ export const ChevronDown = (p: P) => (
     <path d="m6 9 6 6 6-6" />
   </svg>
 );
-export const ChevronLeft = (p: P) => (
+export const ArrowLeft = (p: P) => (
   <svg {...base(p)}>
-    <path d="m15 6-6 6 6 6" />
+    <path d="M21 12H3m7-7-7 7 7 7" />
+  </svg>
+);
+export const ArrowRight = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M3 12h18m-7-7 7 7-7 7" />
   </svg>
 );
 export const ChevronRight = (p: P) => (

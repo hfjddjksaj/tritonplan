@@ -494,70 +494,153 @@
   border-radius: var(--r-md);
   pointer-events: none;
 }
-/* An announcement: a picture, one instruction with the things to press drawn in the line, and the arrows to the next. */
-.mappop__meta + .skinpreview,
-.mappop__meta + .brandsw--picture {
+.mappop__meta + .skinpreview {
   margin-top: 14px;
 }
+
+/* An announcement, a wide card: its picture on the left up to the edges, what it says on the right, the arrows along the
+   bottom. The page is as high as its picture, so the arrows stay where they are from one to the next. */
+.newsdlg {
+  display: flex;
+  flex-direction: column;
+  width: min(880px, calc(100vw - 40px));
+  max-height: calc(100dvh - 40px);
+  padding: 0;
+  overflow: hidden;
+}
+.newsdlg .mappop__close {
+  z-index: 1;
+  top: 14px;
+  right: 14px;
+  width: 44px;
+  height: 44px;
+  background: var(--line);
+  color: var(--ink);
+}
+.newsdlg .mappop__close:hover {
+  background: var(--line-strong);
+}
+.newsdlg .mappop__close svg {
+  width: 26px;
+  height: 26px;
+}
+.news__page {
+  display: flex;
+  min-height: 0;
+  overflow-y: auto;
+}
+.news__picture {
+  flex: none;
+  width: 472px;
+  min-height: 340px;
+}
+.news__picture > * {
+  height: 100%;
+  border: none;
+  border-right: 1px solid var(--line);
+  border-radius: 0;
+}
+.news__picture > .brandsw--picture {
+  zoom: 1.4;
+}
+.news__text {
+  align-self: center;
+  padding: 44px 32px 28px;
+}
+.news__text .mappop__name {
+  margin-top: 6px;
+  font-size: 25px;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+.news__text .mappop__meta {
+  margin-top: 10px;
+  font-size: 15px;
+  line-height: 1.5;
+}
 .news__how {
-  margin-top: 14px;
-  font-size: 12.5px;
-  line-height: 1.65;
+  margin-top: 18px;
+  font-size: 14px;
+  line-height: 1.7;
   color: var(--ink-2);
 }
 .news__how .acctbtn__initial {
   display: inline-grid;
-  width: 18px;
-  height: 18px;
-  font-size: 10px;
+  width: 20px;
+  height: 20px;
+  font-size: 11px;
   line-height: 1;
   vertical-align: 1px;
 }
 .news__how svg {
-  vertical-align: -2px;
+  vertical-align: -3px;
 }
 .news__how svg:not(.brand__mark) {
   color: var(--text-muted);
 }
-.news__foot {
-  flex-wrap: wrap;
-  align-items: center;
-  margin-top: 16px;
-}
 .news__pages {
   display: flex;
+  flex: none;
   align-items: center;
-  gap: 8px;
-  margin-right: auto;
-  font-size: 12px;
-  color: var(--text-muted);
+  justify-content: center;
+  gap: 20px;
+  padding: 10px;
+  font-size: 16px;
+  color: var(--ink-2);
+  border-top: 1px solid var(--line);
 }
 .news__turn {
-  justify-content: center;
-  width: 34px;
-  padding-left: 0;
-  padding-right: 0;
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 44px;
+  color: var(--ink);
+  background: none;
+  border: none;
+  border-radius: var(--r-sm);
+}
+.news__turn:hover {
+  background: var(--surface-2);
 }
 .news__turn[aria-disabled] {
-  opacity: 0.35;
+  color: var(--line-strong);
+  background: none;
   cursor: default;
 }
-@media (max-width: 480px) {
-  /* The arrows on a line of their own, and under them the two buttons side by side. */
-  .news__pages {
-    flex: 1 0 100%;
-    justify-content: center;
-    gap: 14px;
+@media (max-width: 760px) {
+  /* No room side by side: the picture goes on top. */
+  .newsdlg {
+    width: min(440px, calc(100vw - 32px));
   }
-  .news__foot > .btn {
-    flex: 1;
-    justify-content: center;
+  .newsdlg .mappop__close {
+    top: 8px;
+    right: 8px;
+    width: 42px;
+    height: 42px;
   }
-  .news__foot .btn {
-    min-height: 40px;
+  .news__page {
+    flex-direction: column;
   }
-  .news__turn {
-    width: 48px;
+  .news__picture {
+    width: auto;
+    height: 200px;
+    min-height: 0;
+  }
+  .news__picture > * {
+    border-right: none;
+    border-bottom: 1px solid var(--line);
+  }
+  .news__picture > .brandsw--picture {
+    zoom: 1.1;
+  }
+  .news__text {
+    align-self: auto;
+    box-sizing: border-box;
+    min-height: 232px;
+    padding: 20px 20px 16px;
+  }
+  .news__text .mappop__name {
+    font-size: 21px;
   }
 }
 
