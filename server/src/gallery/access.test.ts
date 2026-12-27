@@ -3,7 +3,8 @@ import { sha256Hex } from '../auth/tokens';
 import { createUser } from '../auth/users';
 import type { Db } from '../db/db';
 import { testDeps } from '../test-helpers';
-import { hasUcsdAccess, identityHashes, isBanned, isOwner, isUcsdDomain, openGallery } from './access';
+import { isUcsdDomain, whoByEmail, whoByGoogle } from '../auth/who';
+import { hasUcsdAccess, identityHashes, isBanned, isOwner, openGallery, openGalleryByAddress } from './access';
 
 const now = new Date('2026-01-15T12:00:00.000Z');
 
@@ -23,27 +24,61 @@ test.each([
   expect(isUcsdDomain(value)).toBe(expected);
 });
 
+test('a UCSD address is the same person with anything after a plus sign, and no other address is', () => {
+  const me = whoByEmail('me@ucsd.edu');
+  for (const same of ['me+1@ucsd.edu', 'me+a+b@ucsd.edu', 'me+@ucsd.edu']) expect(whoByEmail(same), same).toBe(me);
+  for (const other of ['you@ucsd.edu', 'me@eng.ucsd.edu', 'm.e@ucsd.edu', 'me@gmail.com']) expect(whoByEmail(other), other).not.toBe(me);
+  // Elsewhere nobody has said that it is.
+  expect(whoByEmail('me+1@gmail.com')).not.toBe(whoByEmail('me@gmail.com'));
+  expect(whoByEmail('+1@ucsd.edu')).not.toBe(whoByEmail('+2@ucsd.edu'));
+});
+
 describe('hasUcsdAccess', () => {
-  test.each(['someone@gmail.com', 'me@ucsd.edu', 'me+1@ucsd.edu'])('%s has it once a UCSD Google account has confirmed it, and not before', (email) => {
-    const { db, id } = account(email);
+  test.each([
+    ['me@ucsd.edu', true, true],
+    ['me+1@eng.ucsd.edu', true, true],
+    ['me@ucsd.edu', false, false],
+    ['me@gmail.com', true, false],
+    ['me@notucsd.edu', true, false],
+  ])('%s, confirmed: %s, has it by its address: %s', (email, verified, expected) => {
+    const { db, id } = account(email, verified);
     expect(hasUcsdAccess(db, id)).toBe(false);
-    openGallery(db, id, 'x');
+    openGalleryByAddress(db, id);
+    expect(hasUcsdAccess(db, id)).toBe(expected);
+    openGallery(db, id, [whoByGoogle('x')]);
     expect(hasUcsdAccess(db, id)).toBe(true);
   });
 
-  test('a UCSD Google account opens the gallery for one account at a time: the last one it has confirmed', () => {
+  test('a person has the gallery in one account at a time: the last one, by whatever has shown who they are', () => {
     const { db, id: first } = account('me@ucsd.edu');
-    const [second, stranger] = ['me@gmail.com', 'you@gmail.com'].map((email) => createUser(db, { email, verified: true }, now).id) as [string, string];
-    const open = () => [first, second, stranger].map((id) => hasUcsdAccess(db, id));
-    openGallery(db, stranger, 'theirs');
-    openGallery(db, first, 'mine');
-    expect(open()).toEqual([true, false, true]);
-    openGallery(db, second, 'mine');
-    expect(open()).toEqual([false, true, true]);
-    openGallery(db, second, 'mine');
-    expect(open()).toEqual([false, true, true]);
-    openGallery(db, first, 'mine');
-    expect(open()).toEqual([true, false, true]);
+    const [plus, gmail, stranger] = ['me+1@ucsd.edu', 'me@gmail.com', 'you@ucsd.edu']
+      .map((email) => createUser(db, { email, verified: true }, now).id) as [string, string, string];
+    const open = () => [first, plus, gmail, stranger].map((id) => hasUcsdAccess(db, id));
+    const google = [whoByGoogle('mine'), whoByEmail('me@ucsd.edu')];
+    openGalleryByAddress(db, stranger);
+    for (const [move, expected] of [
+      [() => openGalleryByAddress(db, first), [true, false, false, true]],
+      [() => openGalleryByAddress(db, plus), [false, true, false, true]],
+      [() => openGallery(db, gmail, google), [false, false, true, true]],
+      [() => openGallery(db, gmail, google), [false, false, true, true]],
+      [() => openGalleryByAddress(db, first), [true, false, false, true]],
+      [() => openGallery(db, first, google), [true, false, false, true]],
+      // By the password this time. That it is their Google account's as well is not forgotten: its address has changed.
+      [() => openGalleryByAddress(db, first), [true, false, false, true]],
+      [() => openGallery(db, gmail, [whoByGoogle('mine'), whoByEmail('married@ucsd.edu')]), [false, false, true, true]],
+    ] as const) {
+      move();
+      expect(open()).toEqual(expected);
+    }
+  });
+
+  test('somebody else who confirms an account takes only that one along when they move on', () => {
+    const { db, id } = account('me@ucsd.edu');
+    const theirs = createUser(db, { email: 'you@ucsd.edu', verified: true }, now).id;
+    openGallery(db, id, [whoByGoogle('yours'), whoByEmail('you@ucsd.edu')]);
+    openGalleryByAddress(db, id);
+    openGalleryByAddress(db, theirs);
+    expect([id, theirs].map((who) => hasUcsdAccess(db, who))).toEqual([true, true]);
   });
 
   test('what the browser stores in the account is no evidence, whatever it says', () => {
@@ -89,15 +124,15 @@ describe('identityHashes', () => {
     const address = sha256Hex('email:someone@gmail.com');
     expect(identityHashes(db, id)).toEqual([address]);
     db.prepare("UPDATE users SET google_sub = '11' WHERE id = ?").run(id);
-    for (const sub of ['22', '33']) openGallery(db, id, sub); // the earlier one stays theirs
-    expect(identityHashes(db, id)).toEqual([address, ...['11', '22', '33'].map((sub) => sha256Hex(`google:${sub}`))]);
+    for (const sub of ['22', '33']) openGallery(db, id, [whoByGoogle(sub)]); // the earlier one stays theirs
+    expect(identityHashes(db, id).sort()).toEqual([address, ...['11', '22', '33'].map((sub) => sha256Hex(`google:${sub}`))].sort());
     expect(identityHashes(db, 'nobody')).toEqual([]);
   });
 
   test('an account is banned when any one of them is on the list', () => {
     const { db, id } = account();
     db.prepare("UPDATE users SET google_sub = '11' WHERE id = ?").run(id);
-    openGallery(db, id, '22');
+    openGallery(db, id, [whoByGoogle('22')]);
     expect(isBanned(db, identityHashes(db, id))).toBe(false);
     for (const who of ['email:someone@gmail.com', 'google:11', 'google:22']) {
       db.prepare('DELETE FROM gallery_banned').run();
@@ -110,18 +145,26 @@ describe('identityHashes', () => {
   test('a ban on an account that the gallery has moved away from since reaches the one it moved to', () => {
     const { db, id: first } = account('me@ucsd.edu');
     const second = createUser(db, { email: 'me@gmail.com', verified: true }, now).id;
-    openGallery(db, first, 'mine');
-    openGallery(db, first, 'a friend'); // nor does another check hide who they are
-    openGallery(db, second, 'mine');
+    openGallery(db, first, [whoByGoogle('mine')]);
+    openGallery(db, first, [whoByGoogle('a friend')]); // nor does another check hide who they are
+    openGallery(db, second, [whoByGoogle('mine')]);
     const ban = db.prepare('INSERT INTO gallery_banned (who_sha256, created_at) VALUES (?, ?)');
     for (const hash of identityHashes(db, first)) ban.run(hash, now.toISOString());
     expect(isBanned(db, identityHashes(db, second))).toBe(true);
   });
 
+  test('a ban reaches every account of one UCSD mailbox', () => {
+    const { db, id } = account('me+1@ucsd.edu');
+    const ban = db.prepare('INSERT INTO gallery_banned (who_sha256, created_at) VALUES (?, ?)');
+    for (const hash of identityHashes(db, id)) ban.run(hash, now.toISOString());
+    const other = (email: string) => isBanned(db, identityHashes(db, createUser(db, { email, verified: true }, now).id));
+    expect(['me@ucsd.edu', 'me+2@ucsd.edu', 'you@ucsd.edu'].map(other)).toEqual([true, true, false]);
+  });
+
   test('one Google account that both signs in and confirms is one identity', () => {
     const { db, id } = account('me@ucsd.edu');
     db.prepare("UPDATE users SET google_sub = '11' WHERE id = ?").run(id);
-    openGallery(db, id, '11');
+    openGallery(db, id, [whoByGoogle('11'), whoByEmail('me@ucsd.edu')]);
     expect(identityHashes(db, id)).toEqual([sha256Hex('email:me@ucsd.edu'), sha256Hex('google:11')]);
   });
 });

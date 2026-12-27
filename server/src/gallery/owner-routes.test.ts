@@ -6,10 +6,11 @@ import { afterEach, beforeEach, describe, expect, test, vi, type MockInstance } 
 import { createApp, type Deps } from '../app';
 import { createSession } from '../auth/sessions';
 import { sha256Hex } from '../auth/tokens';
+import { whoByGoogle } from '../auth/who';
 import { createUser } from '../auth/users';
 import { openDb, type Db } from '../db/db';
-import { confirmIfUcsd, jpegBytes, testDeps, ucsdSubOf } from '../test-helpers';
-import { forgetUcsd, openGallery } from './access';
+import { jpegBytes, testDeps } from '../test-helpers';
+import { forgetUcsd, openGallery, openGalleryByAddress } from './access';
 import { countToday } from './daily';
 import { galleryFiles } from './files';
 import { sweep, tick } from './pipeline';
@@ -71,7 +72,7 @@ function setup(over: Partial<Deps> = {}, people?: People) {
   const app = createApp(deps);
   const signIn = (email: string): Who => {
     const { id } = createUser(db, { email, verified: true }, clock.t);
-    confirmIfUcsd(db, id, email);
+    openGalleryByAddress(db, id);
     return { id, email, cookie: `tp_session=${createSession(db, id, clock.t)}` };
   };
   const [me, reader, owner] = people ?? [signIn('me@ucsd.edu'), signIn('reader@ucsd.edu'), signIn('owner@ucsd.edu')];
@@ -1330,7 +1331,7 @@ describe('what the owner does', () => {
     const link = (db: Deps['db'], id: string, google: string | null, ucsd: string | null) => {
       db.prepare('UPDATE users SET google_sub = ? WHERE id = ?').run(google, id);
       forgetUcsd(db, id);
-      if (ucsd !== null) openGallery(db, id, ucsd);
+      if (ucsd !== null) openGallery(db, id, [whoByGoogle(ucsd)]);
     };
     const mayUpload = async (post: ReturnType<typeof setup>['post'], who: Who) => {
       const body = { course: 'CSE 12', quarter: 'WI26', kind: 'syllabus', instructors: ['Jane Doe'], fileName: 'x.pdf', bytes: 10, newCourse: true };
@@ -1357,7 +1358,7 @@ describe('what the owner does', () => {
       const [one, two, three] = [await upload(TEXT), await upload(`Doe ${words(1000, 1400)}`), await upload(`Doe ${words(2000, 2400)}`)];
       await acted(one, 'refuse_ban');
       expect(await acted(two, 'refuse_ban')).toBe('refused');
-      expect(banned().sort()).toEqual(['email:me@ucsd.edu', `google:${ucsdSubOf(me.email)}`].map(sha256Hex).sort());
+      expect(banned().sort()).toEqual([sha256Hex('email:me@ucsd.edu')]);
       db.exec('DELETE FROM gallery_banned');
       db.prepare('DELETE FROM users WHERE id = ?').run(me.id);
       expect(await acted(three, 'refuse_ban')).toBe('refused');

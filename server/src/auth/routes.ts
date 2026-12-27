@@ -2,6 +2,7 @@ import { Hono, type Context } from 'hono';
 import { getCookie } from 'hono/cookie';
 import type { Deps } from '../app';
 import { tx } from '../db/db';
+import { openGalleryByAddress } from '../gallery/access';
 import { clientIp, requireUser, type AppEnv } from '../http/guard';
 import type { RateLimiter } from '../http/rate-limit';
 import { finishSignupMail, googleSignupMail, resetPasswordMail, verifyEmailMail } from '../mail/templates';
@@ -47,7 +48,11 @@ export function authRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
   };
 
   const startSession = (c: Context, userId: string): void => {
-    c.header('Set-Cookie', sessionCookie(createSession(db, userId, deps.now()), config), { append: true });
+    const session = tx(db, () => {
+      openGalleryByAddress(db, userId);
+      return createSession(db, userId, deps.now());
+    });
+    c.header('Set-Cookie', sessionCookie(session, config), { append: true });
   };
 
   // The token is issued synchronously; the caller decides whether to await the send.

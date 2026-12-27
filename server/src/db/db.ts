@@ -1,5 +1,6 @@
 import nodeModule from 'node:module';
 import type { DatabaseSync } from 'node:sqlite';
+import { isUcsdDomain, whoByEmail, whoByGoogle } from '../auth/who';
 import { MIGRATIONS } from './migrations';
 
 // Not a static import: Vite 5 / vitest 2 resolve 'node:sqlite' to an npm package
@@ -20,6 +21,10 @@ export function openDb(path: string): Db {
 
 function migrate(db: Db): void {
   const { user_version: from } = db.prepare('PRAGMA user_version').get() as { user_version: number };
+  // For the steps that need to know who somebody is.
+  db.function('is_ucsd', (email) => (isUcsdDomain(String(email)) ? 1 : 0));
+  db.function('who_by_email', (email) => whoByEmail(String(email)));
+  db.function('who_by_google', (sub) => whoByGoogle(String(sub)));
   for (let i = from; i < MIGRATIONS.length; i++) {
     // Each step and its version bump commit together, so a crash never leaves a half-applied schema.
     tx(db, () => {

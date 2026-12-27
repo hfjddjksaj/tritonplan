@@ -3,12 +3,13 @@ import { Hono, type Context } from 'hono';
 import { getCookie } from 'hono/cookie';
 import type { Deps } from '../app';
 import { tx } from '../db/db';
-import { forgetUcsd, isUcsdDomain, openGallery } from '../gallery/access';
+import { forgetUcsd, openGallery } from '../gallery/access';
 import { clientIp, type AppEnv } from '../http/guard';
 import type { RateLimiter } from '../http/rate-limit';
 import { exchangeGoogleCode, googleAuthUrl, safeReturnTo } from './google';
 import { createSession, deleteUserSessions, readSession, SESSION_COOKIE, sessionCookie } from './sessions';
 import { createUser, findUserByEmail, normalizeEmail, type UserRow } from './users';
+import { isUcsdDomain, whoByEmail, whoByGoogle } from './who';
 import { randomToken } from './tokens';
 
 const STATE = 'tp_g_state';
@@ -111,6 +112,7 @@ export function googleRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
     const email = normalizeEmail(g.email);
     if (!email) return failed();
     const fromUcsd = !!g.hd && isUcsdDomain(g.hd) && isUcsdDomain(email);
+    const who = [whoByGoogle(g.sub), whoByEmail(email)];
     let to = returnTo;
     if (ucsd) {
       if (!fromUcsd) return done(c, withUcsd(returnTo, 'not-ucsd'));
@@ -118,7 +120,7 @@ export function googleRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
       const session = token ? readSession(db, token, deps.now()) : null;
       if (session) {
         // The account that is signed in gets the gallery and stays signed in; the UCSD account signs in to nothing.
-        tx(db, () => openGallery(db, session.userId, g.sub));
+        tx(db, () => openGallery(db, session.userId, who));
         return done(c, withUcsd(returnTo, 'ok'), session.refreshed ? token : undefined);
       }
       // Nobody is signed in: a sign-in as the UCSD account itself, which gets the gallery as at any other.
@@ -145,7 +147,7 @@ export function googleRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
         } else {
           const rebind = byEmail.google_sub !== null && byEmail.google_sub !== g.sub;
           // A different Google account now holds this address (it changed hands): the previous holder's password,
-          // pending links, sessions and UCSD check must all die with the old binding.
+          // pending links, sessions and place in the gallery must all die with the old binding.
           db.prepare(`UPDATE users SET google_sub = ?${rebind ? ', password_hash = NULL' : ''} WHERE id = ?`).run(g.sub, byEmail.id);
           if (rebind) {
             db.prepare('DELETE FROM email_tokens WHERE user_id = ?').run(byEmail.id);
@@ -160,7 +162,7 @@ export function googleRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
     };
     const userId = tx(db, () => {
       const id = signedIn();
-      if (fromUcsd) openGallery(db, id, g.sub);
+      if (fromUcsd) openGallery(db, id, who);
       return id;
     });
     return done(c, to, createSession(db, userId, deps.now()));

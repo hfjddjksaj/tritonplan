@@ -50,6 +50,27 @@ test('signup → verify with the password signs in → /api/me', async () => {
   expect(await (await me(cookie)).json()).toEqual({ email: 'a@ucsd.edu', hasPassword: true, hasGoogle: false, gallery: true });
 });
 
+test('a UCSD address opens the gallery once its mail is confirmed, for the account last signed in to', async () => {
+  const { app, deps, post, cookieOf, verified, tokenFrom } = setup();
+  const pw = 'hunter2hunter2';
+  const access = async (cookie: string) =>
+    ((await (await app.request('/api/gallery/access', { headers: { Cookie: `tp_session=${cookie}` } })).json()) as { access: boolean }).access;
+  const gmail = await verified('me@gmail.com', pw);
+  const first = await verified('me@ucsd.edu', pw);
+  expect([await access(gmail), await access(first)]).toEqual([false, true]);
+  const second = await verified('me+1@ucsd.edu', pw);
+  expect([await access(first), await access(second)]).toEqual([false, true]);
+  await post('/api/auth/login', { email: 'me@ucsd.edu', password: 'not the password' });
+  expect([await access(first), await access(second)]).toEqual([false, true]);
+  const again = cookieOf(await post('/api/auth/login', { email: 'me@ucsd.edu', password: pw }))!;
+  expect([await access(again), await access(second)]).toEqual([true, false]);
+  // A new password by mail signs in as well.
+  await post('/api/auth/forgot', { email: 'me+1@ucsd.edu' });
+  await vi.waitFor(() => expect(deps.mailer.sent).toHaveLength(4));
+  const reset = cookieOf(await post('/api/auth/reset', { token: tokenFrom(3), password: `${pw}!` }))!;
+  expect([await access(again), await access(reset)]).toEqual([false, true]);
+});
+
 test('login before verifying is 403 unverified', async () => {
   const { post } = setup();
   await post('/api/auth/signup', { email: 'a@ucsd.edu', password: 'hunter2hunter2' });

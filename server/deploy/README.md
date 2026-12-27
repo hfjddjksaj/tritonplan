@@ -428,9 +428,10 @@ the gallery merged; "on the server" means as root in its terminal.
 
 5. **Try what nobody has tried for real**, in a browser. The gallery is open to everybody since step 4: if one of
    these fails, switch it off again ("Turning it off" below) and look into it.
-   - The check with UCSD Google. Signed in with an account made with an address and a password (not the owner's, which
-     needs no check), open <https://tritonplan.cn/gallery/upload>. It says "UCSD account needed"; after **Continue with
-     UCSD Google** the upload form is there. An account that the same UCSD account had confirmed before is asked again.
+   - The check with UCSD Google. Signed in with an account that has no UCSD address (not the owner's, which needs no
+     check), open <https://tritonplan.cn/gallery/upload>. It says "UCSD account needed"; after **Continue with UCSD
+     Google** the upload form is there. An account that the same person had the gallery in before is asked again. One with
+     a confirmed UCSD address, by its password or Google, is not asked after it has signed in.
    - A file of your own, uploaded there. `journalctl -u tritonplan-convert -n 5` on the server shows
      `<id> pdf ok 12s`, and within a minute or so it is on its course's page, or on <https://tritonplan.cn/gallery/review>
      with the reason it was held. When the document names another quarter, course or instructor than you entered,

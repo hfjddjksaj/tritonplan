@@ -14,10 +14,11 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { createApp, type Deps } from '../app';
 import { createSession } from '../auth/sessions';
 import { sha256Hex } from '../auth/tokens';
+import { whoByEmail, whoByGoogle } from '../auth/who';
 import { createUser } from '../auth/users';
 import { openDb } from '../db/db';
-import { confirmIfUcsd, testDeps, ucsdSubOf } from '../test-helpers';
-import { openGallery } from './access';
+import { testDeps } from '../test-helpers';
+import { openGallery, openGalleryByAddress } from './access';
 import { galleryFiles } from './files';
 import { sweep, tick } from './pipeline';
 import { getFile, setState, type GalleryState } from './store';
@@ -54,7 +55,7 @@ function setup(over: Partial<Deps> = {}) {
   const app = createApp(deps);
   const signIn = (email: string) => {
     const { id } = createUser(deps.db, { email, verified: true }, clock.t);
-    confirmIfUcsd(deps.db, id, email);
+    openGalleryByAddress(deps.db, id);
     return { id, email, cookie: `tp_session=${createSession(deps.db, id, clock.t)}` };
   };
   const me = signIn('me@ucsd.edu');
@@ -162,7 +163,7 @@ describe('announcing an upload', () => {
     const { deps, create, signIn, me } = setup();
     const link = (id: string) => {
       deps.db.prepare("UPDATE users SET google_sub = '11' WHERE id = ?").run(id);
-      openGallery(deps.db, id, '22');
+      openGallery(deps.db, id, [whoByGoogle('22')]);
     };
     link(me.id);
     expect((await create()).status).toBe(200);
@@ -252,11 +253,11 @@ describe('announcing an upload', () => {
     const { deps, create, created, signIn, me } = setup();
     for (let i = 0; i < 60; i++) await created();
     const second = signIn('me@gmail.com');
-    openGallery(deps.db, second.id, ucsdSubOf(me.email));
+    openGallery(deps.db, second.id, [whoByGoogle('11'), whoByEmail(me.email)]);
     expect(await answer(create({}, second))).toEqual([429, { error: 'daily_limit' }]);
-    openGallery(deps.db, second.id, 'somebody else');
+    openGallery(deps.db, second.id, [whoByGoogle('somebody else')]);
     expect((await create({}, second)).status).toBe(429); // theirs all the same
-    openGallery(deps.db, signIn('other@gmail.com').id, 'other');
+    openGallery(deps.db, signIn('other@gmail.com').id, [whoByGoogle('other')]);
     expect((await create({}, signIn('other@ucsd.edu'))).status).toBe(200);
   });
 
@@ -537,9 +538,9 @@ describe('sending the file', () => {
     const untouched = () => new ReadableStream({ pull: pulled }, { highWaterMark: 0 });
     ban(deps.db, 'email:me@ucsd.edu');
     // Their UCSD account has confirmed another account since.
-    deps.db.prepare('UPDATE users SET ucsd_sub = NULL WHERE id = ?').run(me.id);
+    deps.db.prepare('DELETE FROM ucsd_open WHERE user_id = ?').run(me.id);
     expect(await answer(put(id, untouched()))).toEqual([403, { error: 'ucsd_only' }]);
-    confirmIfUcsd(deps.db, me.id, me.email);
+    openGalleryByAddress(deps.db, me.id);
     expect(await answer(put(id, untouched()))).toEqual([403, { error: 'uploads_off' }]);
     expect(pulled).not.toHaveBeenCalled();
     expect([onDisk(id), row(id)!.state]).toEqual([[], 'uploading']);
@@ -904,7 +905,7 @@ test('50 MB pass through the server in under 30 MB of memory', async () => {
   const db = openDb(dbPath);
   const now = new Date();
   const { id: userId, email } = createUser(db, { email: 'me@ucsd.edu', verified: true }, now);
-  confirmIfUcsd(db, userId, email);
+  openGalleryByAddress(db, userId);
   const cookie = `tp_session=${createSession(db, userId, now)}`;
   db.close();
   const child = fork(join(import.meta.dirname, 'upload-memory.fixture.ts'), {
@@ -1266,9 +1267,9 @@ describe('answering the question', () => {
     const before = s.row(s.id);
     expect(await answer(s.reply({}, null))).toEqual([401, { error: 'unauthorized' }]);
     // The uploader's own account, which has lost its access since.
-    s.deps.db.prepare('UPDATE users SET ucsd_sub = NULL WHERE id = ?').run(s.me.id);
+    s.deps.db.prepare('DELETE FROM ucsd_open WHERE user_id = ?').run(s.me.id);
     expect(await answer(s.reply())).toEqual([403, { error: 'ucsd_only' }]);
-    confirmIfUcsd(s.deps.db, s.me.id, s.me.email);
+    openGalleryByAddress(s.deps.db, s.me.id);
     expect(await answer(s.reply({}, s.signIn('other@ucsd.edu')))).toEqual([404, { error: 'not_found' }]);
     expect(await answer(s.reply({}, s.me, 'nonsense'))).toEqual([404, { error: 'not_found' }]);
     ban(s.deps.db, 'email:me@ucsd.edu');

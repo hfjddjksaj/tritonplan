@@ -12,7 +12,8 @@ import { createSession } from '../auth/sessions';
 import { createUser } from '../auth/users';
 import { openDb } from '../db/db';
 import { galleryDigestMail } from '../mail/templates';
-import { confirmIfUcsd, jpegBytes, testDeps } from '../test-helpers';
+import { jpegBytes, testDeps } from '../test-helpers';
+import { openGalleryByAddress } from './access';
 import { arrivalsOf } from './arriving';
 import { galleryFiles } from './files';
 import { knownCourses } from './known-courses';
@@ -164,7 +165,7 @@ describe('a file that is fine', () => {
 
     const app = createApp(deps);
     const { id: reader, email } = createUser(deps.db, { email: 'reader@ucsd.edu', verified: true }, clock.t);
-    confirmIfUcsd(deps.db, reader, email);
+    openGalleryByAddress(deps.db, reader);
     const headers = { Cookie: `tp_session=${createSession(deps.db, reader, clock.t)}` };
     const page = await app.request(`/api/gallery/files/${id}/pages/14`, { headers });
     expect([page.status, Buffer.from(await page.arrayBuffer())]).toEqual([200, pageImage(14)]);

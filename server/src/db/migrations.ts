@@ -102,4 +102,24 @@ UPDATE users SET ucsd_sub = google_sub
   WHERE ucsd_sub IS NULL AND google_sub IS NOT NULL AND email_verified = 1
     AND (email LIKE '%@ucsd.edu' OR email LIKE '%@%.ucsd.edu')
     AND google_sub NOT IN (SELECT ucsd_sub FROM users WHERE ucsd_sub IS NOT NULL);`,
+  // A confirmed UCSD address opens the gallery as well as a UCSD Google account does, so who somebody is goes by the codes of
+  // auth/who.ts, whose functions these are. ucsd_open: for whom the gallery is open now, and in which account, one each.
+  // ucsd_known: everybody that an account has ever been, for bans and the daily limit. Of several addresses of one person
+  // the one that had the gallery keeps it, else the plain one gets it. What was there for this before stays, empty, so that
+  // the release before this one still runs on the database; a later step can drop it.
+  `CREATE TABLE ucsd_open (who_sha256 TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE);
+CREATE INDEX ucsd_open_by_user ON ucsd_open(user_id);
+CREATE TABLE ucsd_known (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  who_sha256 TEXT NOT NULL, PRIMARY KEY (user_id, who_sha256));
+INSERT INTO ucsd_open SELECT who_by_google(ucsd_sub), id FROM users WHERE ucsd_sub IS NOT NULL;
+INSERT OR IGNORE INTO ucsd_open SELECT who_by_email(own.email), u.id FROM users u JOIN users own ON own.google_sub = u.ucsd_sub
+  WHERE own.email_verified = 1 AND is_ucsd(own.email);
+INSERT OR IGNORE INTO ucsd_open SELECT who_by_email(email), id FROM users WHERE email_verified = 1 AND is_ucsd(email)
+  ORDER BY ucsd_sub IS NULL, instr(email, '+') > 0, created_at;
+INSERT INTO ucsd_known SELECT user_id, who_by_google(sub) FROM ucsd_checks;
+INSERT OR IGNORE INTO ucsd_known SELECT c.user_id, who_by_email(own.email) FROM ucsd_checks c JOIN users own ON own.google_sub = c.sub
+  WHERE own.email_verified = 1 AND is_ucsd(own.email);
+INSERT OR IGNORE INTO ucsd_known SELECT id, who_by_email(email) FROM users WHERE email_verified = 1 AND is_ucsd(email);
+UPDATE users SET ucsd_sub = NULL;
+DELETE FROM ucsd_checks;`,
 ];

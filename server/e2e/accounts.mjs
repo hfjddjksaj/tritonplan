@@ -40,10 +40,11 @@ for (const [name, email] of Object.entries(ACCOUNTS)) {
     now.toISOString(),
     new Date(now.getTime() + 86_400_000).toISOString(),
   );
-  // As openGallery in src/gallery/access.ts: a UCSD Google account of their own has confirmed the two students.
+  // As openGallery in src/gallery/access.ts, which a sign-in with such an address calls.
   if (email.endsWith('@ucsd.edu')) {
-    db.prepare('INSERT OR IGNORE INTO ucsd_checks (user_id, sub) VALUES (?, ?)').run(id, `e2e-${email}`);
-    db.prepare('UPDATE users SET ucsd_sub = ? WHERE id = ?').run(`e2e-${email}`, id);
+    const who = createHash('sha256').update(`email:${email}`).digest('hex');
+    db.prepare('INSERT OR IGNORE INTO ucsd_known (user_id, who_sha256) VALUES (?, ?)').run(id, who);
+    db.prepare('INSERT OR IGNORE INTO ucsd_open (who_sha256, user_id) VALUES (?, ?)').run(who, id);
   }
   ids.push(id);
   console.log(`export ${name}=${token}`);

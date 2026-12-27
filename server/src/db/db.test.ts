@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { sha256Hex } from '../auth/tokens';
 import { openDb, tx, type Db } from './db';
 import { MIGRATIONS } from './migrations';
 
@@ -11,7 +12,7 @@ test('migrations create every table and set user_version', () => {
   expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: MIGRATIONS.length });
   const names = (db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as { name: string }[]).map((r) => r.name);
   for (const t of ['users', 'sessions', 'email_tokens', 'term_docs', 'plan_docs', 'pool_courses', 'user_docs',
-    'ucsd_checks', 'gallery_files', 'gallery_instructors', 'gallery_prints', 'gallery_reports', 'gallery_banned']) {
+    'ucsd_open', 'ucsd_known', 'gallery_files', 'gallery_instructors', 'gallery_prints', 'gallery_reports', 'gallery_banned']) {
     expect(names).toContain(t);
   }
   expect(db.prepare('PRAGMA foreign_keys').get()).toEqual({ foreign_keys: 1 });
@@ -91,7 +92,7 @@ test('a gallery file from before page sizes comes through, with none, never show
   }
 });
 
-test('who could open the gallery by UCSD Google still can, each Google account with one account', () => {
+test.each([8, 9])('from step %i on everybody with a confirmed UCSD address can open the gallery, each in one account', (step) => {
   const dir = mkdtempSync(join(tmpdir(), 'tp-db-'));
   let db: Db | undefined;
   try {
@@ -99,28 +100,42 @@ test('who could open the gallery by UCSD Google still can, each Google account w
     const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite');
     const before = new DatabaseSync(path);
     for (const sql of MIGRATIONS.slice(0, 8)) before.exec(sql);
-    before.exec('PRAGMA user_version = 8');
-    const add = before.prepare("INSERT INTO users (id, email, email_verified, google_sub, ucsd_sub, created_at) VALUES (?, ?, ?, ?, ?, 'now')");
-    const rows: [email: string, verified: 0 | 1, google: string | null, ucsd: string | null, open: string | null, known: string | null][] = [
-      ['google@ucsd.edu', 1, 'g1', null, 'g1', 'g1'],
-      ['google@eng.ucsd.edu', 1, 'g2', null, 'g2', 'g2'],
-      ['checked@gmail.com', 1, 'g3', 'g4', 'g4', 'g4'],
-      // Has confirmed the one above.
-      ['confirmed.another@ucsd.edu', 1, 'g4', null, null, 'g4'],
-      ['password@ucsd.edu', 1, null, null, null, null],
-      ['password+1@ucsd.edu', 1, null, null, null, null],
-      ['unverified@ucsd.edu', 0, 'g5', null, null, null],
-      ['someone@gmail.com', 1, 'g6', null, null, null],
-      ['someone@notucsd.edu', 1, 'g7', null, null, null],
+    const add = before.prepare('INSERT INTO users (id, email, email_verified, google_sub, ucsd_sub, created_at) VALUES (?, ?, ?, ?, ?, ?)');
+    const rows: [email: string, verified: 0 | 1, google: string | null, ucsd: string | null, open: string[], known: string[]][] = [
+      ['google@ucsd.edu', 1, 'g1', null, ['google:g1', 'email:google@ucsd.edu'], ['google:g1', 'email:google@ucsd.edu']],
+      ['google@eng.ucsd.edu', 1, 'g2', null, ['google:g2', 'email:google@eng.ucsd.edu'], ['google:g2', 'email:google@eng.ucsd.edu']],
+      // By a Google account that nothing else is known of.
+      ['checked@gmail.com', 1, 'g3', 'g9', ['google:g9'], ['google:g9']],
+      // By the Google account of the next one, which therefore has it no more.
+      ['checked2@gmail.com', 1, null, 'g4', ['google:g4', 'email:another@ucsd.edu'], ['google:g4', 'email:another@ucsd.edu']],
+      ['another@ucsd.edu', 1, 'g4', null, [], ['google:g4', 'email:another@ucsd.edu']],
+      ['another+1@ucsd.edu', 1, null, null, [], ['email:another@ucsd.edu']],
+      // The plain address, although it came later; else the first.
+      ['password+1@ucsd.edu', 1, null, null, [], ['email:password@ucsd.edu']],
+      ['password@ucsd.edu', 1, null, null, ['email:password@ucsd.edu'], ['email:password@ucsd.edu']],
+      ['two+1@ucsd.edu', 1, null, null, ['email:two@ucsd.edu'], ['email:two@ucsd.edu']],
+      ['two+2@ucsd.edu', 1, null, null, [], ['email:two@ucsd.edu']],
+      ['unverified@ucsd.edu', 0, 'g5', null, [], []],
+      ['someone@gmail.com', 1, 'g6', null, [], []],
+      ['someone@notucsd.edu', 1, 'g7', null, [], []],
     ];
-    for (const [email, ...rest] of rows) add.run(email, email, ...(rest.slice(0, 3) as (string | number | null)[]));
+    rows.forEach(([email, verified, google, ucsd], i) => add.run(email, email, verified, google, ucsd, `2026-01-${10 + i}`));
+    if (step === 9) before.exec(MIGRATIONS[8]!);
+    before.exec(`PRAGMA user_version = ${step}`);
     before.close();
 
     db = openDb(path);
-    const now = db.prepare('SELECT u.ucsd_sub AS open, c.sub AS known FROM users u LEFT JOIN ucsd_checks c ON c.user_id = u.id WHERE u.email = ?');
-    for (const [email, , , , open, known] of rows) expect([email, ...now.all(email)]).toEqual([email, { open, known }]);
-    // Whatever the code does, no Google account opens it for two.
-    expect(() => db!.exec("UPDATE users SET ucsd_sub = 'g1' WHERE email = 'someone@gmail.com'")).toThrow('UNIQUE');
+    const codes = (table: string, email: string) =>
+      db!.prepare(`SELECT who_sha256 AS who FROM ${table} WHERE user_id = ? ORDER BY who`).all(email).map((row) => row.who);
+    for (const [email, , , , open, known] of rows) {
+      expect([email, codes('ucsd_open', email)]).toEqual([email, open.map(sha256Hex).sort()]);
+      expect([email, codes('ucsd_known', email)]).toEqual([email, known.map(sha256Hex).sort()]);
+    }
+    // What was kept before is gone.
+    expect(db.prepare('SELECT COUNT(ucsd_sub) + (SELECT COUNT(*) FROM ucsd_checks) AS n FROM users').get()).toEqual({ n: 0 });
+    // Whatever the code does, nobody has it in two.
+    const insert = db.prepare('INSERT INTO ucsd_open (who_sha256, user_id) VALUES (?, ?)');
+    expect(() => insert.run(sha256Hex('google:g1'), 'someone@gmail.com')).toThrow('UNIQUE');
   } finally {
     db?.close();
     rmSync(dir, { recursive: true, force: true });

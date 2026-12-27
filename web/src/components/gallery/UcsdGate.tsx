@@ -1,5 +1,5 @@
 /**
- * What stands in front of files and uploads for whoever has no confirmed UCSD account: why, and the way to the check at
+ * What stands in front of files and uploads for whoever has not shown that they are at UCSD: why, and the way to the check at
  * Google. It decides nothing. The server does, and says so in `/access`.
  */
 import { useEffect, useState } from 'react';
@@ -15,8 +15,8 @@ const NOT_PASSED = {
   'not-ucsd': "That Google account isn't from UCSD. Choose the one that ends in @ucsd.edu.",
   failed: "Google didn't finish. Please try again.",
 };
-/** Another one it was confirmed with has to confirm again, and is not to wonder why. */
-const ONE_ACCOUNT = 'Each UCSD account opens the gallery for one TritonPlan account, the last one confirmed with it.';
+/** Whoever comes back to another one of theirs has to show it again, and is not to wonder why. */
+const ONE_ACCOUNT = 'Each UCSD account opens the gallery for one TritonPlan account, the last one you signed in to or confirmed with it.';
 export type NotPassed = keyof typeof NOT_PASSED;
 
 export interface Wanted {

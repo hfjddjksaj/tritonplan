@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
 import { expect, test, vi } from 'vitest';
 import { createApp } from '../app';
-import { hasUcsdAccess, identityHashes, openGallery } from '../gallery/access';
+import { hasUcsdAccess, identityHashes, openGallery, openGalleryByAddress } from '../gallery/access';
 import { testDeps } from '../test-helpers';
 import { hashPassword } from './passwords';
 import { createSession, deleteUserSessions } from './sessions';
-import { newId, sha256Hex } from './tokens';
+import { newId } from './tokens';
+import { whoByEmail, whoByGoogle } from './who';
 import { createUser, issueEmailToken } from './users';
 
 const now = new Date('2026-01-15T12:00:00.000Z');
@@ -329,17 +330,19 @@ test('a UCSD account checks the personal account that stays signed in', async ()
   expect(await (await s.me(session)).json()).toMatchObject({ email: 'me@gmail.com' });
   expect(hasUcsdAccess(s.deps.db, id)).toBe(true);
   expect(users(s.deps)).toEqual([
-    expect.objectContaining({ id, email: 'me@gmail.com', google_sub: 'sub-of-me@gmail.com', ucsd_sub: 'sub-1' }),
+    expect.objectContaining({ id, email: 'me@gmail.com', google_sub: 'sub-of-me@gmail.com' }),
   ]);
+  expect(identityHashes(s.deps.db, id)).toEqual(expect.arrayContaining([whoByGoogle('sub-1'), whoByEmail('g@ucsd.edu')]));
 });
 
 test('a second check is ok and takes the newer UCSD account', async () => {
   const s = setup(claims({ sub: 'other-ucsd', email: 'h@eng.ucsd.edu', hd: 'eng.ucsd.edu' }));
   const { id, session } = personal(s.deps);
-  s.deps.db.prepare("UPDATE users SET ucsd_sub = 'sub-1' WHERE id = ?").run(id);
+  openGallery(s.deps.db, id, [whoByGoogle('sub-1')]);
   expect((await s.check(session)).to).toBe('/gallery/f/x?ucsd=ok');
   expect((await s.check(session)).to).toBe('/gallery/f/x?ucsd=ok');
-  expect(users(s.deps)).toEqual([expect.objectContaining({ ucsd_sub: 'other-ucsd' })]);
+  const open = s.deps.db.prepare('SELECT who_sha256 AS who FROM ucsd_open ORDER BY who').all().map((row) => row.who);
+  expect(open).toEqual([whoByGoogle('other-ucsd'), whoByEmail('h@eng.ucsd.edu')].sort());
 });
 
 test.each([
@@ -404,24 +407,28 @@ test('the account that UCSD Google itself signs in to counts as one of them', as
   expect(openTo(s.deps)).toEqual(['g@ucsd.edu']);
 });
 
-test('a UCSD address with a password opens nothing until its UCSD Google account has confirmed it', async () => {
+test('UCSD Google and the accounts that its address has made are one person', async () => {
   const s = setup();
   const own = ['g@ucsd.edu', 'g+1@ucsd.edu', 'g+2@ucsd.edu'].map((email) => {
     const { id } = createUser(s.deps.db, { email, verified: true, passwordHash: 'x' }, now);
+    openGalleryByAddress(s.deps.db, id);
     return createSession(s.deps.db, id, now);
   });
-  expect(openTo(s.deps)).toEqual([]);
-  for (const session of own) await s.check(session);
   expect(openTo(s.deps)).toEqual(['g+2@ucsd.edu']);
+  await s.check(own[1]!);
+  expect(openTo(s.deps)).toEqual(['g+1@ucsd.edu']);
+  await s.flow();
+  expect(openTo(s.deps)).toEqual(['g@ucsd.edu']);
 });
 
 test('an address that has passed to another UCSD Google account opens files for that one alone', async () => {
   const s = setup(claims({ sub: 'new-holder' }));
   const { id } = createUser(s.deps.db, { email: 'g@ucsd.edu', verified: true, googleSub: 'old-holder' }, now);
-  openGallery(s.deps.db, id, 'old-holder');
+  openGallery(s.deps.db, id, [whoByGoogle('old-holder')]);
   await s.flow();
-  expect(users(s.deps)).toEqual([expect.objectContaining({ google_sub: 'new-holder', ucsd_sub: 'new-holder' })]);
-  expect(identityHashes(s.deps.db, id)).not.toContain(sha256Hex('google:old-holder'));
+  expect(users(s.deps)).toEqual([expect.objectContaining({ google_sub: 'new-holder' })]);
+  expect(identityHashes(s.deps.db, id)).not.toContain(whoByGoogle('old-holder'));
+  expect(openTo(s.deps)).toEqual(['g@ucsd.edu']);
   expect((await s.check(personal(s.deps).session)).to).toBe('/gallery/f/x?ucsd=ok');
   expect(openTo(s.deps)).toEqual(['me@gmail.com']);
 });
@@ -430,7 +437,7 @@ test('a sign-in with a Google account that is not of UCSD opens nothing', async 
   for (const over of [{ email: 'x@gmail.com', hd: undefined }, { email: 'x@evil.edu', hd: 'evil.edu' }, { hd: 'evil.edu' }]) {
     const s = setup(claims(over));
     await s.flow();
-    expect(users(s.deps)).toEqual([expect.objectContaining({ ucsd_sub: null })]);
+    expect([users(s.deps).length, openTo(s.deps)]).toEqual([1, []]);
   }
 });
 
@@ -441,9 +448,10 @@ test('a session gone by the callback makes it an ordinary sign-in as the UCSD ac
   expect(r.to).toBe('/gallery?a=1');
   expect(await (await s.me(r.cookies.tp_session!)).json()).toMatchObject({ email: 'g@ucsd.edu' });
   expect(users(s.deps)).toEqual([
-    expect.objectContaining({ email: 'g@ucsd.edu', google_sub: 'sub-1', ucsd_sub: 'sub-1' }),
-    expect.objectContaining({ id, ucsd_sub: null }),
+    expect.objectContaining({ email: 'g@ucsd.edu', google_sub: 'sub-1' }),
+    expect.objectContaining({ id }),
   ]);
+  expect(openTo(s.deps)).toEqual(['g@ucsd.edu']);
 });
 
 test('a session due for renewal gets its cookie again', async () => {
