@@ -1,9 +1,11 @@
 /** Where a file belongs, as a form has it while it is filled in: course, quarter and who taught it. */
-import { cleanInstructor, GALLERY_LIMITS, instructorKey, isUploadQuarter, normalizeCourse } from '@triton/shared';
+import {
+  cleanInstructor, GALLERY_LIMITS, instructorKey, isUploadQuarter, normalizeCourse, type GalleryKind, type GalleryPlacement,
+} from '@triton/shared';
 import { NO_COURSE, NO_NAME, NO_QUARTER, TOO_MANY_NAMES } from './copy';
+import { readTitle } from './file-check';
 
 export interface PlacementDraft {
-import { readTitle } from './file-check';
   course: string;
   quarter: string | null;
   instructors: string[];
@@ -48,8 +50,6 @@ export function readDraft(
   };
 }
 
-/** Whether nothing has been filled in, or taken out, between the one and the other. */
-export function sameDraft(a: PlacementDraft, b: PlacementDraft): boolean {
 /** All that is said of one file, to be sent, or what is missing in it. A syllabus has no title. */
 export function readPlacement(
   draft: PlacementDraft,
@@ -62,6 +62,8 @@ export function readPlacement(
   return { problems: { ...('problems' in place && place.problems), ...('problem' in named && { title: named.problem }) } };
 }
 
+/** Whether nothing has been filled in, or taken out, between the one and the other. */
+export function sameDraft(a: PlacementDraft, b: PlacementDraft): boolean {
   const said = (d: PlacementDraft) => JSON.stringify([d.course.trim(), d.quarter, d.instructors, d.typing.trim()]);
   return said(a) === said(b);
 }

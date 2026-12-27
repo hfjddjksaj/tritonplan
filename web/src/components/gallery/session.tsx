@@ -91,7 +91,7 @@ async function whoIsThis(look: boolean, last: string | null): Promise<Found | Fa
   if (!account.me) return nobody;
   if (isAnother(account.me, last)) return { ...nobody, account };
   const r = await access;
-  if (r.ok) return { account, rights: { ...NO_RIGHTS, ...r.body }, settings: await settings };
+  if (r.ok) return { account, rights: { ...NO_RIGHTS, ...r.body, asked }, settings: await settings };
   if (r.status === 401) return nobody; // the session ended between the two answers
   if (r.status === 404) return { ...nobody, account: { ...account, gallery: false } }; // and so did the gallery
   return r;
@@ -194,12 +194,12 @@ export function useAccount(onClosed: (account: Account) => void, onOver: () => v
 
   const refresh = useCallback(async () => {
     const over = await inTurn(async () => {
-      const asked = turn();
       if (now.current.kind !== 'open' || !now.current.me) return false;
+      const asked = turn();
       const r = await ask<Partial<Rights>>('/access');
       const was = now.current;
       if (!alive.current || was.kind !== 'open') return false;
-      if (r.ok) showRights(was, { ...NO_RIGHTS, ...r.body });
+      if (r.ok) showRights(was, { ...NO_RIGHTS, ...r.body, asked });
       return !r.ok && (r.status === 401 || r.status === 404);
     });
     if (over) await check(false);
@@ -271,6 +271,9 @@ export interface Desk {
   setForm: (form: UploadForm, sent?: PlacementDraft) => void;
   /** A file is chosen, or something was filled in since the last upload. */
   halfDone: boolean;
+  /** The courses nobody has had that they have said are right. */
+  sure: readonly string[];
+  trust: (course: string) => void;
   /** The desk has been cleared: what was begun at it is not gone on with. */
   isOver: () => boolean;
 }
@@ -288,10 +291,8 @@ export function createDesk() {
   /** `old`: a placement that is not theirs to lose. */
   let now = { form: NO_FORM, old: BLANK };
   let over = false;
+  let sure: string[] = [];
   const set = (form: UploadForm, old: PlacementDraft) => {
-  /** The courses nobody has had that they have said are right. */
-  sure: readonly string[];
-  trust: (course: string) => void;
     now = { form, old };
     for (const fn of [...listeners]) fn();
   };
@@ -300,6 +301,8 @@ export function createDesk() {
     own,
     now: () => now,
     isOver: () => over,
+    sure: () => sure,
+    trust(course: string) { sure = [...sure, course]; },
     /** `Desk.halfDone`, for whoever asks while nothing is being shown. */
     isHalfDone: () => isBegun(now.form, now.old),
     subscribe(fn: () => void) {
@@ -309,7 +312,6 @@ export function createDesk() {
     setForm: (form: UploadForm, sent = now.old) => set(form, sent),
     /** From the address of the page. What somebody has begun stays; what is only left from the last upload makes way. */
     fill(course: string) {
-  let sure: string[] = [];
       const { form, old } = now;
       const { placement } = form;
       const none = !placement.course.trim();
@@ -319,8 +321,6 @@ export function createDesk() {
         const next = { ...BLANK, course, quarter: placement.quarter }; // others teach that one
         set({ ...form, placement: next }, next);
       }
-    sure: () => sure,
-    trust(course: string) { sure = [...sure, course]; },
     },
     /** Stops and forgets everything, for good: before the page is left with the account. What one searched for and saw as well. */
     clear() {
@@ -353,7 +353,7 @@ export const useClearDesk = () => useWholeDesk().clear;
 
 /** How many of one's own files wait for an answer: from the list of them, or from what the account says if that is newer. */
 export function useQuestions(): number {
-  const { access, questions } = useSession();
+  const { access, questions, asked } = useSession();
   const { own } = useWholeDesk();
   const rows = useSyncExternalStore(own.subscribe, own.rows);
   return access && rows && own.asked() > asked ? rows.filter((r) => r.status === 'question').length : questions;
