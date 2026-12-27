@@ -17,7 +17,7 @@ import type { Deps } from '../app';
 import { tx } from '../db/db';
 import { requireUser, type AppEnv } from '../http/guard';
 import type { RateLimiter } from '../http/rate-limit';
-import { identityHashes, isBanned } from './access';
+import { identityHashes, isBanned, SAME_PERSON } from './access';
 import { arrivalsOf } from './arriving';
 import { extensionOf, galleryFiles, isFileId } from './files';
 import { logFailure } from './import';
@@ -232,7 +232,7 @@ export function uploadRoutes(deps: Deps, limiter: RateLimiter, ucsdOnly: Middlew
     const uploaderId = c.get('userId');
     const now = deps.now();
     const today = db
-      .prepare('SELECT COUNT(*) AS files, COALESCE(SUM(bytes), 0) AS bytes FROM gallery_files WHERE uploader_id = ? AND created_at > ?')
+      .prepare(`SELECT COUNT(*) AS files, COALESCE(SUM(bytes), 0) AS bytes FROM gallery_files WHERE uploader_id IN (${SAME_PERSON}) AND created_at > ?2`)
       .get(uploaderId, new Date(now.getTime() - DAY).toISOString()) as { files: number; bytes: number };
     if (today.files + 1 > GALLERY_LIMITS.perDayFiles || today.bytes + bytes > GALLERY_LIMITS.perDayBytes) {
       return c.json({ error: 'daily_limit' }, 429);

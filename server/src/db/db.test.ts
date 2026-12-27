@@ -11,7 +11,7 @@ test('migrations create every table and set user_version', () => {
   expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: MIGRATIONS.length });
   const names = (db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as { name: string }[]).map((r) => r.name);
   for (const t of ['users', 'sessions', 'email_tokens', 'term_docs', 'plan_docs', 'pool_courses', 'user_docs',
-    'gallery_files', 'gallery_instructors', 'gallery_prints', 'gallery_reports', 'gallery_banned']) {
+    'ucsd_checks', 'gallery_files', 'gallery_instructors', 'gallery_prints', 'gallery_reports', 'gallery_banned']) {
     expect(names).toContain(t);
   }
   expect(db.prepare('PRAGMA foreign_keys').get()).toEqual({ foreign_keys: 1 });
@@ -101,26 +101,26 @@ test('who could open the gallery by UCSD Google still can, each Google account w
     for (const sql of MIGRATIONS.slice(0, 8)) before.exec(sql);
     before.exec('PRAGMA user_version = 8');
     const add = before.prepare("INSERT INTO users (id, email, email_verified, google_sub, ucsd_sub, created_at) VALUES (?, ?, ?, ?, ?, 'now')");
-    const rows: [email: string, verified: 0 | 1, google: string | null, ucsd: string | null, after: [string | null, 0 | 1]][] = [
-      ['google@ucsd.edu', 1, 'g1', null, ['g1', 1]],
-      ['google@eng.ucsd.edu', 1, 'g2', null, ['g2', 1]],
-      ['checked@gmail.com', 1, 'g3', 'g4', ['g4', 1]],
+    const rows: [email: string, verified: 0 | 1, google: string | null, ucsd: string | null, open: string | null, known: string | null][] = [
+      ['google@ucsd.edu', 1, 'g1', null, 'g1', 'g1'],
+      ['google@eng.ucsd.edu', 1, 'g2', null, 'g2', 'g2'],
+      ['checked@gmail.com', 1, 'g3', 'g4', 'g4', 'g4'],
       // Has confirmed the one above.
-      ['confirmed.another@ucsd.edu', 1, 'g4', null, [null, 0]],
-      ['password@ucsd.edu', 1, null, null, [null, 0]],
-      ['password+1@ucsd.edu', 1, null, null, [null, 0]],
-      ['unverified@ucsd.edu', 0, 'g5', null, [null, 0]],
-      ['someone@gmail.com', 1, 'g6', null, [null, 0]],
-      ['someone@notucsd.edu', 1, 'g7', null, [null, 0]],
+      ['confirmed.another@ucsd.edu', 1, 'g4', null, null, 'g4'],
+      ['password@ucsd.edu', 1, null, null, null, null],
+      ['password+1@ucsd.edu', 1, null, null, null, null],
+      ['unverified@ucsd.edu', 0, 'g5', null, null, null],
+      ['someone@gmail.com', 1, 'g6', null, null, null],
+      ['someone@notucsd.edu', 1, 'g7', null, null, null],
     ];
     for (const [email, ...rest] of rows) add.run(email, email, ...(rest.slice(0, 3) as (string | number | null)[]));
     before.close();
 
     db = openDb(path);
-    const now = db.prepare('SELECT ucsd_sub, ucsd_open FROM users WHERE email = ?');
-    for (const [email, , , , [ucsd_sub, ucsd_open]] of rows) expect({ email, ...now.get(email) }).toEqual({ email, ucsd_sub, ucsd_open });
+    const now = db.prepare('SELECT u.ucsd_sub AS open, c.sub AS known FROM users u LEFT JOIN ucsd_checks c ON c.user_id = u.id WHERE u.email = ?');
+    for (const [email, , , , open, known] of rows) expect([email, ...now.all(email)]).toEqual([email, { open, known }]);
     // Whatever the code does, no Google account opens it for two.
-    expect(() => db!.exec("UPDATE users SET ucsd_sub = 'g1', ucsd_open = 1 WHERE email = 'someone@gmail.com'")).toThrow('UNIQUE');
+    expect(() => db!.exec("UPDATE users SET ucsd_sub = 'g1' WHERE email = 'someone@gmail.com'")).toThrow('UNIQUE');
   } finally {
     db?.close();
     rmSync(dir, { recursive: true, force: true });

@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
 import { expect, test, vi } from 'vitest';
 import { createApp } from '../app';
-import { hasUcsdAccess } from '../gallery/access';
+import { hasUcsdAccess, identityHashes, openGallery } from '../gallery/access';
 import { testDeps } from '../test-helpers';
 import { hashPassword } from './passwords';
 import { createSession, deleteUserSessions } from './sessions';
-import { newId } from './tokens';
+import { newId, sha256Hex } from './tokens';
 import { createUser, issueEmailToken } from './users';
 
 const now = new Date('2026-01-15T12:00:00.000Z');
@@ -329,7 +329,7 @@ test('a UCSD account checks the personal account that stays signed in', async ()
   expect(await (await s.me(session)).json()).toMatchObject({ email: 'me@gmail.com' });
   expect(hasUcsdAccess(s.deps.db, id)).toBe(true);
   expect(users(s.deps)).toEqual([
-    expect.objectContaining({ id, email: 'me@gmail.com', google_sub: 'sub-of-me@gmail.com', ucsd_sub: 'sub-1', ucsd_open: 1 }),
+    expect.objectContaining({ id, email: 'me@gmail.com', google_sub: 'sub-of-me@gmail.com', ucsd_sub: 'sub-1' }),
   ]);
 });
 
@@ -414,11 +414,22 @@ test('a UCSD address with a password opens nothing until its UCSD Google account
   expect(openTo(s.deps)).toEqual(['g+2@ucsd.edu']);
 });
 
+test('an address that has passed to another UCSD Google account opens files for that one alone', async () => {
+  const s = setup(claims({ sub: 'new-holder' }));
+  const { id } = createUser(s.deps.db, { email: 'g@ucsd.edu', verified: true, googleSub: 'old-holder' }, now);
+  openGallery(s.deps.db, id, 'old-holder');
+  await s.flow();
+  expect(users(s.deps)).toEqual([expect.objectContaining({ google_sub: 'new-holder', ucsd_sub: 'new-holder' })]);
+  expect(identityHashes(s.deps.db, id)).not.toContain(sha256Hex('google:old-holder'));
+  expect((await s.check(personal(s.deps).session)).to).toBe('/gallery/f/x?ucsd=ok');
+  expect(openTo(s.deps)).toEqual(['me@gmail.com']);
+});
+
 test('a sign-in with a Google account that is not of UCSD opens nothing', async () => {
   for (const over of [{ email: 'x@gmail.com', hd: undefined }, { email: 'x@evil.edu', hd: 'evil.edu' }, { hd: 'evil.edu' }]) {
     const s = setup(claims(over));
     await s.flow();
-    expect(users(s.deps)).toEqual([expect.objectContaining({ ucsd_sub: null, ucsd_open: 0 })]);
+    expect(users(s.deps)).toEqual([expect.objectContaining({ ucsd_sub: null })]);
   }
 });
 
@@ -429,8 +440,8 @@ test('a session gone by the callback makes it an ordinary sign-in as the UCSD ac
   expect(r.to).toBe('/gallery?a=1');
   expect(await (await s.me(r.cookies.tp_session!)).json()).toMatchObject({ email: 'g@ucsd.edu' });
   expect(users(s.deps)).toEqual([
-    expect.objectContaining({ email: 'g@ucsd.edu', google_sub: 'sub-1', ucsd_sub: 'sub-1', ucsd_open: 1 }),
-    expect.objectContaining({ id, ucsd_sub: null, ucsd_open: 0 }),
+    expect.objectContaining({ email: 'g@ucsd.edu', google_sub: 'sub-1', ucsd_sub: 'sub-1' }),
+    expect.objectContaining({ id, ucsd_sub: null }),
   ]);
 });
 

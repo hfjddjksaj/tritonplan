@@ -61,7 +61,9 @@ export const FILE_TOO_BIG = 'This file is over 500 MB.';
 export const FILE_EMPTY = 'This file is empty.';
 export const UPLOAD_STOPPED = 'The upload stopped.';
 export const SIGNED_OUT_UPLOAD = "You're signed out. Sign in from another tab, then try again.";
-export const DAILY_LIMIT = "That's as much as one account can add in a day. Try again tomorrow.";
+/** Its UCSD account has confirmed another one meanwhile. */
+export const UNCONFIRMED_UPLOAD = 'Your UCSD account now opens the gallery for another TritonPlan account. Confirm this one from another tab, then try again.';
+export const DAILY_LIMIT = "That's as much as one person can add in a day. Try again tomorrow.";
 export const GALLERY_FULL = "The gallery can't take more files right now. Try again later.";
 export const UPLOADS_OFF = 'Uploading is turned off for this account.';
 

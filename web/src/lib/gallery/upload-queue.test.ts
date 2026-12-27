@@ -257,14 +257,14 @@ describe('a file that stops', () => {
   });
 
   it.each([
-    [429, 'daily_limit', "That's as much as one account can add in a day. Try again tomorrow.", false],
+    [429, 'daily_limit', "That's as much as one person can add in a day. Try again tomorrow.", false],
     [403, 'uploads_off', 'Uploading is turned off for this account.', false],
     [413, 'too_large', 'This file is over 500 MB.', false],
     [413, 'error', 'This file is over 500 MB.', false],
     [400, 'bad_type', "This isn't a PDF, PowerPoint or Word file.", false],
     [503, 'full', "The gallery can't take more files right now. Try again later.", true],
     [401, 'unauthorized', "You're signed out. Sign in from another tab, then try again.", true],
-    [403, 'ucsd_only', "You're signed out. Sign in from another tab, then try again.", true],
+    [403, 'ucsd_only', 'Your UCSD account now opens the gallery for another TritonPlan account. Confirm this one from another tab, then try again.', true],
     [429, 'rate_limited', 'Too many requests from this network. Try again in 2 minutes.', true],
     [409, 'unknown_course', 'Something went wrong. Please try again.', false],
   ] as const)('%i %s: says so, and the files behind it go on', async (status, error, problem, again) => {
@@ -375,7 +375,7 @@ describe('a line that breaks every time', () => {
     [413, 'too_large', 'This file is over 500 MB.', false],
     [400, 'bad_type', "This isn't a PDF, PowerPoint or Word file.", false],
     [403, 'uploads_off', 'Uploading is turned off for this account.', false],
-    [429, 'daily_limit', "That's as much as one account can add in a day. Try again tomorrow.", false],
+    [429, 'daily_limit', "That's as much as one person can add in a day. Try again tomorrow.", false],
     [503, 'full', "The gallery can't take more files right now. Try again later.", true],
   ] as const)('%i %s from the question says so', async (status, error, problem, again) => {
     const { queue, send } = await broken([no(status, error)]);

@@ -63,7 +63,7 @@ describe('hasUcsdAccess', () => {
     const { db, id } = account('me@ucsd.edu');
     openGallery(db, id, 'one');
     openGalleryIfFree(db, id, 'two');
-    expect(db.prepare('SELECT ucsd_sub, ucsd_open FROM users').get()).toEqual({ ucsd_sub: 'one', ucsd_open: 1 });
+    expect(db.prepare('SELECT ucsd_sub FROM users').get()).toEqual({ ucsd_sub: 'one' });
   });
 
   test('what the browser stores in the account is no evidence, whatever it says', () => {
@@ -108,14 +108,16 @@ describe('identityHashes', () => {
     const { db, id } = account('Someone@Gmail.com');
     const address = sha256Hex('email:someone@gmail.com');
     expect(identityHashes(db, id)).toEqual([address]);
-    db.prepare("UPDATE users SET google_sub = '11', ucsd_sub = '22' WHERE id = ?").run(id);
-    expect(identityHashes(db, id)).toEqual([address, sha256Hex('google:11'), sha256Hex('google:22')]);
+    db.prepare("UPDATE users SET google_sub = '11' WHERE id = ?").run(id);
+    for (const sub of ['22', '33']) openGallery(db, id, sub); // the earlier one stays theirs
+    expect(identityHashes(db, id)).toEqual([address, ...['11', '22', '33'].map((sub) => sha256Hex(`google:${sub}`))]);
     expect(identityHashes(db, 'nobody')).toEqual([]);
   });
 
   test('an account is banned when any one of them is on the list', () => {
     const { db, id } = account();
-    db.prepare("UPDATE users SET google_sub = '11', ucsd_sub = '22' WHERE id = ?").run(id);
+    db.prepare("UPDATE users SET google_sub = '11' WHERE id = ?").run(id);
+    openGallery(db, id, '22');
     expect(isBanned(db, identityHashes(db, id))).toBe(false);
     for (const who of ['email:someone@gmail.com', 'google:11', 'google:22']) {
       db.prepare('DELETE FROM gallery_banned').run();
@@ -129,6 +131,7 @@ describe('identityHashes', () => {
     const { db, id: first } = account('me@ucsd.edu');
     const second = createUser(db, { email: 'me@gmail.com', verified: true }, now).id;
     openGallery(db, first, 'mine');
+    openGallery(db, first, 'a friend'); // nor does another check hide who they are
     openGallery(db, second, 'mine');
     const ban = db.prepare('INSERT INTO gallery_banned (who_sha256, created_at) VALUES (?, ?)');
     for (const hash of identityHashes(db, first)) ban.run(hash, now.toISOString());

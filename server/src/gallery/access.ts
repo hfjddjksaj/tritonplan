@@ -8,11 +8,10 @@ interface Account {
   email_verified: 0 | 1;
   google_sub: string | null;
   ucsd_sub: string | null;
-  ucsd_open: 0 | 1;
 }
 
 const account = (db: Db, userId: string) =>
-  db.prepare('SELECT email, email_verified, google_sub, ucsd_sub, ucsd_open FROM users WHERE id = ?').get(userId) as Account | undefined;
+  db.prepare('SELECT email, email_verified, google_sub, ucsd_sub FROM users WHERE id = ?').get(userId) as Account | undefined;
 
 /** Whether an address, or a bare domain, is UCSD's. */
 export function isUcsdDomain(value: string): boolean {
@@ -26,23 +25,39 @@ export function isUcsdDomain(value: string): boolean {
  * does either, not even an enrollment appointment or a booked section: the browser sends those, so anyone can make them up.
  */
 export function hasUcsdAccess(db: Db, userId: string): boolean {
-  return !!account(db, userId)?.ucsd_open;
+  return (account(db, userId)?.ucsd_sub ?? null) !== null;
 }
 
+/** Keeps in mind that this UCSD Google account is one of the person's. It outlasts their access. */
+const remember = (db: Db, userId: string, ucsdSub: string) =>
+  db.prepare('INSERT OR IGNORE INTO ucsd_checks (user_id, sub) VALUES (?, ?)').run(userId, ucsdSub);
+
 /**
- * Makes this the one account that the gallery is open to for a UCSD Google account. It closes to the one it was open to
- * before, which keeps the ID: a ban on either of them is to reach the person behind both. For use inside `tx`.
+ * Makes this the one account that the gallery is open to for a UCSD Google account, and closes it to the one before. For
+ * use inside `tx`.
  */
 export function openGallery(db: Db, userId: string, ucsdSub: string): void {
-  db.prepare('UPDATE users SET ucsd_open = 0 WHERE ucsd_sub = ? AND id <> ?').run(ucsdSub, userId);
-  db.prepare('UPDATE users SET ucsd_sub = ?, ucsd_open = 1 WHERE id = ?').run(ucsdSub, userId);
+  remember(db, userId, ucsdSub);
+  db.prepare('UPDATE users SET ucsd_sub = NULL WHERE ucsd_sub = ?').run(ucsdSub);
+  db.prepare('UPDATE users SET ucsd_sub = ? WHERE id = ?').run(ucsdSub, userId);
 }
 
 /** The same for an ordinary sign-in with that Google account, which takes the gallery from no other account. */
 export function openGalleryIfFree(db: Db, userId: string, ucsdSub: string): void {
-  const taken = db.prepare('SELECT 1 FROM users WHERE ucsd_sub = ? AND ucsd_open = 1').get(ucsdSub);
+  remember(db, userId, ucsdSub);
+  const taken = db.prepare('SELECT 1 FROM users WHERE ucsd_sub = ?').get(ucsdSub);
   if (!taken && !hasUcsdAccess(db, userId)) openGallery(db, userId, ucsdSub);
 }
+
+/** For an account whose address has passed to somebody else: what the one before confirmed is not theirs. */
+export function forgetUcsd(db: Db, userId: string): void {
+  db.prepare('UPDATE users SET ucsd_sub = NULL WHERE id = ?').run(userId);
+  db.prepare('DELETE FROM ucsd_checks WHERE user_id = ?').run(userId);
+}
+
+/** SQL: the account `?1` and every other one that a UCSD Google account of theirs has confirmed. */
+export const SAME_PERSON = `SELECT ?1 UNION
+  SELECT b.user_id FROM ucsd_checks a JOIN ucsd_checks b ON b.sub = a.sub WHERE a.user_id = ?1`;
 
 export function isOwner(db: Db, userId: string, cfg: Config): boolean {
   const owner = cfg.gallery.ownerEmail.trim().toLowerCase();
@@ -56,8 +71,9 @@ export function identityHashes(db: Db, userId: string): string[] {
   const user = account(db, userId);
   if (!user) return [];
   const email = normalizeEmail(user.email);
-  const subs = [...new Set([user.google_sub, user.ucsd_sub])].filter((sub) => sub !== null);
-  return [...(email ? [`email:${email}`] : []), ...subs.map((sub) => `google:${sub}`)].map(sha256Hex);
+  const checks = db.prepare('SELECT sub FROM ucsd_checks WHERE user_id = ? ORDER BY sub').all(userId) as { sub: string }[];
+  const subs = new Set([...(user.google_sub === null ? [] : [user.google_sub]), ...checks.map(({ sub }) => sub)]);
+  return [...(email ? [`email:${email}`] : []), ...[...subs].map((sub) => `google:${sub}`)].map(sha256Hex);
 }
 
 /** Takes identityHashes and not an account, so whoever took them earlier can still ask once the account is gone. */

@@ -16,7 +16,8 @@ import { createSession } from '../auth/sessions';
 import { sha256Hex } from '../auth/tokens';
 import { createUser } from '../auth/users';
 import { openDb } from '../db/db';
-import { confirmIfUcsd, testDeps } from '../test-helpers';
+import { confirmIfUcsd, testDeps, ucsdSubOf } from '../test-helpers';
+import { openGallery } from './access';
 import { galleryFiles } from './files';
 import { sweep, tick } from './pipeline';
 import { getFile, setState, type GalleryState } from './store';
@@ -159,7 +160,10 @@ describe('announcing an upload', () => {
 
   test.each(['email:me@ucsd.edu', 'google:11', 'google:22'])('%s on the banned list turns uploads off, also for the account made again', async (who) => {
     const { deps, create, signIn, me } = setup();
-    const link = (id: string) => deps.db.prepare("UPDATE users SET google_sub = '11', ucsd_sub = '22' WHERE id = ?").run(id);
+    const link = (id: string) => {
+      deps.db.prepare("UPDATE users SET google_sub = '11' WHERE id = ?").run(id);
+      openGallery(deps.db, id, '22');
+    };
     link(me.id);
     expect((await create()).status).toBe(200);
     ban(deps.db, who);
@@ -242,6 +246,18 @@ describe('announcing an upload', () => {
     expect((await create()).status).toBe(429);
     clock.t = new Date(start.getTime() + 24 * HOUR);
     expect((await create()).status).toBe(200);
+  });
+
+  test('counts what one person sends from all accounts that their UCSD account has confirmed', async () => {
+    const { deps, create, created, signIn, me } = setup();
+    for (let i = 0; i < 60; i++) await created();
+    const second = signIn('me@gmail.com');
+    openGallery(deps.db, second.id, ucsdSubOf(me.email));
+    expect(await answer(create({}, second))).toEqual([429, { error: 'daily_limit' }]);
+    openGallery(deps.db, second.id, 'somebody else');
+    expect((await create({}, second)).status).toBe(429); // theirs all the same
+    openGallery(deps.db, signIn('other@gmail.com').id, 'other');
+    expect((await create({}, signIn('other@ucsd.edu'))).status).toBe(200);
   });
 
   test('takes 6 GB in 24 hours from one account, and says so before saying the disk is full', async () => {
@@ -521,9 +537,9 @@ describe('sending the file', () => {
     const untouched = () => new ReadableStream({ pull: pulled }, { highWaterMark: 0 });
     ban(deps.db, 'email:me@ucsd.edu');
     // Their UCSD account has confirmed another account since.
-    deps.db.prepare('UPDATE users SET ucsd_open = 0 WHERE id = ?').run(me.id);
+    deps.db.prepare('UPDATE users SET ucsd_sub = NULL WHERE id = ?').run(me.id);
     expect(await answer(put(id, untouched()))).toEqual([403, { error: 'ucsd_only' }]);
-    deps.db.prepare('UPDATE users SET ucsd_open = 1 WHERE id = ?').run(me.id);
+    confirmIfUcsd(deps.db, me.id, me.email);
     expect(await answer(put(id, untouched()))).toEqual([403, { error: 'uploads_off' }]);
     expect(pulled).not.toHaveBeenCalled();
     expect([onDisk(id), row(id)!.state]).toEqual([[], 'uploading']);
@@ -1250,9 +1266,9 @@ describe('answering the question', () => {
     const before = s.row(s.id);
     expect(await answer(s.reply({}, null))).toEqual([401, { error: 'unauthorized' }]);
     // The uploader's own account, which has lost its access since.
-    s.deps.db.prepare('UPDATE users SET ucsd_open = 0 WHERE id = ?').run(s.me.id);
+    s.deps.db.prepare('UPDATE users SET ucsd_sub = NULL WHERE id = ?').run(s.me.id);
     expect(await answer(s.reply())).toEqual([403, { error: 'ucsd_only' }]);
-    s.deps.db.prepare('UPDATE users SET ucsd_open = 1 WHERE id = ?').run(s.me.id);
+    confirmIfUcsd(s.deps.db, s.me.id, s.me.email);
     expect(await answer(s.reply({}, s.signIn('other@ucsd.edu')))).toEqual([404, { error: 'not_found' }]);
     expect(await answer(s.reply({}, s.me, 'nonsense'))).toEqual([404, { error: 'not_found' }]);
     ban(s.deps.db, 'email:me@ucsd.edu');

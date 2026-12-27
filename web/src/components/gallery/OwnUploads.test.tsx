@@ -195,7 +195,7 @@ describe('what is still on its way', () => {
     await open();
     await add('A');
     await settle();
-    expect(lines()).toEqual(["A | MATH 20D, 2027 Winter | That's as much as one account can add in a day. Try again tomorrow. | Cancel"]);
+    expect(lines()).toEqual(["A | MATH 20D, 2027 Winter | That's as much as one person can add in a day. Try again tomorrow. | Cancel"]);
   });
 
   it('stays in its place when it has arrived, until the list has it', async () => {

@@ -3,7 +3,7 @@ import { Hono, type Context } from 'hono';
 import { getCookie } from 'hono/cookie';
 import type { Deps } from '../app';
 import { tx } from '../db/db';
-import { isUcsdDomain, openGallery, openGalleryIfFree } from '../gallery/access';
+import { forgetUcsd, isUcsdDomain, openGallery, openGalleryIfFree } from '../gallery/access';
 import { clientIp, type AppEnv } from '../http/guard';
 import type { RateLimiter } from '../http/rate-limit';
 import { exchangeGoogleCode, googleAuthUrl, safeReturnTo } from './google';
@@ -145,11 +145,12 @@ export function googleRoutes(deps: Deps, limiter: RateLimiter): Hono<AppEnv> {
         } else {
           const rebind = byEmail.google_sub !== null && byEmail.google_sub !== g.sub;
           // A different Google account now holds this address (it changed hands): the previous holder's password,
-          // pending links and sessions must all die with the old binding.
+          // pending links, sessions and UCSD check must all die with the old binding.
           db.prepare(`UPDATE users SET google_sub = ?${rebind ? ', password_hash = NULL' : ''} WHERE id = ?`).run(g.sub, byEmail.id);
           if (rebind) {
             db.prepare('DELETE FROM email_tokens WHERE user_id = ?').run(byEmail.id);
             deleteUserSessions(db, byEmail.id);
+            forgetUcsd(db, byEmail.id);
           }
         }
         return byEmail.id;

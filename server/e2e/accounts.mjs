@@ -41,7 +41,10 @@ for (const [name, email] of Object.entries(ACCOUNTS)) {
     new Date(now.getTime() + 86_400_000).toISOString(),
   );
   // As openGallery in src/gallery/access.ts: a UCSD Google account of their own has confirmed the two students.
-  if (email.endsWith('@ucsd.edu')) db.prepare('UPDATE users SET ucsd_sub = ?, ucsd_open = 1 WHERE id = ?').run(`e2e-${email}`, id);
+  if (email.endsWith('@ucsd.edu')) {
+    db.prepare('INSERT OR IGNORE INTO ucsd_checks (user_id, sub) VALUES (?, ?)').run(id, `e2e-${email}`);
+    db.prepare('UPDATE users SET ucsd_sub = ? WHERE id = ?').run(`e2e-${email}`, id);
+  }
   ids.push(id);
   console.log(`export ${name}=${token}`);
 }

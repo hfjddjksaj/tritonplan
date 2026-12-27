@@ -9,7 +9,7 @@ import { sha256Hex } from '../auth/tokens';
 import { createUser } from '../auth/users';
 import { openDb, type Db } from '../db/db';
 import { confirmIfUcsd, jpegBytes, testDeps, ucsdSubOf } from '../test-helpers';
-import { openGallery } from './access';
+import { forgetUcsd, openGallery } from './access';
 import { countToday } from './daily';
 import { galleryFiles } from './files';
 import { sweep, tick } from './pipeline';
@@ -1327,8 +1327,11 @@ describe('what the owner does', () => {
   });
 
   describe('refuse_ban', () => {
-    const link = (db: Deps['db'], id: string, google: string | null, ucsd: string | null) =>
-      db.prepare('UPDATE users SET google_sub = ?, ucsd_sub = ? WHERE id = ?').run(google, ucsd, id);
+    const link = (db: Deps['db'], id: string, google: string | null, ucsd: string | null) => {
+      db.prepare('UPDATE users SET google_sub = ? WHERE id = ?').run(google, id);
+      forgetUcsd(db, id);
+      if (ucsd !== null) openGallery(db, id, ucsd);
+    };
     const mayUpload = async (post: ReturnType<typeof setup>['post'], who: Who) => {
       const body = { course: 'CSE 12', quarter: 'WI26', kind: 'syllabus', instructors: ['Jane Doe'], fileName: 'x.pdf', bytes: 10, newCourse: true };
       return (await post('/uploads', { who, body })).status;
@@ -1376,8 +1379,7 @@ describe('what the owner does', () => {
       const { db, acted, upload, owner, signIn, banned, post } = setup();
       const second = signIn('owner.private@gmail.com');
       link(db, owner.id, '11', null);
-      link(db, second.id, '44', null);
-      openGallery(db, second.id, '11'); // confirmed with the owner's school account
+      link(db, second.id, '44', '11'); // confirmed with the owner's school account
       const [own, ownToo] = [await upload(TEXT, {}, { who: owner }), await upload(`Doe ${words(1000, 1400)}`, {}, { who: second })];
       for (const id of [own, ownToo]) expect(await acted(id, 'refuse_ban')).toBe('refused');
       expect(banned()).toEqual([]);
